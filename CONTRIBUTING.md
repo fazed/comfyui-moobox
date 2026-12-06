@@ -20,6 +20,7 @@ Thanks for helping out. Please also read [AGENTS.md](AGENTS.md), which holds the
 | `THIRD_PARTY.md`, `LICENSES/` | What is bundled into committed files (the web app's packages, fonts and icons) with licenses, and the license texts; keep it in step with `ui/package.json`. |
 | `migrate_workflow.py` | Converts an exported workflow into a copy that uses the MooBox nodes. |
 | `tests/` | Python tests (`test_*.py`) and JavaScript tests (`*.test.mjs`). |
+| `.github/workflows/`, `pyproject.toml` | `ci.yml` runs the Python, `web/` and `ui/` tests, the type check and the `ui/dist` source-hash check on every push and pull request. `publish.yml` publishes to the Comfy Registry. `pyproject.toml` holds the registry metadata. |
 
 ## Running the tests
 
@@ -95,3 +96,13 @@ These come from bugs we already had. Check them before you start and again befor
 - Put pure logic in `logic.py` or a `*state.js` module so it runs without ComfyUI, and test the behaviour you changed, including the failing case.
 - Python tests need an interpreter with `aiohttp` (ComfyUI's `.venv`); JavaScript tests run with `bun test ./tests/` when Node.js is not installed.
 - Test both Nodes 2.0 and the classic view, and the light theme, or write down that you did not.
+
+## Releasing to the Comfy Registry
+
+1. Raise the version in both `pyproject.toml` and `manager/core/version.py`; `tests/test_release.py` fails when they differ.
+2. Rebuild `ui/dist` if `ui/src` changed (`bun run build` in `ui/`) and commit it. The registry zips the repository as it is.
+3. Merge to `master`. A change to `pyproject.toml` starts `publish.yml`, which checks the `ui/dist` hash and the version and then publishes the version in `pyproject.toml` and creates the GitHub release `v<version>` with generated notes. Run it by hand from the Actions tab with *Run workflow* when needed.
+
+The workflow needs the repository secret `REGISTRY_ACCESS_TOKEN`, a personal access token made for the publisher `fazed` on registry.comfy.org. Without it the publish step fails and nothing is published.
+
+When the version changes, also update every place in the documentation that names it (README, `docs/`, this file).
