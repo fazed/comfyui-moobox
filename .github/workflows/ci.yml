@@ -30,8 +30,6 @@ jobs:
   python:
     name: python (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # Linux is allowed to fail until the platform-specific test failures are sorted out.
-    continue-on-error: ${{ matrix.os == 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
