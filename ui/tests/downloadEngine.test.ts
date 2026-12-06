@@ -16,8 +16,10 @@ function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
 }
 
+let fetchMock: ReturnType<typeof vi.fn>
+
 function backend(worker: QueueWorkerState, queue: QueueItem[] = [], history: QueueItem[] = []) {
-  const fetchMock = vi.fn(async (input: string) => {
+  fetchMock = vi.fn(async (input: string) => {
     const path = input.split('?')[0]
     if (path === '/api/lm/downloads/queue') return jsonResponse({ success: true, queue, stats: {}, worker, queue_worker: true })
     if (path === '/api/lm/downloads/history') return jsonResponse({ success: true, items: history, total: history.length })
@@ -34,7 +36,9 @@ async function mountPage() {
   await router.isReady()
   wrapper = mount(DownloadsPage, { global: { plugins: [router] }, attachTo: document.body })
   await flushPromises()
-  await vi.waitFor(() => expect(wrapper!.text()).not.toContain(t('common.loading')))
+  // The queue store outlives a test, so wait for this test's own queue request instead of the loading text.
+  await vi.waitFor(() => expect(fetchMock.mock.calls.some(([path]) => String(path).startsWith('/api/lm/downloads/queue'))).toBe(true))
+  await flushPromises()
   return { wrapper, router }
 }
 
