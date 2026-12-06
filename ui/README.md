@@ -38,8 +38,7 @@ Commit the rebuilt `ui/dist` with every change in `src/`. When several branches 
 
 ## Rules
 
-- The app offers only what the manager serves. `tests/about.test.ts` fails when a path of a feature that was cut (the app update check)
-  appears in `src/`.
+- The app offers only what the manager serves.
 - Library behaviour lives in `src/config/libraries.ts`; the generic library page reads it.
 - AI: "Enrich metadata (AI)" (card, drawer and selection menus, `AgentDialog.vue`, `composables/useAgent.ts`) starts
   `POST agent/execute/enrich_hf_metadata` and polls `GET agent/status` every 1.5 s into an activity job whose Cancel posts

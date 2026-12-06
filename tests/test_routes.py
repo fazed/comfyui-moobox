@@ -11,6 +11,8 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from aiohttp import web
+from aiohttp.test_utils import TestServer
+from multidict import CIMultiDict
 
 try:
     import psutil  # noqa: F401  routes.py imports it
@@ -77,6 +79,67 @@ class TagRouteTests(unittest.TestCase):
                 asyncio.run(routes.put_tags(Upload(b"12345", 5)))
             with self.assertRaises(web.HTTPRequestEntityTooLarge):
                 asyncio.run(routes.put_tags(Upload(b"12345", None)))
+
+
+class DownloadRequest:
+    def __init__(self, url, headers=None):
+        self.url = url
+        self.headers = CIMultiDict(headers or {"Sec-Fetch-Site": "same-origin"})
+
+    async def json(self):
+        return {"url": self.url}
+
+
+class TagDownloadTests(unittest.TestCase):
+    def setUp(self):
+        os.makedirs(os.path.dirname(pack_nodes.TAGS_FILE), exist_ok=True)
+        with open(pack_nodes.TAGS_FILE, "wb") as file:
+            file.write(b"kept,0,1\n")
+
+    def saved(self):
+        with open(pack_nodes.TAGS_FILE, "rb") as file:
+            return file.read()
+
+    def test_a_cross_site_request_is_refused_before_any_fetch(self):
+        with patch.object(routes.aiohttp, "ClientSession", Mock(side_effect=AssertionError("fetched"))):
+            response = asyncio.run(routes.download_tags(DownloadRequest("https://example.com/tags.csv", {"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"})))
+        self.assertEqual((response.status, json.loads(response.text)["code"]), (403, "csrf_blocked"))
+        self.assertEqual(self.saved(), b"kept,0,1\n")
+
+    def test_private_addresses_are_refused(self):
+        for url in ("http://127.0.0.1:8188/api/prompt", "http://[::1]/x", "http://169.254.169.254/latest", "http://10.0.0.1/tags.csv"):
+            with self.assertRaises(web.HTTPBadRequest, msg=url):
+                asyncio.run(routes.download_tags(DownloadRequest(url)))
+        async def resolve(host):
+            return await routes.PublicResolver().resolve(host)
+        with self.assertRaises(routes.DetailError):
+            asyncio.run(resolve("localhost"))
+        self.assertEqual(self.saved(), b"kept,0,1\n")
+
+    def test_downloads_a_list_and_checks_every_redirect(self):
+        async def tags(request):
+            return web.Response(body=b"1girl,0,5\n")
+
+        async def hop(request):
+            raise web.HTTPFound("http://10.0.0.1/tags.csv")
+
+        async def run():
+            app = web.Application()
+            app.router.add_get("/tags.csv", tags)
+            app.router.add_get("/hop", hop)
+            async with TestServer(app, host="127.0.0.1") as server:
+                base = f"http://127.0.0.1:{server.port}"
+                with self.assertRaises(web.HTTPBadRequest):
+                    await routes.download_tags(DownloadRequest(f"{base}/hop"))
+                self.assertEqual(self.saved(), b"kept,0,1\n")
+                return await routes.download_tags(DownloadRequest(f"{base}/tags.csv"))
+        # The test server listens on loopback, which the real check refuses.
+        check = routes.check_addresses
+        allow_loopback = Mock(side_effect=lambda hosts: hosts if hosts == ["127.0.0.1"] else check(hosts))
+        with patch.object(routes, "check_addresses", allow_loopback):
+            response = asyncio.run(run())
+        self.assertEqual(json.loads(response.text), {"bytes": 10})
+        self.assertEqual(self.saved(), b"1girl,0,5\n")
 
 
 class EmbeddedWordsTests(unittest.TestCase):

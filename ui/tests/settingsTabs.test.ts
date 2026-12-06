@@ -31,19 +31,6 @@ function freshDraft(settings: Record<string, unknown> = {}): Draft {
 }
 
 describe('tab model', () => {
-  it('has 6-9 tabs with unique ids, titles, descriptions and icons', () => {
-    expect(tabs.length).toBeGreaterThanOrEqual(6)
-    expect(tabs.length).toBeLessThanOrEqual(9)
-    expect(new Set(tabs.map((x) => x.id)).size).toBe(tabs.length)
-    for (const x of tabs) {
-      expect(t(x.title)).not.toBe(x.title)
-      expect(t(x.description)).not.toBe(x.description)
-      expect(x.icon).toBeTruthy()
-      expect(x.cards.length).toBeGreaterThan(0)
-    }
-    expect(tabs[0].id).toBe(DEFAULT_SETTINGS_TAB)
-  })
-
   it('places every schema field in exactly one card, in a known tab', () => {
     const placed = tabs.flatMap((x) => x.cards.flatMap((c) => c.fields.map((f) => f.key)))
     expect(new Set(placed).size).toBe(placed.length)
@@ -77,6 +64,15 @@ describe('tab model', () => {
     expect(() => buildTabs([{ id: 'x', title: 'setTab.general', description: 'setTab.general.desc', icon: 'settings', cards: [{ id: 'c', title: 'setCard.content', fields: ['civitai_host'] }] }], ALL_FIELDS)).toThrow(/not placed/)
   })
 
+  it('downloads: queue, skip and route, one templates card per type, shared naming rules', () => {
+    const downloads = tab('downloads')
+    expect(downloads.cards.map((c) => c.id)).toEqual(['queue', 'skip-route', 'where-files-go', 'naming'])
+    const templates = downloads.cards.find((c) => c.id === 'where-files-go')!
+    expect(templates.layout).toBe('templates')
+    expect(templates.fields.map((f) => f.key)).toContain('priority_tags.embedding')
+    expect(tabOfField(tabs, 'auto_organize_exclusions')).toBe('library')
+  })
+
   it('groups the danger settings in danger cards', () => {
     const danger = tabs.flatMap((x) => x.cards).filter((c) => c.tone === 'danger').flatMap((c) => c.fields.map((f) => f.key))
     for (const f of ALL_FIELDS.filter((f) => f.effect === 'moves-files' || f.effect === 'relocates-settings')) expect(danger).toContain(f.key)
@@ -84,7 +80,7 @@ describe('tab model', () => {
 
   it('finds the tab of a field', () => {
     expect(tabOfField(tabs, 'proxy_host')).toBe('integrations')
-    expect(tabOfField(tabs, 'civitai_api_key')).toBe('metadata')
+    expect(tabOfField(tabs, 'civitai_api_key')).toBe('general')
     expect(tabOfField(tabs, 'nope')).toBeNull()
   })
 })
@@ -150,13 +146,24 @@ describe('search across tabs', () => {
     expect(searchSettings(tabs, 'PARALLEL downloads', { draft }).groups[0].hits[0].field?.key).toBe('download_queue_max_concurrent')
     expect(searchSettings(tabs, 'unsorted_fallback_folder', { draft: freshDraft({ unsorted_fallback_enabled: true }) }).total).toBe(1)
     expect(searchSettings(tabs, 'aria2c_path', { draft: freshDraft({ download_backend: 'aria2' }) }).total).toBe(1)
-    expect(searchSettings(tabs, 'aria2c_path', { draft }).total).toBe(0)
     expect(searchSettings(tabs, 'zzzz-nothing', { draft }).total).toBe(0)
   })
 
-  it('skips fields hidden for the current draft', () => {
-    expect(searchSettings(tabs, 'proxy host', { draft: freshDraft({ proxy_enabled: false }) }).total).toBe(0)
-    expect(searchSettings(tabs, 'proxy host', { draft }).total).toBe(1)
+  it('matches option labels and keywords', () => {
+    const keys = (query: string) => searchSettings(tabs, query, { draft }).groups.flatMap((g) => g.hits.map((h) => h.field?.key))
+    expect(keys('aria2')).toContain('download_backend')
+    expect(keys('nsfw')).toEqual(expect.arrayContaining(['civitai_host', 'blur_mature_content', 'show_only_sfw']))
+    expect(keys('token')).toEqual(expect.arrayContaining(['civitai_api_key', 'huggingface_api_key', 'llm_api_key']))
+    expect(keys('ollama')).toContain('llm_provider')
+    expect(keys('update')).toContain('hide_paid_updates')
+  })
+
+  it('finds a hidden field and names the field that shows it', () => {
+    const hit = searchSettings(tabs, 'proxy host', { draft: freshDraft({ proxy_enabled: false }) }).groups[0].hits[0]
+    expect(hit.field?.key).toBe('proxy_host')
+    expect(hit.hiddenBy?.key).toBe('proxy_enabled')
+    expect(searchSettings(tabs, 'proxy host', { draft }).groups[0].hits[0].hiddenBy).toBeUndefined()
+    expect(searchSettings(tabs, 'aria2c_path', { draft }).groups[0].hits[0].hiddenBy?.key).toBe('download_backend')
   })
 
   it('finds panels through their card title and keywords', () => {

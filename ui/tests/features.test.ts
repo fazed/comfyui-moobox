@@ -81,7 +81,7 @@ describe('base-model quick filter chips', () => {
 
   it('is configured per library', () => {
     expect(LIBRARIES.loras.quickBaseModels).toBeGreaterThan(0)
-    expect(LIBRARIES.checkpoints.quickBaseModels).toBeGreaterThan(0)
+    for (const prefix of ['checkpoints', 'embeddings', 'other'] as const) expect(LIBRARIES[prefix].quickBaseModels).toBeGreaterThan(0)
     expect(LIBRARIES.loras.sendToComfy).toBe(true)
     expect(LIBRARIES.checkpoints.sendToComfy).toBe(false)
     const sorts = (prefix: 'loras' | 'checkpoints' | 'embeddings') => LIBRARIES[prefix].sortOptions.map((option) => option.value)

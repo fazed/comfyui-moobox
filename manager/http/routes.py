@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -54,6 +55,8 @@ from .sync_routes import register_sync
 from .wildcard_routes import register_wildcards
 from .workflow_routes import register_workflows
 
+# When this process started: the Settings page compares it to tell whether ComfyUI was restarted since a save.
+STARTED = time.time()
 CONTENT_TYPES = {".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".html": "text/html"}
 
 
@@ -106,7 +109,9 @@ def register(target: web.RouteTableDef, context: Context) -> None:
     @routes.get("/lm/settings")
     async def get_settings(request: web.Request) -> web.Response:
         settings = await context.settings.get()
-        return web.json_response({"settings": {**public_view(settings), **context.sidecars.derived(settings)}})
+        # settings_file and server_started are read-only facts for the Settings page (where the file lives, whether a restart happened).
+        facts = {"settings_file": context.settings.path.replace("\\", "/"), "server_started": STARTED}
+        return web.json_response({"settings": {**public_view(settings), **context.sidecars.derived(settings), **facts}})
 
     @routes.post("/lm/settings")
     async def post_settings(request: web.Request) -> web.Response:

@@ -28,9 +28,13 @@ onMounted(() => void archive.load())
   <div class="flex flex-col gap-2">
     <p v-if="error" class="lm-error-text" role="alert">{{ error }}</p>
     <template v-if="status">
-      <div class="flex flex-wrap gap-2 text-sm">
-        <span class="lm-badge" :class="status.available ? 'lm-badge--success' : ''">{{ status.available ? t('archive.available', { size: formatBytes(status.size) }) : t('archive.missing') }}</span>
-        <span class="lm-badge" :class="status.enabled ? 'lm-badge--accent' : ''">{{ status.enabled ? t('archive.enabled') : t('archive.disabled') }}</span>
+      <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <span class="inline-flex items-center gap-2">
+          <span class="size-[6px] rounded-pill" :class="status.available ? 'bg-success' : 'bg-border-strong'" aria-hidden="true"></span>{{ status.available ? t('archive.available', { size: formatBytes(status.size) }) : t('archive.missing') }}
+        </span>
+        <span class="inline-flex items-center gap-2">
+          <span class="size-[6px] rounded-pill" :class="status.enabled ? 'bg-accent' : 'bg-border-strong'" aria-hidden="true"></span>{{ status.enabled ? t('archive.enabled') : t('archive.disabled') }}
+        </span>
       </div>
       <p class="font-mono text-xs wrap-anywhere text-muted">{{ t('archive.path', { path: status.path }) }}</p>
       <p v-if="status.problem" class="lm-error-text" role="alert">{{ status.problem }}</p>
@@ -43,12 +47,12 @@ onMounted(() => void archive.load())
         type="button"
         class="lm-btn lm-btn--sm"
         :disabled="!!busy || !status?.downloadConfigured"
-        :title="status && !status.downloadConfigured ? t('archive.noAddress') : undefined"
         @click="download"
       >
         {{ t('archive.download') }}
       </button>
       <button type="button" class="lm-btn lm-btn--sm lm-btn--danger" :disabled="!!busy || !status?.size" @click="remove">{{ t('archive.remove') }}</button>
     </div>
+    <p v-if="status && !status.downloadConfigured" class="lm-hint" data-testid="archive-no-address">{{ t('archive.noAddress') }}</p>
   </div>
 </template>

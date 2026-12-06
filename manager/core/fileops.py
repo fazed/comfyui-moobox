@@ -24,6 +24,8 @@ from .sidecar import DetailError, Layout, atomic_write, companion_dir, dumps, is
 
 LANE_SECONDS = 15
 BOOL_ERROR = "dry_run must be true or false."
+# The template preview looks for a model the templates cannot fill among this many newest models.
+PREVIEW_SCAN = 100
 
 
 def plan_item(op: str, source, target, status: str, reason: str | None, model: str | None = None, **extra) -> dict:
@@ -1313,6 +1315,77 @@ class FileOps:
             return answer
         finally:
             self.slot_busy = False
+
+    # ------------------------------------------------------------------ template preview
+
+    def preview_entry(self, row, layout: Layout, settings: dict, library: str) -> dict:
+        word = templates.TYPE_WORDS[library]
+        data = read_sidecar(sidecar_source(row["file_path"], layout)) or {}
+        raw = templates.raw_values(row, data, settings, library)
+        found = templates.values(row, data, settings, library)
+        path_template = settings["download_path_templates"][word]
+        name_template = settings["download_filename_templates"][word]
+        return {"model_name": self.display_name(row), "file_path": row["file_path"], "extension": row["ext"], "values": found,
+                "folder": templates.folder_for(row, data, settings, library), "folder_unfilled": templates.unfilled(path_template, found),
+                "filename": templates.fill(name_template, found, names=True) if name_template else None, "filename_unfilled": templates.unfilled(name_template, found, names=True),
+                "cleaned": [{"placeholder": key, "from": raw[key], "to": found[key]} for key in found if raw[key] != found[key] and f"{{{key}}}" in path_template + name_template]}
+
+    def preview_sync(self, library: str, settings: dict, file_paths: list, limit: int) -> list[dict]:
+        roots = self.roots_of(settings, library)
+        layout = self.library.layout(settings)
+        if file_paths:
+            rows = [self.find_sync(library, self.validate_model(request, roots)[0], roots, layout) for request in file_paths]
+            return [self.preview_entry(row, layout, settings, library) for row in rows if row is not None]
+        connection = self.library.database.connect()
+        try:
+            rows = connection.execute("SELECT * FROM models WHERE library = ? AND exclude = 0 ORDER BY mtime_ns DESC LIMIT ?", (library, PREVIEW_SCAN)).fetchall()
+        finally:
+            connection.close()
+        # The newest models, with the last place kept for the first one the templates cannot fill (the most useful line).
+        entries = [self.preview_entry(row, layout, settings, library) for row in rows[:limit - 1]]
+        for row in rows[limit - 1:]:
+            entry = self.preview_entry(row, layout, settings, library)
+            if entry["folder"] is None or entry["filename_unfilled"]:
+                return [*entries, entry]
+        return [*entries, self.preview_entry(rows[limit - 1], layout, settings, library)] if len(rows) >= limit else entries
+
+    async def template_preview(self, library: str, body: dict) -> dict:
+        """What the download folder and file name templates make of a few library models, with draft values on top of the saved settings.
+        Reads sidecars only; writes nothing."""
+        if library not in templates.TYPE_WORDS:
+            raise error("unsupported", "This library has no templates.")
+        word = templates.TYPE_WORDS[library]
+        for name in ("path_template", "filename_template", "priority_tags", "unsorted_fallback_folder"):
+            if name in body and not isinstance(body[name], str):
+                raise error("invalid_parameter", f"{name} must be text.")
+        if "unsorted_fallback_enabled" in body and not isinstance(body["unsorted_fallback_enabled"], bool):
+            raise error("invalid_parameter", "unsorted_fallback_enabled must be true or false.")
+        mappings = body.get("base_model_path_mappings")
+        if mappings is not None and not (isinstance(mappings, dict) and all(isinstance(value, str) for value in mappings.values())):
+            raise error("invalid_parameter", "base_model_path_mappings must map base models to folder names.")
+        paths = body.get("file_paths") or []
+        if not isinstance(paths, list) or not all(isinstance(item, str) for item in paths):
+            raise error("invalid_parameter", "file_paths must be a list of text values.")
+        limit = body.get("limit", 3)
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 10:
+            raise error("invalid_parameter", "limit must be a whole number from 1 to 10.")
+        settings = dict(await self.settings())
+        for name in ("download_path_templates", "download_filename_templates", "priority_tags"):
+            settings[name] = dict(settings.get(name) or {})
+        settings["download_path_templates"].setdefault(word, "")
+        settings["download_filename_templates"].setdefault(word, "")
+        if "path_template" in body:
+            settings["download_path_templates"][word] = body["path_template"].strip()
+        if "filename_template" in body:
+            settings["download_filename_templates"][word] = body["filename_template"].strip()
+        if "priority_tags" in body:
+            settings["priority_tags"][word] = body["priority_tags"]
+        if mappings is not None:
+            settings["base_model_path_mappings"] = mappings
+        for name in ("unsorted_fallback_enabled", "unsorted_fallback_folder"):
+            if name in body:
+                settings[name] = body[name]
+        return {"models": await asyncio.to_thread(self.preview_sync, library, settings, paths, limit)}
 
     # ------------------------------------------------------------------ filename template
 

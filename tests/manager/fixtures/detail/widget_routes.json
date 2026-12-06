@@ -47,6 +47,7 @@
           "usage_tips": "{\"strength\": 0.8}",
           "tags": ["style", "anime"],
           "preview_url": "/api/lm/previews?v={V}&path={Q:{L}/alpha.webp}",
+          "preview_nsfw_level": 1,
           "civitai": { "id": 50, "modelId": 5, "name": "v1.0", "trainedWords": ["alpha style"] },
           "description": ""
         }
@@ -67,6 +68,7 @@
           "usage_tips": "{}",
           "tags": [],
           "preview_url": "",
+          "preview_nsfw_level": 0,
           "civitai": { "trainedWords": [] },
           "description": ""
         }

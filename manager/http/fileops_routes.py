@@ -117,6 +117,10 @@ def register_fileops(routes: web.RouteTableDef, context) -> None:
     async def apply_filename_template(request: web.Request) -> web.Response:
         return answer(await service.apply_filename_template(library(request), await json_body(request)))
 
+    @posts(routes, f"/lm/{PREFIX}/template-preview")
+    async def template_preview(request: web.Request) -> web.Response:
+        return answer(await service.template_preview(library(request), await json_body(request)))
+
     @posts(routes, "/lm/undo-delete")
     async def undo_delete(request: web.Request) -> web.Response:
         return answer(await service.undo(await json_body(request)))

@@ -107,6 +107,15 @@ class HiddenModels(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.shown(True), (["plain", "safe"], 2))
         self.assertEqual(await self.shown(False), (["flagged", "plain", "rated", "safe"], 4))
 
+    async def test_the_node_lists_keep_every_model_with_its_levels(self):
+        await self.call("POST", "/api/lm/settings", json={"show_only_sfw": True})
+        index = (await self.call("GET", "/api/lm/loras/folder-index"))[1]["root"]["items"]
+        found = (await self.call("GET", "/api/lm/loras/relative-paths?search=&limit=10&include_model_name=true"))[1]
+        expected = {"flagged.safetensors": (4, 0), "plain.safetensors": (0, 0), "rated.safetensors": (32, 0), "safe.safetensors": (1, 0)}
+        self.assertEqual({item["relative_path"]: (item["nsfw"], item["preview_nsfw_level"]) for item in index}, expected)
+        self.assertEqual({item["relative_path"]: (item["nsfw"], item["preview_nsfw_level"]) for item in found["items"]}, expected)
+        self.assertEqual(sorted(found["relative_paths"]), sorted(expected))
+
     async def test_an_older_cache_is_derived_again_after_the_upgrade(self):
         db = self.tmp / "user" / "moobox" / "manager.db"
         await self.service.close()

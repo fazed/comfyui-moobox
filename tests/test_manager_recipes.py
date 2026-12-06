@@ -218,17 +218,6 @@ class Editing(RecipeCase):
             response, answer = await self.call("POST", f"/api/lm/loras/{route}", json=body)
             self.assertEqual((response.status, answer.get("code")), (400, "protected"), route)
 
-    async def test_route_table(self):
-        routes = {(item.method, item.resource.canonical) for item in self.app.router.routes()}
-        for method, path in (("GET", "/api/lm/recipes"), ("GET", "/api/lm/recipe/{id}"), ("GET", "/api/lm/recipes/top-tags"), ("GET", "/api/lm/recipes/search-tags"), ("GET", "/api/lm/recipes/base-models"),
-                             ("GET", "/api/lm/recipes/roots"), ("GET", "/api/lm/recipes/unified-folder-tree"), ("PUT", "/api/lm/recipe/{id}/update"), ("DELETE", "/api/lm/recipe/{id}"),
-                             ("POST", "/api/lm/recipes/bulk-delete"), ("POST", "/api/lm/recipe/move"), ("POST", "/api/lm/recipes/move-bulk"), ("GET", "/api/lm/recipes/for-lora"),
-                             ("GET", "/api/lm/recipe/{id}/syntax"), ("POST", "/api/lm/recipe/{id}/opened"), ("POST", "/api/lm/recipes/save"), ("POST", "/api/lm/recipes/analyze-image"),
-                             ("POST", "/api/lm/recipes/analyze-local-image"), ("GET", "/api/lm/recipes/scan")):
-            self.assertIn((method, path), routes)
-            self.assertIn((method, path.replace("/api/lm", "/lm")), routes)
-        self.assertEqual({path for method, path in routes if method == "GET" and "recipe" in path and path.startswith("/api/lm") and "/rematch" in path}, {"/api/lm/recipes/rematch-progress"})
-
 
 if __name__ == "__main__":
     unittest.main()

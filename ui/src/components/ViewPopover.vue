@@ -56,7 +56,7 @@ function toggleShow(field: keyof CardShow): void {
 function reset(): void {
   view.value = 'grid'
   cardSize.value = CARD_SIZE_DEFAULT
-  quickRow.value = false
+  quickRow.value = true
   shape.value = 'portrait'
   fit.value = 'cover'
   if (show.value) show.value = { ...DEFAULT_CARD_SHOW }

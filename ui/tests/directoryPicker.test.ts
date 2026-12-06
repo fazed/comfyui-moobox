@@ -177,6 +177,18 @@ describe('path field', () => {
     expect(mount(SettingsField, { props: { field: plain, value: '' } }).find(browse).exists()).toBe(false)
   })
 
+  it('labels the root options with the shortest part that tells them apart', () => {
+    const rootOptions = ['G:/ComfyUI/models/unet', 'G:/ComfyUI/models/diffusion_models', 'H:/other/models/unet', 'G:/ComfyUI/output/loras']
+    const wrapper = mount(SettingsField, { props: { field: field('default_unet_root'), value: '', rootOptions } })
+    expect(wrapper.findAll('option').map((option) => option.text())).toEqual([
+      expect.any(String),
+      '…/ComfyUI/models/unet',
+      '…/models/diffusion_models',
+      '…/other/models/unet',
+      '…/output/loras',
+    ])
+  })
+
   it('checks the path on blur and shows its state', async () => {
     const wrapper = mountField('recipes_path', 'D:/recipes')
     fetchMock.mockResolvedValueOnce(json({ success: true, path: 'D:/recipes', exists: false, is_directory: false, readable: false, writable: false, error_code: 'path_not_found' }))

@@ -89,13 +89,13 @@ describe('trash_retention_days setting', () => {
     expect(field).toMatchObject({ type: 'number', integer: true, min: 0, max: 3650, default: 0 })
   })
 
-  it('lives in the Library tab under "Recently deleted" with a hint about the undo', () => {
-    const library = SETTINGS_TABS.find((tab) => tab.id === 'library')!
-    const card = library.cards.find((c) => c.fields.includes('trash_retention_days'))!
+  it('lives in Backups & maintenance under "Recently deleted"; the line under it explains 0 and the current value', () => {
+    const maintenance = SETTINGS_TABS.find((tab) => tab.id === 'maintenance')!
+    const card = maintenance.cards.find((c) => c.fields.includes('trash_retention_days'))!
     expect(t(card.title)).toBe('Recently deleted')
     expect(t(field.label)).toContain('days')
-    expect(t(field.hint!)).toContain('20 second')
-    expect(t(field.hint!)).toContain('Recently deleted')
+    expect(t('set.trash_retention_days.off')).toContain('20 seconds')
+    expect(t('set.trash_retention_days.on', { count: 7 })).toContain('7 days in "Recently deleted"')
   })
 
   it('validates the range and saves a number', () => {

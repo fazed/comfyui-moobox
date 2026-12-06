@@ -5,10 +5,12 @@ import re
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from fileops_support import FileopsCase, fileops, matches, snapshot
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from manager.core import fsops  # noqa: E402
 
 PLANS = fileops("plans.json")["cases"]
 SAFETY = fileops("safety_cases.json")
@@ -193,6 +195,16 @@ class SequenceTests(FileopsCase):
 
     async def test_folder_busy(self):
         await self.run_sequence("folder_busy")
+
+
+class CaseSensitiveCompanions(unittest.TestCase):
+    """On a case-sensitive file system a companion with an upper-case suffix still belongs to its model, a stem in another case does not."""
+
+    def test_suffix_in_any_case(self):
+        names = ["b.safetensors", "b.PREVIEW.PNG", "b.Metadata.JSON", "B.preview.png", "b.preview.png.bak"]
+        with patch.object(fsops, "fold", lambda text: text):
+            found = fsops.companions("/m/b.safetensors", names).owned
+        self.assertEqual(sorted(found), ["b.Metadata.JSON", "b.PREVIEW.PNG"])
 
 
 if __name__ == "__main__":

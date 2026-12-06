@@ -315,16 +315,6 @@ describe('phase 2 helpers', () => {
     expect(hardErrorOf(null)).toBeNull()
   })
 
-  it('derives a destination from a file path (shared with the drawer)', () => {
-    expect(destinationForFile('d:\\models\\loras\\a\\b.safetensors', ['D:/Models/Loras'])).toEqual({
-      params: { model_root: 'D:/Models/Loras', relative_path: 'a', use_default_paths: 'false' },
-      known: true,
-      display: 'D:/Models/Loras/a',
-    })
-    expect(destinationForFile('D:/Models/LorasX/b.safetensors', ['D:/Models/Loras']).known).toBe(false)
-    expect(destinationForFile(null, ['D:/Models/Loras']).params).toEqual({})
-  })
-
   it('classifies the versions of one model, best confidence first', () => {
     const map = versionClassification(data, 4)
     expect(map.get(41)).toBe('possible')

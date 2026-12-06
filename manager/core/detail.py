@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import itertools
 import json
 import os
 import sqlite3
@@ -25,6 +26,7 @@ FILE_MISSING = "Model file no longer exists"
 BLOCK = 1 << 20
 PROGRESS_KEEP_SECONDS = 60
 FOLDED = sys.platform == "win32"
+TEMP_IDS = itertools.count()  # a clock repeats within one tick on Windows, so it cannot name two part files
 
 
 def not_found() -> DetailError:
@@ -331,7 +333,7 @@ class DetailService:
 
     def temp_path(self, name: str = "upload") -> str:
         os.makedirs(self.tmp_dir, exist_ok=True)
-        return os.path.join(self.tmp_dir, f"{name}-{os.getpid()}-{time.monotonic_ns()}.part")
+        return os.path.join(self.tmp_dir, f"{name}-{os.getpid()}-{next(TEMP_IDS)}.part")
 
     @staticmethod
     def level_of(value, text: bool) -> int:
@@ -429,6 +431,7 @@ class DetailService:
             "file_path": row["file_path"], "file_name": item["file_name"], "model_name": item["model_name"], "base_model": item["base_model"],
             "sha256": item["sha256"], "notes": item["notes"], "usage_tips": item["usage_tips"], "tags": item["tags"],
             "preview_url": f"/api/lm/previews?v={row['preview_mtime_ns'] // 1_000_000_000}&path={quote(row['preview_path'], safe='')}" if row["preview_path"] else "",
+            "preview_nsfw_level": item["preview_nsfw_level"],
             "civitai": civitai, "description": self.description_of(data)}}
 
     async def trigger_words(self, name) -> list[str]:

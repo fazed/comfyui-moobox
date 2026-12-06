@@ -17,6 +17,9 @@ function splitCsv(line) {
   return fields;
 }
 
+// Type column value of artist tags in the a1111 format.
+const ARTIST_TYPE = "1";
+
 // Accepts "tag", "tag,count" and the a1111 "tag,type,count,aliases" format.
 export function parseTags(text) {
   const entries = [];
@@ -26,16 +29,17 @@ export function parseTags(text) {
     if (!tag) continue;
     const count = Number(fields.length === 2 ? fields[1] : fields[2]) || 0;
     const aliases = (fields[3] || "").split(",").map((alias) => alias.trim().toLowerCase()).filter((alias) => alias && alias !== "null");
-    entries.push({ tag, key: tag.toLowerCase(), count, aliases });
+    entries.push({ tag, key: tag.toLowerCase(), count, aliases, artist: fields.length > 2 && fields[1].trim() === ARTIST_TYPE });
   }
   return entries.sort((a, b) => b.count - a.count);
 }
 
-export function searchTags(entries, query, limit) {
+export function searchTags(entries, query, limit, artistOnly = false) {
   const q = query.trimStart().toLowerCase().replaceAll(" ", "_");
   if (!q) return [];
   const starts = [], contains = [];
-  for (const { tag, key, count, aliases } of entries) {
+  for (const { tag, key, count, aliases, artist } of entries) {
+    if (artistOnly && !artist) continue;
     if (key.startsWith(q)) {
       starts.push({ tag, count });
     } else {
@@ -85,6 +89,11 @@ export function completion(after, tag, { spaces, escape, comma }) {
   let text = spaces && !/^score_|^\S{1,2}_\S{1,2}$/.test(tag) ? tag.replaceAll("_", " ") : tag;
   if (escape) text = text.replace(/[()]/g, "\\$&");
   return comma && !/^[ \t]*,/.test(after) ? `${text}, ` : text;
+}
+
+// Whitespace cleanup for plain prompt fields: one space after a comma, none before it or at line edges. Tags, order and line breaks stay.
+export function tidyWhitespace(text) {
+  return text.replace(/[ \t]*,[ \t]*/g, ", ").replace(/[ \t]+/g, " ").replace(/^ | $/gm, "");
 }
 
 export function formatTags(text) {

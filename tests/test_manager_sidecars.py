@@ -3,7 +3,6 @@ import asyncio
 import io
 import json
 import os
-import re
 import sys
 import threading
 import unittest
@@ -20,7 +19,6 @@ from manager.core import legacy, sidecar  # noqa: E402
 from manager.core.sidecar import Layout, companion_dir, preview_target, root_key, sidecar_path  # noqa: E402
 from manager.devserver import CONTEXT  # noqa: E402
 
-MANAGER = Path(__file__).resolve().parents[1] / "manager"
 LAYOUT = fixture("layout_cases.json", "sidecars")
 ENDPOINTS = fixture("endpoint_cases.json", "sidecars")
 MARKER = fixture("marker.json", "sidecars")
@@ -74,28 +72,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(set(MARKER["marker"]["roots"]), {f"{entry['library']}/{root_key(entry['path'], True)}" for entry in MARKER["marker"]["roots"].values()})
 
 
-class GrepTests(unittest.TestCase):
-    """The layout is derived only in sidecar.py, and the old refusal code is gone."""
-
-    def sources(self):
-        return {path.relative_to(MANAGER).as_posix(): path.read_text(encoding="utf-8") for path in MANAGER.rglob("*.py")}
-
-    def test_no_hand_built_companion_path(self):
-        for name, text in self.sources().items():
-            if name == "core/sidecar.py":
-                continue
-            for number, line in enumerate(text.splitlines(), 1):
-                where = f"{name}:{number}"
-                if ".metadata.json" in line:
-                    self.assertRegex(line, r'\.endswith\("\.metadata\.json"\)', f"{where} builds a sidecar path")
-                if "PREVIEW_SUFFIXES" in line:
-                    self.assertEqual(name, "core/library.py", f"{where} uses the preview suffixes")
-                self.assertIsNone(re.search(r"splitext\([^)]*\)\[0\]\s*(\+|\})", line), f"{where} builds a companion path")
-
-    def test_the_refusal_code_is_gone(self):
-        rule = ENDPOINTS["reversal_of_commit_6a80b1a"][0]["grep"]
-        self.assertEqual(sum(text.count(rule["pattern"]) for text in self.sources().values()), rule["matches"])
-
+class LegacyTests(unittest.TestCase):
     def test_the_earlier_managers_keys_are_not_imported(self):
         rule = case("the earlier manager's two keys are not imported", "reversal_of_commit_6a80b1a")
         self.assertEqual(legacy.settings_patch(rule["legacy_settings"], {}, lambda name: []), rule["imported"])

@@ -112,6 +112,12 @@ def listing(directory: str) -> list[str]:
         return []
 
 
+def owned_among(names: list[str], stem: str) -> list[str]:
+    """The owned companions of a stem among `names`: the stem as the file system compares it, the suffix in any case (`b.PREVIEW.PNG`)."""
+    return [entry for candidate in owned_names(stem) for entry in names
+            if len(entry) == len(candidate) and fold(entry[:len(stem)]) == fold(stem) and entry[len(stem):].casefold() == candidate[len(stem):].casefold()]
+
+
 def companions(model_path: str, names: list[str] | None = None, holds: Callable[[str], bool] | None = None) -> Companions:
     """Owned and foreign companions that exist next to a model; a file belongs to the model with the longest stem.
     `holds` names the files that are items themselves and never companions: model files unless a file library passes its own test."""
@@ -119,20 +125,16 @@ def companions(model_path: str, names: list[str] | None = None, holds: Callable[
     stem = os.path.splitext(name)[0]
     names = listing(directory) if names is None else names
     holds = holds or (lambda entry: is_model(entry, True))
-    by_fold = {fold(entry): entry for entry in names}
     stems = {os.path.splitext(entry)[0] for entry in names if holds(entry)}
     longer = [other for other in stems if len(other) > len(stem) and fold(other).startswith(fold(stem) + ".")]
-    taken = {fold(candidate) for other in longer for candidate in [*owned_names(other), f"{other}.civitai.info"]}
+    taken = {fold(entry) for other in longer for entry in [*owned_among(names, other), f"{other}.civitai.info"]}
     result = Companions()
-    for candidate in owned_names(stem):
-        found = by_fold.get(fold(candidate))
-        if found and fold(found) not in taken:
-            result.owned.append(found)
+    owned = set(owned_among(names, stem))
+    result.owned = [entry for entry in owned_among(names, stem) if fold(entry) not in taken]
     prefix = fold(stem) + "."
-    owned = {fold(entry) for entry in owned_names(stem)}
     for entry in names:
         lower = fold(entry)
-        if lower in owned or fold(entry) in taken or not lower.startswith(prefix) or holds(entry) or entry == name:
+        if entry in owned or fold(entry) in taken or not lower.startswith(prefix) or holds(entry) or entry == name:
             continue
         extension = entry[len(stem) + 1:]
         if "." not in extension or lower == fold(f"{stem}.civitai.info"):

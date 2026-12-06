@@ -38,7 +38,9 @@ void props
         <button v-else type="button" class="lm-btn lm-btn--sm" :disabled="actionBusy || status.state === 'stopping'" @click="dl.pause()">{{ t('examples.pause') }}</button>
         <button type="button" class="lm-btn lm-btn--sm lm-btn--danger" :disabled="actionBusy || status.state === 'stopping'" @click="dl.stop()">{{ t('examples.stop') }}</button>
       </template>
-      <span class="lm-badge" :class="status.state === 'error' ? 'lm-badge--danger' : status.state === 'completed' ? 'lm-badge--success' : running ? 'lm-badge--accent' : ''">
+      <!-- The job state as text with a dot, not a badge that reads as a third button. -->
+      <span class="inline-flex items-center gap-1 text-xs" :class="status.state === 'error' ? 'text-danger' : status.state === 'completed' ? 'text-success' : 'text-muted'" role="status">
+        <span class="size-[6px] rounded-pill" :class="status.state === 'error' ? 'bg-danger' : status.state === 'completed' ? 'bg-success' : running ? 'bg-accent' : 'bg-border-strong'" aria-hidden="true"></span>
         {{ t(`examples.state.${status.state}` as MessageKey) }}
       </span>
     </div>

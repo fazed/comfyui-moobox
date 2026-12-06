@@ -45,8 +45,7 @@ ROOT_MODULES = {"compare.py": ["test_nodes", "test_readme_sync"], "save_image.py
                 "jobs.py": ["test_jobs"], "routes.py": ["test_routes"], "schedulers.py": ["test_schedulers"], "scripts/update_readme.py": ["test_readme_sync"]}
 # Files outside tests/ that Python tests read, and the test or support module that reads them.
 READ_BY = {"ui/src/api/": "route_coverage", "web/": "route_coverage", "ui/src/i18n/b2bMessages.ts": "test_manager_archive", "ui/dist/": "test_manager_routes",
-           # scripts/update_readme.py builds README parts from these
-           "ui/src/router.ts": "test_readme_sync", "ui/src/config/libraries.ts": "test_readme_sync", "ui/src/i18n/": "test_readme_sync", "manager/core/version.py": "test_readme_sync"}
+           "manager/core/version.py": "test_readme_sync"}
 
 
 @dataclass

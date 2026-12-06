@@ -1,7 +1,7 @@
 """Regenerate the marked parts of README.md from the code: `python scripts/update_readme.py [--check]`.
 
 A part sits between `<!-- generated:NAME -->` and `<!-- /generated:NAME -->`; everything outside the markers is hand-written. The
-description cells inside the tables are hand-written too: they are kept by node id, page address or variable name, and a new row
+name (a link to the wiki page) and description cells inside the tables are hand-written too: they are kept by node id or variable name, and a new row
 starts with the node's schema description, or empty. `--check` writes nothing and exits 1 when a part is stale or a description is
 missing. Standard library only: the nodes are read with `ast`, so ComfyUI does not have to be importable.
 """
@@ -16,7 +16,6 @@ from pathlib import Path
 
 PACK = Path(__file__).resolve().parent.parent
 README = PACK / "README.md"
-UI_SRC = PACK / "ui" / "src"
 
 
 def marker(name: str) -> re.Pattern:
@@ -83,103 +82,26 @@ def keywords(call: ast.Call) -> dict[str, ast.expr]:
     return {keyword.arg: keyword.value for keyword in call.keywords if keyword.arg}
 
 
-def flag(value: ast.expr | None) -> bool:
-    return isinstance(value, ast.Constant) and value.value is True
-
-
-def socket(call: ast.Call, source: Module, extra: dict | None = None) -> tuple[str, bool, bool]:
-    """(name with `{}` for an f-string value, optional, advanced) of an `io.<Type>.Input/Output(...)` call or a helper returning one."""
-    if isinstance(call.func, ast.Name):
-        helper = source.functions[call.func.id]
-        inner = next(node.value for node in ast.walk(helper) if isinstance(node, ast.Return))
-        return socket(inner, source, keywords(call))
-    options = keywords(call) | (extra or {})
-    kind = call.func.value.attr
-    if kind == "Autogrow":
-        template = keywords(options["template"])
-        return f"{source.value(template['prefix'])}{{}}", False, False
-    name = options.get("display_name") or (call.args[0] if call.args else None)
-    if isinstance(name, ast.JoinedStr):
-        text = "".join(part.value if isinstance(part, ast.Constant) else "{}" for part in name.values)
-    elif isinstance(name, ast.Constant):
-        text = name.value
-    else:
-        text = re.sub(r"(?<=[a-z])(?=[A-Z])", "_", kind).upper()
-    return text, flag(options.get("optional")), flag(options.get("advanced"))
-
-
-def sockets(node: ast.expr | None, source: Module) -> list[tuple[str, bool, bool]]:
-    """Labels of a schema's inputs or outputs list: a comprehension over `range` becomes `first` … `last`."""
-    found = []
-    for element in node.elts if isinstance(node, ast.List) else [node] if node else []:
-        element = element.value if isinstance(element, ast.Starred) else element
-        if isinstance(element, ast.ListComp):
-            name, optional, advanced = socket(element.elt, source)
-            bounds = [source.value(argument) for argument in element.generators[0].iter.args]
-            first, last = (0, bounds[0] - 1) if len(bounds) == 1 else (bounds[0], bounds[1] - 1)
-            found.append((f"`{name.format(first)}` … `{name.format(last)}`", optional, advanced))
-        else:
-            name, optional, advanced = socket(element, source)
-            found.append((f"`{name.format(1)}`, `{name.format(2)}`, …" if "{}" in name else f"`{name}`", optional, advanced))
-    return found
-
-
-def socket_text(found: list[tuple[str, bool, bool]]) -> str:
-    shown = [label + (" (optional)" if optional else "") for label, optional, advanced in found if not advanced]
-    hidden = sum(advanced for _, _, advanced in found)
-    return ", ".join(shown + ([f"+ {hidden} advanced"] if hidden else [])) or "none"
-
-
 def schema(name: str, path: Path) -> dict:
     source = module(path)
     call = next(node for node in ast.walk(source.classes[name]) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "Schema")
     options = keywords(call)
-    text = {key: options[key].value for key in ("node_id", "display_name", "category", "description") if key in options}
-    return {**text, "inputs": socket_text(sockets(options.get("inputs"), source)), "outputs": socket_text(sockets(options.get("outputs"), source))}
+    return {key: options[key].value for key in ("node_id", "display_name", "category", "description") if key in options}
 
 
 def nodes_part(block: str) -> tuple[str, list[str]]:
-    descriptions, missing, groups = kept(block, 0, 1), [], {}
+    descriptions, links, missing, groups = kept(block, 1, 2), kept(block, 1, 0), [], {}
     for name, path in registered():
         node = schema(name, path)
         text = descriptions.get(node["node_id"]) or node.get("description", "").replace("|", "\\|")
         if not text:
             missing.append(f"node {node['node_id']}: write its 'What it does' cell in README.md")
-        groups.setdefault(node["category"], []).append([f"**{node['display_name']}**<br>`{node['node_id']}`", text, node["inputs"], node["outputs"]])
-    parts = [f"**{category}**\n\n" + table(["Node", "What it does", "Inputs", "Outputs"], rows) for category, rows in groups.items()]
+        groups.setdefault(node["category"], []).append([links.get(node["node_id"]) or f"**{node['display_name']}**", f"`{node['node_id']}`", text])
+    parts = [f"**{category}**\n\n" + table(["Node", "Node ID", "What it does"], rows) for category, rows in groups.items()]
     return "\n".join(parts), missing
 
 
-# ---------------------------------------------------------------- pages
-
-
-def labels() -> dict[str, str]:
-    found = {}
-    for path in sorted((UI_SRC / "i18n").glob("*.ts")):
-        for key, value in re.findall(r"^\s*'([\w.]+)':\s*'((?:[^'\\]|\\.)*)'", path.read_text(encoding="utf-8"), re.M):
-            found.setdefault(key, value.replace("\\'", "'"))
-    return found
-
-
-def pages_part(block: str) -> tuple[str, list[str]]:
-    router = (UI_SRC / "router.ts").read_text(encoding="utf-8")
-    libraries = {name: body for name, body in re.findall(r"^  (\w+): \{\n(.*?)^  \},", (UI_SRC / "config" / "libraries.ts").read_text(encoding="utf-8"), re.M | re.S)}
-    names, descriptions, missing, rows = labels(), kept(block, 1, 3), [], []
-    for match in re.finditer(r"libraryRoute\('(\w+)'\)|path: '([^']+)'[^}]*?title: '([\w.]+)'", router, re.S):
-        library, path, title = match.groups()
-        opt_in = False
-        if library:
-            path, title = f"/{library}", re.search(r"title: '([\w.]+)'", libraries[library]).group(1)
-            opt_in = "feature: '" in libraries[library]
-        address = "/lm-ui" + re.sub(r"/:[^/]*", "", path)
-        text = descriptions.get(address, "")
-        if not text:
-            missing.append(f"page {address}: write its 'What it is for' cell in README.md")
-        rows.append([names[title], f"`{address}`", "after you switch it on in Settings" if opt_in else "always", text])
-    return table(["Page", "Address", "Shown", "What it is for"], rows), missing
-
-
-# ---------------------------------------------------------------- environment variables and version
+# ---------------------------------------------------------------- environment variables
 
 
 def environment() -> dict[str, str]:
@@ -209,12 +131,7 @@ def environment_part(block: str) -> tuple[str, list[str]]:
     return table(["Variable", "What it does", "Read in"], rows), missing
 
 
-def version_part(block: str) -> tuple[str, list[str]]:
-    version = module(PACK / "manager" / "core" / "version.py").constants["VERSION"]
-    return f"Version {version}\n", []
-
-
-PARTS = {"version": version_part, "pages": pages_part, "nodes": nodes_part, "environment": environment_part}
+PARTS = {"nodes": nodes_part, "environment": environment_part}
 
 
 def render(text: str) -> tuple[str, list[str], list[str]]:

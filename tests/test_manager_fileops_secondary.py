@@ -185,6 +185,47 @@ class TemplateValueTests(FileopsCase):
         self.assertEqual(templates.clean("A/B: C?"), "A_B_ C_")
 
 
+class TemplatePreviewTests(FileopsCase):
+    async def preview(self, body, library="loras"):
+        return await self.call("POST", f"/api/lm/{library}/template-preview", json=self.expand(body))
+
+    async def test_a_draft_template_previews_without_saving_or_touching_files(self):
+        await self.settings(download_path_templates={"lora": "{base_model}/{first_tag}", "checkpoint": "", "embedding": "", "workflow": ""})
+        response, body = await self.preview({"path_template": "{base_model}/{author}", "filename_template": "{model_name}-{version_name}",
+                                             "file_paths": ["{L}/alpha.safetensors", "{L}/chars/gamma.safetensors"]})
+        self.assertEqual(response.status, 200)
+        alpha, gamma = body["models"]
+        self.assertEqual((alpha["folder"], alpha["folder_unfilled"], alpha["filename"], alpha["filename_unfilled"]), (None, ["author"], None, ["version_name"]))
+        self.assertEqual((gamma["folder"], gamma["filename"], gamma["extension"], gamma["values"]["author"]), ("Pony/maker_two", "Gamma-v2", ".safetensors", "maker_two"))
+        saved = (await self.call("GET", "/api/lm/settings"))[1]["settings"]["download_path_templates"]["lora"]
+        self.assertEqual(saved, "{base_model}/{first_tag}")
+        self.assertEqual(snapshot(self.tmp), self.fresh)
+
+    async def test_draft_naming_rules_unknown_placeholders_and_cleaned_values(self):
+        response, body = await self.preview({"path_template": "{base_model}/{first_tag}/{nope}", "priority_tags": "people(character)", "base_model_path_mappings": {"Pony": "Po:ny"},
+                                             "file_paths": ["{L}/chars/gamma.safetensors"]})
+        entry = body["models"][0]
+        self.assertEqual((entry["values"]["first_tag"], entry["values"]["base_model"], entry["folder"], entry["folder_unfilled"]), ("people", "Po_ny", None, ["nope"]))
+        self.assertEqual(entry["cleaned"], [{"placeholder": "base_model", "from": "Po:ny", "to": "Po_ny"}])
+        _, body = await self.preview({"path_template": "", "file_paths": ["{L}/chars/gamma.safetensors"]})
+        self.assertEqual((body["models"][0]["folder"], body["models"][0]["filename"]), ("", None))
+
+    async def test_without_file_paths_the_last_place_goes_to_a_model_the_template_cannot_fill(self):
+        _, body = await self.preview({"path_template": "{author}", "limit": 2})
+        self.assertEqual(len(body["models"]), 2)
+        self.assertIsNone(body["models"][1]["folder"])
+        _, body = await self.preview({"path_template": "", "limit": 1})
+        self.assertEqual(len(body["models"]), 1)
+
+    async def test_bad_requests(self):
+        for library, payload, code in [("other", {}, "unsupported"), ("loras", {"limit": 0}, "invalid_parameter"), ("loras", {"limit": True}, "invalid_parameter"),
+                                       ("loras", {"path_template": 3}, "invalid_parameter"), ("loras", {"base_model_path_mappings": ["x"]}, "invalid_parameter"),
+                                       ("loras", {"file_paths": "x"}, "invalid_parameter"), ("loras", {"unsorted_fallback_enabled": "yes"}, "invalid_parameter")]:
+            with self.subTest(library=library, payload=payload):
+                response, body = await self.preview(payload, library)
+                self.assertEqual((response.status, body["code"]), (400, code))
+
+
 class OperationLogTests(StepCase):
     async def test_log_sequence(self):
         steps = LOG["operation_log"]

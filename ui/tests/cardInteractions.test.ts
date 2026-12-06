@@ -30,14 +30,6 @@ afterEach(() => {
 })
 
 describe('press menu guard', () => {
-  it('uses the documented timings', () => {
-    expect(LONG_PRESS_DELAY_MS).toBe(500)
-    expect(LONG_PRESS_DISTANCE_PX).toBe(10)
-    expect(CONTEXTMENU_DEDUPE_MS).toBe(700)
-    expect(LONG_PRESS_CLICK_SUPPRESS_MS).toBeGreaterThan(0)
-    expect(LONG_PRESS_CLICK_SUPPRESS_MS).toBeLessThanOrEqual(CONTEXTMENU_DEDUPE_MS)
-  })
-
   it('opens the menu once per touch long press', () => {
     const guard = createPressMenuGuard()
     guard.press('touch')

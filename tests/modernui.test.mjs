@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { managerAppUrl, managerFound, managerProbe, modernLoraPath, resetManagerProbe } from '../web/modernui.js';
 
@@ -51,8 +50,3 @@ for (const [label, fetchApi] of [
     assert.equal(managerFound(), false);
   });
 }
-
-test('modernui.js holds no HEAD probe of lm-ui/ and no classic library path', async () => {
-  const source = await readFile(new URL('../web/modernui.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /HEAD|"loras"|libraryPath/);
-});

@@ -10,7 +10,13 @@ class Element extends EventTarget {
   dataset = {};
   value = '';
   style = {};
-  classList = { add() {}, remove() {}, toggle() {} };
+  classes = new Set();
+  classList = {
+    add: (...names) => names.forEach((name) => this.classes.add(name)),
+    remove: (...names) => names.forEach((name) => this.classes.delete(name)),
+    toggle: (name, force = !this.classes.has(name)) => { if (force) this.classes.add(name); else this.classes.delete(name); return force; },
+    contains: (name) => this.classes.has(name),
+  };
   append(...items) { items.forEach((item) => { item.parentNode = this; }); this.children.push(...items); }
   replaceChildren(...items) { this.children = []; this.append(...items); }
   remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((child) => child !== this); }
@@ -32,6 +38,10 @@ function find(root, predicate) {
   }
 }
 const labelled = (root, name) => find(root, (el) => el.attributes['aria-label'] === name);
+// With a manager the loader reads its content settings and LoRA levels (settings, then the folder index); most checks leave those reads out.
+// The content reads are shared by every loader of the page, so removing one node does not abort them.
+const contentRead = (path, options) => path === '/lm/settings' || (path === '/lm/loras/folder-index' && !options?.signal);
+const withoutContent = (paths) => paths.filter((path, index) => path !== '/lm/settings' && !(path === '/lm/loras/folder-index' && paths[index - 1] === '/lm/settings'));
 
 // `manager` is the answer of the manager probe: true, false, or a promise of either.
 async function harness(fetchApi, manager = false) {
@@ -270,7 +280,7 @@ test('MooBox search without a family stays a single page of 50', async () => {
   search.value = 'concept'; search.dispatchEvent(new Event('input'));
   await new Promise((resolve) => setTimeout(resolve, 220));
   await tick();
-  assert.deepEqual(paths, ['/lm/loras/relative-paths?search=concept&limit=50']);
+  assert.deepEqual(withoutContent(paths), ['/lm/loras/relative-paths?search=concept&limit=50']);
   assert.equal(results.children.length, 50);
   widget.onRemove();
 });
@@ -353,7 +363,7 @@ test('the info popover shows read-only details in tabs and links to the exact ma
   assert.equal(document.body.children.length, 1);
   assert.equal(info.attributes['aria-expanded'], 'true');
   const lora = 'styles%2Falpha%20%26%20beta';
-  assert.deepEqual(paths, [`/lm/loras/details?name=${lora}`, `/lm/loras/block-weight-schema?name=${lora}`, `/lm/loras/get-notes?name=${lora}`]);
+  assert.deepEqual(withoutContent(paths), [`/lm/loras/details?name=${lora}`, `/lm/loras/block-weight-schema?name=${lora}`, `/lm/loras/get-notes?name=${lora}`]);
   assert.deepEqual(tabNames(box), ['Overview', 'Description', 'Blocks', 'Notes']);
   assert.equal(selectedTab(box), 'Overview');
   assert.ok(find(box, (el) => el.textContent === 'Alpha Style'));
@@ -385,7 +395,7 @@ test('the info popover shows read-only details in tabs and links to the exact ma
   assert.equal(selectedTab(box), 'Overview');
   key(tablist, 'ArrowLeft');
   assert.equal(selectedTab(box), 'Notes');
-  assert.equal(paths.length, 3);
+  assert.equal(withoutContent(paths).length, 3);
   const link = labelled(box, 'Open styles/alpha & beta.safetensors in MooBox');
   assert.equal(new URL(link.href).searchParams.get('name'), 'styles/alpha & beta.safetensors');
   assert.equal(link.target, '_blank');
@@ -530,7 +540,7 @@ async function addByWords(manager, answers) {
 test('added LoRAs take their trigger words from a reachable manager', async () => {
   const { words, paths } = await addByWords(true, () => ok({ success: true, trigger_words: ['managed'] }));
   assert.deepEqual(words, ['managed']);
-  assert.deepEqual(paths, ['/lm/loras/get-trigger-words?name=alpha']);
+  assert.deepEqual(withoutContent(paths), ['/lm/loras/get-trigger-words?name=alpha']);
 });
 
 test('added LoRAs fall back to the native words when the manager cannot read them or is unreachable', async () => {
@@ -633,7 +643,7 @@ test('Quick Pick browses folders, previews a LoRA and enables a saved LoRA inste
   assert.deepEqual(tabNames(dialog), ['LoRAs', 'Recipes']);
   const input = labelled(dialog, 'Search LoRAs');
   assert.equal(document.activeElement, input);
-  assert.deepEqual(paths, ['/lm/loras/active-filters', '/lm/loras/folder-index', '/lm/loras/relative-paths?search=&limit=60&match_model_name=true&include_model_name=true']);
+  assert.deepEqual(withoutContent(paths), ['/lm/loras/active-filters', '/lm/loras/folder-index', '/lm/loras/relative-paths?search=&limit=60&match_model_name=true&include_model_name=true']);
   assert.equal(labelled(dialog, "Use MooBox's active filters").textContent, 'Filters · 1');
   assert.deepEqual(rowLabels(dialog), ['Open folder styles, 1 LoRA', 'Add top']);
   assert.ok(find(dialog, (el) => el.textContent === 'Up/Down Navigate · Left/Right Folder · Enter Open/Apply · Shift+Enter Keep open · Esc Close'));
@@ -749,7 +759,10 @@ test('the Recipes tab says when recipes are unavailable', async () => {
 test('closing Quick Pick or removing the node aborts its requests and stops the debounce', async () => {
   const paths = [];
   const signals = [];
-  const pending = (path, options) => { paths.push(path); signals.push(options.signal); return new Promise(() => {}); };
+  const pending = (path, options) => {
+    if (contentRead(path, options)) return new Promise(() => {});
+    paths.push(path); signals.push(options.signal); return new Promise(() => {});
+  };
   const { node, document, extension, widget, anchor, dialog } = await openQuickPick(pending);
   assert.equal(signals.length, 3);
   const input = labelled(dialog, 'Search LoRAs');
@@ -926,14 +939,6 @@ test('pill view toggles single words and keeps other words in a disabled group o
   assert.equal(JSON.parse(widget.value).groups[0].items[1].strength, 0.6);
   labelled(widget.element, 'Toggle word beta').click();
   assert.equal(JSON.parse(widget.value).groups[0].items[1].active, false);
-});
-
-test('loader and trigger widgets use mb- classes whose colours all come from tokens.css', async () => {
-  const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
-  assert.doesNotMatch(await read('../web/widgets.js'), /kt-/);
-  assert.match(await read('../web/moobox.css'), /css\/loras\.css/);
-  assert.match(await read('../web/moobox.css'), /css\/loratriggers\.css/);
-  for (const sheet of ['loras', 'loratriggers']) assert.doesNotMatch(await read(`../web/css/${sheet}.css`), /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|\b(white|black)\b(?!-)/i);
 });
 
 const STACK = [
@@ -1153,6 +1158,7 @@ test('removing LoRA Loader + Triggers leaves nothing behind: word field, popover
   const paths = [];
   const signals = [];
   const { node, document, type, widget, released } = await combined((path, options = {}) => {
+    if (contentRead(path, options)) return new Promise(() => {});
     paths.push(path);
     signals.push(options.signal);
     return new Promise(() => {});
@@ -1190,4 +1196,69 @@ test('removing LoRA Loader + Triggers leaves nothing behind: word field, popover
   assert.equal(document.body.children.length, 0);
   assert.equal(document.listeners.size, 0);
   assert.ok(signals.every((signal) => signal.aborted));
+});
+
+const LEVELS = { count: 4, items: [{ relative_path: 'top', model_name: 'Top', nsfw: 1, preview_nsfw_level: 1 }], folders: {
+  styles: { count: 2, items: [{ relative_path: 'styles\\ink.safetensors', model_name: 'Ink', nsfw: 8, preview_nsfw_level: 8 }, { relative_path: 'styles\\soft.safetensors', model_name: 'Soft', nsfw: 2, preview_nsfw_level: 2 }], folders: {} },
+  adult: { count: 1, items: [{ relative_path: 'adult\\x.safetensors', model_name: 'X', nsfw: 16, preview_nsfw_level: 16 }], folders: {} },
+} };
+const contentApi = (paths, settings) => quickPickApi(paths, {
+  '/lm/settings': settings ? ok({ settings }) : { ok: false, status: 500 },
+  '/lm/loras/folder-index': ok({ success: true, root: LEVELS }),
+  '/lm/loras/relative-paths': ok({ success: true, relative_paths: ['styles\\ink.safetensors', 'new.safetensors'],
+    items: [{ relative_path: 'styles\\ink.safetensors', model_name: 'Ink' }, { relative_path: 'new.safetensors', model_name: 'New' }] }),
+});
+const inlineSearch = async (widget, text) => {
+  const search = find(widget.element, (el) => el.type === 'search');
+  search.value = text;
+  search.dispatchEvent(new Event('input'));
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  await settle();
+  return find(widget.element, (el) => el.className === 'mb-results').children;
+};
+
+test('show_only_sfw hides NSFW LoRAs from the search, Quick Pick folders and search but keeps a chosen one', async () => {
+  const paths = [];
+  const { widget, dialog } = await openQuickPick(contentApi(paths, { show_only_sfw: true, blur_mature_content: true }));
+  widget.value = JSON.stringify([{ name: 'styles\\ink.safetensors', strength: 1, clipStrength: 1, words: [] }]);
+  assert.ok(labelled(widget.element, 'Remove styles\\ink.safetensors'));
+  assert.deepEqual(rowLabels(dialog), ['Open folder styles, 1 LoRA', 'Add top']);
+  const input = labelled(dialog, 'Search LoRAs');
+  input.value = 'i';
+  input.dispatchEvent(new Event('input'));
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  await settle();
+  assert.deepEqual(rowLabels(dialog), ['Add new.safetensors']);
+  const results = await inlineSearch(widget, 'i');
+  assert.deepEqual(results.map((choice) => choice.attributes['aria-label']), ['Add new.safetensors']);
+  widget.onRemove();
+});
+
+test('blur_mature_content blurs mature previews of cards, results and the hover preview only', async () => {
+  const paths = [];
+  const { document, widget } = await combined(contentApi(paths, { show_only_sfw: false, blur_mature_content: true }), MANAGER);
+  widget.value = JSON.stringify(STACK);
+  await settle();
+  const cardThumbs = [];
+  (function collect(el) { if (el.className === 'mb-thumb mb-lora-thumb') cardThumbs.push(el); el.children.forEach(collect); })(widget.element);
+  assert.deepEqual(cardThumbs.map((thumb) => thumb.classes.has('mb-mature')), [true, false]);
+  cardThumbs[0].dispatchEvent(new Event('pointerenter'));
+  assert.equal(document.body.children[0].classes.has('mb-mature'), true);
+  cardThumbs[1].dispatchEvent(new Event('pointerenter'));
+  assert.equal(document.body.children[0].classes.has('mb-mature'), false);
+  cardThumbs[1].dispatchEvent(new Event('pointerleave'));
+  const results = await inlineSearch(widget, 'i');
+  assert.deepEqual(results.map((choice) => [choice.attributes['aria-label'], choice.children[0].classes.has('mb-mature')]), [['Add styles\\ink.safetensors', true], ['Add new.safetensors', false]]);
+  widget.onRemove();
+});
+
+test('without the content settings nothing is hidden or blurred', async () => {
+  const paths = [];
+  const { widget } = await combined(contentApi(paths), MANAGER);
+  widget.value = JSON.stringify(STACK);
+  await settle();
+  const results = await inlineSearch(widget, 'i');
+  assert.deepEqual(results.map((choice) => [choice.attributes['aria-label'], choice.children[0].classes.has('mb-mature')]), [['Add styles\\ink.safetensors', false], ['Add new.safetensors', false]]);
+  assert.equal(find(widget.element, (el) => el.className === 'mb-thumb mb-lora-thumb').classes.has('mb-mature'), false);
+  widget.onRemove();
 });

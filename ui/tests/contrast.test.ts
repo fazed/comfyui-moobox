@@ -93,6 +93,10 @@ const PAIRS: Pair[] = [
   ['danger', 'sunken', TEXT],
   ['danger', 'bg', TEXT],
   ['warning', 'warning-soft', TEXT, 'bg'],
+  // Badges straight on the page (Settings rows): danger, success, info and the highlight.
+  ['danger', 'danger-soft', TEXT, 'bg'],
+  ['success', 'success-soft', TEXT, 'bg'],
+  ['info', 'info-soft', TEXT, 'bg'],
   ['focus', 'sunken', NON_TEXT],
   ['focus', 'accent-soft', NON_TEXT, 'surface'],
   ['accent', 'bg', NON_TEXT],
@@ -117,6 +121,12 @@ describe.each(BUILTIN_THEMES.map((theme) => [theme.id]))('theme %s contrast', (i
   it('chart series: the first is the highlight, the grey ramp has visibly distinct steps', () => {
     expect(color('series-1')).toBe('var(--lm-color-accent)')
     for (let n = 2; n < 6; n++) expect(contrastRatio(color(`series-${n}`), color(`series-${n + 1}`))).toBeGreaterThanOrEqual(1.2)
+  })
+
+  it('placeholders stay readable but quieter than typed text', () => {
+    const placeholder = contrastRatio(color('placeholder'), color('field'))
+    expect(placeholder).toBeGreaterThanOrEqual(TEXT)
+    expect(placeholder).toBeLessThan(5.5)
   })
 
   it('layers surfaces: fields are distinguishable from the page', () => {

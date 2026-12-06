@@ -46,7 +46,7 @@ const now = ref(Date.now() / 1000)
 const visible = computed(() => items.value.slice(0, shown.value))
 const selectedRows = computed(() => items.value.filter((row) => selected.value.has(trashRowKey(row))))
 const allSelected = computed(() => items.value.length > 0 && selected.value.size === items.value.length)
-const settingsLink = { path: settingsTabPath('library'), hash: `#${cardDomId('trash')}` }
+const settingsLink = { path: settingsTabPath('maintenance'), hash: `#${cardDomId('trash')}` }
 
 const label = (row: TrashItem) => row.name || row.file_name
 

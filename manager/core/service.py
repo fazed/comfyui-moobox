@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from .db import Database
 from . import filters
 from .library import DISPLAY_WORDS, FILE_LIBRARIES, LIBRARIES, Root, compute_roots, directories_below, enabled_libraries, normalise_path, path_key, walk
-from .listing import ParamError, Query, folder_index, folder_tree, list_models, parse_list, relative_path, relative_paths, valid_folder
+from .listing import ParamError, Query, folder_index, folder_tree, list_models, parse_list, path_item, relative_paths, valid_folder
 from .scanner import Scope, ScanResult, scan_library
 from . import sidecar
 from .sidecar import Layout
@@ -443,7 +443,7 @@ class LibraryService:
 
     async def relative_paths(self, library: str, search: str, limit: int, match_model_name: bool) -> list[dict]:
         rows = await self.read(lambda connection: relative_paths(connection, library, search, limit, match_model_name))
-        return [{"relative_path": relative_path(row), "model_name": row["model_name"]} for row in rows]
+        return [path_item(row) for row in rows]
 
     async def resolve_folder(self, library: str, folder: str) -> list[dict]:
         settings = await self.settings.get()

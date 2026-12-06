@@ -24,6 +24,14 @@ export interface CardDef {
   tone?: 'danger'
   /** Extra English search words for panels (they have no field labels to match). */
   keywords?: string
+  /** 'templates': the fields are shown per model type by TemplatesPanel instead of one row each. */
+  layout?: 'templates'
+  /**
+   * A badge in the card head: 'immediate' for cards that act without Save,
+   * 'restart' when every field of the card needs a restart (the fields then
+   * leave out their own chip), 'experimental' for a feature still being verified.
+   */
+  badge?: 'immediate' | 'restart' | 'experimental'
 }
 
 export interface TabDef {
@@ -36,6 +44,10 @@ export interface TabDef {
 
 const OTHER = ['vae', 'upscaler', 'text_encoder', 'clip_vision', 'controlnet'].map((sub) => `default_other_roots.${sub}`)
 
+/** The model types of the "Where files go" card, in picker order (workflows only have a folder template). */
+export const TEMPLATE_TYPES = ['lora', 'checkpoint', 'embedding', 'workflow'] as const
+export type TemplateType = (typeof TEMPLATE_TYPES)[number]
+
 export const SETTINGS_TABS: TabDef[] = [
   {
     id: 'general',
@@ -44,6 +56,7 @@ export const SETTINGS_TABS: TabDef[] = [
     icon: 'settings',
     cards: [
       { id: 'content', title: 'setCard.content', description: 'setCard.content.desc', fields: ['blur_mature_content', 'show_only_sfw'] },
+      { id: 'civitai', title: 'setCard.civitai', description: 'setCard.civitai.desc', fields: ['civitai_api_key', 'huggingface_api_key', 'civitai_host'] },
       {
         id: 'settings-file',
         title: 'setCard.settingsFile',
@@ -61,7 +74,7 @@ export const SETTINGS_TABS: TabDef[] = [
     description: 'setTab.interface.desc',
     icon: 'palette',
     cards: [
-      { id: 'appearance', title: 'setCard.appearance', description: 'setCard.appearance.desc', fields: [], panels: ['appearance'], keywords: 'theme dark light density compact custom highlight colour color text size scale' },
+      { id: 'appearance', title: 'setCard.appearance', description: 'setCard.appearance.desc', fields: [], panels: ['appearance'], badge: 'immediate', keywords: 'theme dark light density compact custom highlight colour color text size scale' },
       {
         id: 'prompts',
         title: 'setCard.prompts',
@@ -84,10 +97,11 @@ export const SETTINGS_TABS: TabDef[] = [
         title: 'setCard.extraPaths',
         description: 'setCard.extraPaths.desc',
         fields: ['extra_folder_paths.loras', 'extra_folder_paths.checkpoints', 'extra_folder_paths.unet', 'extra_folder_paths.embeddings'],
+        badge: 'restart',
       },
-      { id: 'sidecar', title: 'sidecar.card', description: 'sidecar.card.desc', fields: [], panels: ['sidecarStorage'], keywords: 'sidecar metadata json preview storage central alongside migrate move folder' },
+      { id: 'sidecar', title: 'sidecar.card', description: 'sidecar.card.desc', fields: [], panels: ['sidecarStorage'], badge: 'immediate', keywords: 'sidecar metadata json preview storage central alongside migrate move folder' },
       { id: 'recipes', title: 'setCard.recipes', description: 'setCard.recipes.desc', tone: 'danger', fields: ['recipes_path'] },
-      { id: 'trash', title: 'setCard.trash', description: 'setCard.trash.desc', fields: ['trash_retention_days'], keywords: 'trash bin recycle undo delete restore' },
+      { id: 'auto-organize', title: 'setCard.autoOrganize', description: 'setCard.autoOrganize.desc', fields: ['auto_organize_exclusions'] },
     ],
   },
   {
@@ -96,29 +110,19 @@ export const SETTINGS_TABS: TabDef[] = [
     description: 'setTab.downloads.desc',
     icon: 'download',
     cards: [
+      { id: 'queue', title: 'setCard.queue', fields: ['download_queue_max_concurrent', 'download_backend', 'aria2c_path'], keywords: 'aria2 aria2c engine backend parallel' },
+      { id: 'skip-route', title: 'setCard.skipRoute', fields: ['skip_previously_downloaded_model_versions', 'download_skip_base_models', 'unknown_base_model_routing'] },
       {
-        id: 'queue',
-        title: 'setCard.queue',
-        fields: ['download_queue_max_concurrent', 'skip_previously_downloaded_model_versions', 'download_backend', 'aria2c_path', 'download_skip_base_models', 'unknown_base_model_routing'],
+        id: 'where-files-go',
+        title: 'setCard.whereFilesGo',
+        description: 'setCard.whereFilesGo.desc',
+        layout: 'templates',
+        fields: [
+          ...TEMPLATE_TYPES.flatMap((type) => [`download_path_templates.${type}`, ...(type === 'workflow' ? [] : [`download_filename_templates.${type}`, `priority_tags.${type}`])]),
+        ],
+        keywords: 'template folder file name placeholder priority tags',
       },
-      {
-        id: 'folder-templates',
-        title: 'setCard.folderTemplates',
-        description: 'setCard.folderTemplates.desc',
-        fields: ['download_path_templates.lora', 'download_path_templates.checkpoint', 'download_path_templates.embedding', 'download_path_templates.workflow'],
-      },
-      {
-        id: 'filename-templates',
-        title: 'setCard.filenameTemplates',
-        description: 'setCard.filenameTemplates.desc',
-        fields: ['download_filename_templates.lora', 'download_filename_templates.checkpoint', 'download_filename_templates.embedding'],
-      },
-      {
-        id: 'sorting',
-        title: 'setCard.sorting',
-        description: 'setCard.sorting.desc',
-        fields: ['base_model_path_mappings', 'unsorted_fallback_enabled', 'unsorted_fallback_folder', 'priority_tags.lora', 'priority_tags.checkpoint', 'priority_tags.embedding', 'auto_organize_exclusions'],
-      },
+      { id: 'naming', title: 'setCard.naming', description: 'setCard.naming.desc', fields: ['base_model_path_mappings', 'unsorted_fallback_enabled', 'unsorted_fallback_folder'] },
     ],
   },
   {
@@ -129,7 +133,7 @@ export const SETTINGS_TABS: TabDef[] = [
     cards: [
       { id: 'example-storage', title: 'setCard.exampleStorage', fields: ['example_images_path', 'auto_download_example_images', 'optimize_example_images'] },
       { id: 'example-open', title: 'setCard.exampleOpen', fields: ['example_images_open_mode', 'example_images_local_root', 'example_images_open_uri_template'] },
-      { id: 'example-download', title: 'setCard.exampleDownload', description: 'setCard.exampleDownload.desc', fields: [], panels: ['exampleImagesDownload'], keywords: 'download all pause resume stop progress' },
+      { id: 'example-download', title: 'setCard.exampleDownload', description: 'setCard.exampleDownload.desc', fields: [], panels: ['exampleImagesDownload'], badge: 'immediate', keywords: 'download all pause resume stop progress' },
     ],
   },
   {
@@ -138,17 +142,20 @@ export const SETTINGS_TABS: TabDef[] = [
     description: 'setTab.metadata.desc',
     icon: 'book',
     cards: [
-      { id: 'civitai', title: 'setCard.civitai', description: 'setCard.civitai.desc', fields: ['civitai_api_key', 'huggingface_api_key', 'civitai_host'] },
-      {
-        id: 'metadata-sources',
-        title: 'setCard.metadataSources',
-        fields: ['enable_civarchive_api', 'enable_openmodeldb_api', 'enable_metadata_archive_db', 'metadata_provider_order', 'metadata_refresh_skip_paths'],
-      },
-      { id: 'metadata-archive', title: 'archive.title', description: 'archive.hint', fields: ['metadata_archive_url'], panels: ['metadataArchive'], keywords: 'archive database sqlite download remove offline' },
+      { id: 'metadata-sources', title: 'setCard.metadataSources', fields: ['enable_civarchive_api', 'enable_openmodeldb_api', 'metadata_refresh_skip_paths'] },
       {
         id: 'model-updates',
         title: 'setCard.modelUpdates',
         fields: ['version_grouping', 'hide_early_access_updates', 'hide_paid_updates', 'price_tracking_enabled', 'price_check_ttl_hours'],
+      },
+      {
+        id: 'metadata-archive',
+        title: 'archive.title',
+        description: 'archive.hint',
+        badge: 'experimental',
+        fields: ['enable_metadata_archive_db', 'metadata_provider_order', 'metadata_archive_url'],
+        panels: ['metadataArchive'],
+        keywords: 'archive database sqlite download remove offline',
       },
     ],
   },
@@ -181,6 +188,7 @@ export const SETTINGS_TABS: TabDef[] = [
         panels: ['backups'],
         keywords: 'backup restore export snapshot zip',
       },
+      { id: 'trash', title: 'setCard.trash', description: 'setCard.trash.desc', fields: ['trash_retention_days'], keywords: 'trash bin recycle undo delete restore' },
       { id: 'diagnostics', title: 'setCard.diagnostics', description: 'setCard.diagnostics.desc', fields: [], panels: ['diagnostics'], keywords: 'doctor diagnostics statistics stats' },
     ],
   },

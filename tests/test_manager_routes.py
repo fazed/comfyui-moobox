@@ -65,6 +65,14 @@ class RouteTests(unittest.IsolatedAsyncioTestCase):
         await self.client.post("/lm/settings", json={"proxy_password": "__DELETE__"})
         self.assertIs((await (await self.client.get("/lm/settings")).json())["settings"]["proxy_password_set"], False)
 
+    async def test_settings_carry_the_file_location_and_the_server_start(self):
+        settings = (await (await self.client.get("/lm/settings")).json())["settings"]
+        self.assertTrue(settings["settings_file"].endswith("/settings.json"))
+        self.assertNotIn("\\", settings["settings_file"])
+        self.assertIsInstance(settings["server_started"], float)
+        await self.client.post("/lm/settings", json={"download_queue_max_concurrent": 3})
+        self.assertEqual((await (await self.client.get("/lm/settings")).json())["settings"]["server_started"], settings["server_started"])
+
     async def test_errors_are_json_400s(self):
         for payload in ({"nope": 1}, {"download_queue_max_concurrent": 0}):
             response = await self.client.post("/lm/settings", json=payload)

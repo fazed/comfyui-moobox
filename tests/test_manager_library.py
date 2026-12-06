@@ -80,7 +80,7 @@ class StateSequenceTests(LibraryTestCase):
 
     async def test_scan_roots_accept_backslashes_and_a_trailing_slash(self):
         await self.first_scan()
-        for form in (self.root + "/", self.root.replace("/", "\\")):
+        for form in (self.root + "/", self.root.replace("/", "\\")) if os.name == "nt" else (self.root + "/",):
             response, body = await self.get("/api/lm/loras/scan", params={"roots": form})
             self.assertEqual((response.status, body["status"]), (200, "success"), form)
 

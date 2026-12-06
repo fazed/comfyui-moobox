@@ -295,6 +295,8 @@ export const redesignMessages = {
   'shortcuts.scope.grid': 'Library grid (on the focused card or row)',
   'shortcuts.scope.details': 'Model details',
   'shortcuts.scope.viewer': 'Example viewer',
+  'shortcuts.scope.settings': 'Settings',
+  'shortcuts.saveSettings': 'Save the settings changes',
   'shortcuts.search': 'Search all libraries',
   'shortcuts.help': 'Open this help',
   'shortcuts.escape': 'Close the open menu, dialog or details; then clear the selection',

@@ -237,8 +237,9 @@
     @apply flex overflow-hidden rounded-md hairline border-border-strong;
   }
 
+  /* relative: the sr-only radio must scroll with its strip, else focusing it scrolls the overflow-hidden main. */
   .lm-seg > label {
-    @apply min-w-0 flex-1;
+    @apply relative min-w-0 flex-1;
   }
 
   .lm-seg > label + label {

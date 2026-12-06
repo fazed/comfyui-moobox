@@ -233,6 +233,8 @@ class LocationTests(MediaCase):
         self.launches, self.probes = [], []
         locations = self.detail_service.locations
         locations.launcher = lambda action, path, platform: self.launches.append((action, path))
+        locations.env = {**os.environ, "DISPLAY": ":0"}
+        locations.which = lambda name: "/usr/bin/xdg-open"
         locations.exists = lambda path: (self.probes.append(path), os.path.exists(path))[1]
         locations.isfile = lambda path: (self.probes.append(path), os.path.isfile(path))[1]
         self.detail_service.peer_of = lambda request: "127.0.0.1"
@@ -258,7 +260,10 @@ class LocationTests(MediaCase):
         else:
             self.assertEqual(answer, expand(case["answer"], self.root) if case["answer"] != {"success": True} else {"success": True}, case)
         expected = case.get("launch")
-        self.assertEqual(self.launches, [(expected["action"], self.expand_paths(expected["path"]))] if expected else [], case)
+        launch = [(expected["action"], self.expand_paths(expected["path"]))] if expected else []
+        if launch and sys.platform not in ("win32", "darwin") and launch[0][0] == "select":
+            launch = [("open", launch[0][1].rsplit("/", 1)[0])]  # other systems open the folder instead of selecting the file
+        self.assertEqual(self.launches, launch, case)
         if case.get("no_fs_call"):
             self.assertEqual(self.probes, [])
 

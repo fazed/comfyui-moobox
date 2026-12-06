@@ -14,7 +14,8 @@
  *   Discard, Save) that only appears with unsaved edits, per-field "Reset"
  *   when a value differs from its default and "Reset tab to defaults…" with
  *   a confirm that lists what changes. Nothing is stored before Save.
- * - Unsaved-changes guard on route leave and tab close.
+ * - Unsaved-changes guard on route leave and tab close. Ctrl+S saves; Enter in a field never does.
+ * - Discard offers Undo; a saved setting that needs a restart keeps a notice until the server restarted.
  */
 import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
@@ -29,11 +30,13 @@ import MetadataArchivePanel from '@/components/settings/MetadataArchivePanel.vue
 import PriorityTagsHelp from '@/components/settings/PriorityTagsHelp.vue'
 import SettingsField from '@/components/settings/SettingsField.vue'
 import SidecarStoragePanel from '@/components/settings/SidecarStoragePanel.vue'
+import TemplatesPanel from '@/components/settings/TemplatesPanel.vue'
 import SettingsTabList from '@/components/settings/SettingsTabList.vue'
 import { createModelApi } from '@/api/endpoints'
 import { systemApi } from '@/api/maintenance'
 import { ALL_FIELDS, LLM_PRESETS, SETTINGS_SECTIONS } from '@/config/settingsSchema'
-import { DEFAULT_SETTINGS_TAB, SETTINGS_TAB_STORAGE_KEY, SETTINGS_TABS } from '@/config/settingsTabs'
+import { DEFAULT_SETTINGS_TAB, SETTINGS_TAB_STORAGE_KEY, SETTINGS_TABS, TEMPLATE_TYPES, type TemplateType } from '@/config/settingsTabs'
+import { SHORTCUTS } from '@/config/shortcuts'
 import { useConfirm, useToasts, copyText } from '@/composables/useFeedback'
 import { useLlmModels } from '@/composables/useLlmModels'
 import { confirmLeave, useSettingsForm } from '@/composables/useSettingsForm'
@@ -52,8 +55,10 @@ import {
   tabChangeCounts,
   tabResetPlan,
   type ResolvedCard,
+  type ResolvedTab,
   type SearchHit,
 } from '@/utils/settingsTabs'
+import { splitHighlight, type HighlightPart } from '@/utils/suggest'
 import { t } from '@/i18n'
 
 const toasts = useToasts()
@@ -64,7 +69,7 @@ const { userThemesDir } = useTheme()
 const form = useSettingsForm(ALL_FIELDS)
 const { server, draft, errors, changed, dirty, loadError, saveError, saving, showErrors } = form
 const tabs = buildTabs(SETTINGS_TABS, ALL_FIELDS)
-const narrow = useMediaQuery('(max-width: 900px)')
+const phone = useMediaQuery('(max-width: 720px)')
 const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
 const storedTab = useLocalStorage<string>(SETTINGS_TAB_STORAGE_KEY, DEFAULT_SETTINGS_TAB, { writeDefaults: false, onError: () => undefined })
 
@@ -127,6 +132,43 @@ function errorOf(field: FieldDef) {
   return error && (showErrors.value || changedSet.value.has(field.key)) ? error : null
 }
 
+/** The model type shown in "Where files go"; a search hit or deep link to one of its fields switches it. */
+const templateType = ref<TemplateType>('lora')
+
+function showTemplateType(key: string): void {
+  const type = /^(?:download_path_templates|download_filename_templates|priority_tags)\.(\w+)$/.exec(key)?.[1]
+  if (type && (TEMPLATE_TYPES as readonly string[]).includes(type)) templateType.value = type as TemplateType
+}
+
+/** Props of one SettingsField row (shared by the plain card list and the templates panel). */
+function fieldProps(field: FieldDef, card?: ResolvedCard) {
+  return {
+    hideChip: card?.badge === 'restart',
+    field,
+    value: draft.value![field.key],
+    error: errorOf(field),
+    changed: changedSet.value.has(field.key),
+    highlighted: highlight.value === field.key,
+    rootOptions: rootOptionsFor(field),
+    configured: field.secretFlag ? !!server.value?.[field.secretFlag] : false,
+    suggestions: suggestionsFor(field),
+    placeholder: placeholderFor(field),
+  }
+}
+
+/** Placeholders that show what an empty value means right now. */
+function placeholderFor(field: FieldDef): string | undefined {
+  if (field.key === 'llm_api_base') return LLM_PRESETS[String(draft.value?.llm_provider ?? '')] ?? 'https://'
+  if (field.key === 'recipes_path' && roots.value.loras?.[0]) return `${roots.value.loras[0].replace(/[\\/]+$/, '')}/recipes`
+  return undefined
+}
+
+const CARD_BADGES = {
+  immediate: { label: 'setCard.badge.immediate', tone: '' },
+  restart: { label: 'set.restartBadge', tone: 'lm-badge--warning' },
+  experimental: { label: 'setCard.badge.experimental', tone: 'lm-badge--accent' },
+} as const
+
 function rootOptionsFor(field: FieldDef): string[] {
   return field.rootsSource ? (roots.value[field.rootsSource] ?? []) : []
 }
@@ -149,6 +191,10 @@ function loadRoots(): void {
       for (const [sub, list] of Object.entries(map)) set(`other:${sub}`, list)
     })
     .catch(() => undefined)
+}
+
+async function copyThemesDir(): Promise<void> {
+  toasts.push((await copyText(userThemesDir.value)) ? t('examples.pathCopied') : t('examples.pathIs', { path: userThemesDir.value }))
 }
 
 async function openSettingsFolder(): Promise<void> {
@@ -186,6 +232,7 @@ async function reveal(tabId: string, target: { fieldKey?: string | null; cardId?
       revealing = false
     }
   }
+  if (target.fieldKey) showTemplateType(target.fieldKey)
   await nextTick()
   const element = target.fieldKey ? document.getElementById(`${fieldDomId(target.fieldKey)}-row`) : target.cardId ? document.getElementById(cardDomId(target.cardId)) : null
   if (!element) return
@@ -196,8 +243,22 @@ async function reveal(tabId: string, target: { fieldKey?: string | null; cardId?
   clearHighlightLater()
 }
 
+/** Each word of the query marked in a result text. */
+function markWords(text: string): HighlightPart[] {
+  let parts: HighlightPart[] = [{ text, match: false }]
+  for (const word of query.value.trim().split(/\s+/).filter(Boolean)) parts = parts.flatMap((part) => (part.match ? [part] : splitHighlight(part.text, word)))
+  return parts
+}
+
+/** A hidden field opens the field that shows it. */
 function openHit(hit: SearchHit): void {
-  void reveal(hit.tabId, { fieldKey: hit.field?.key ?? null, cardId: hit.cardId })
+  void reveal(hit.tabId, { fieldKey: (hit.hiddenBy ?? hit.field)?.key ?? null, cardId: hit.cardId })
+}
+
+/** The tab of the phone select with its unsaved and search counts. */
+function tabOptionLabel(tab: ResolvedTab): string {
+  const extra = [changeCounts.value[tab.id] ? t('set.tabChanges', { count: changeCounts.value[tab.id] }) : '', searching.value && search.value.counts[tab.id] ? t('set.tabMatches', { count: search.value.counts[tab.id] }) : '']
+  return [t(tab.title), ...extra.filter(Boolean)].join(' · ')
 }
 
 function onSearchKey(event: KeyboardEvent): void {
@@ -233,8 +294,23 @@ async function resetTab(): Promise<void> {
   toasts.push(t('set.resetTabDone', { count: plan.length }))
 }
 
+/** Restart-effect settings saved while this server process ran; cleared once the server reports another start. */
+const pendingRestart = useLocalStorage<{ started: number; keys: string[] }>('lm-ui.settings.pendingRestart', { started: 0, keys: [] }, { onError: () => undefined })
+const serverStarted = computed(() => Number(server.value?.server_started ?? 0))
+const restartLabels = computed(() =>
+  pendingRestart.value.keys.length && pendingRestart.value.started === serverStarted.value ? pendingRestart.value.keys.map((key) => ALL_FIELDS.find((f) => f.key === key)).filter(Boolean).map((f) => t(f!.label)) : [],
+)
+watch(serverStarted, (started) => {
+  if (started && pendingRestart.value.keys.length && pendingRestart.value.started !== started) pendingRestart.value = { started: 0, keys: [] }
+})
+
 async function save(): Promise<void> {
-  await form.save()
+  const restartKeys = changed.value.filter((key) => ALL_FIELDS.find((f) => f.key === key)?.effect === 'restart')
+  const started = serverStarted.value
+  if ((await form.save()) && restartKeys.length && started) {
+    const keys = pendingRestart.value.started === started ? pendingRestart.value.keys : []
+    pendingRestart.value = { started, keys: [...new Set([...keys, ...restartKeys])] }
+  }
   if (saveError.value) await nextTick(() => document.getElementById('settings-save-error')?.focus())
   else if (showErrors.value && Object.keys(errors.value).length) {
     // Validation failed: open the tab of the first invalid field.
@@ -243,6 +319,20 @@ async function save(): Promise<void> {
     if (tab) await reveal(tab.id, { fieldKey: key })
   }
 }
+
+/** Discards every unsaved edit; the toast offers Undo (puts the edits back as unsaved changes). */
+function discard(): void {
+  const before = draft.value
+  const count = changed.value.length
+  form.discard()
+  if (before && count) toasts.push(t('set.discarded', { count }), 'info', 10000, { label: t('actions.undo'), run: () => (draft.value = before) })
+}
+
+useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return
+  event.preventDefault()
+  if (dirty.value && !saving.value) void save()
+})
 
 const unsavedLabel = computed(() => (changed.value.length === 1 ? t('set.unsavedOne') : t('set.unsavedCount', { count: changed.value.length })))
 const showBar = computed(() => dirty.value || saving.value || !!saveError.value)
@@ -297,7 +387,8 @@ const savedArchiveUrl = computed(() => String(server.value?.metadata_archive_url
 <template>
   <PageShell ref="shell" :title="t('settings.title')">
       <template #description>
-        {{ t('settings.intro') }}
+        <!-- On a phone the card badges say it; the header stays short. -->
+        <span class="phone:hidden">{{ t('settings.intro') }}</span>
       </template>
       <template #actions>
         <div class="relative w-[18.75rem] phone:w-auto phone:min-w-0 phone:flex-1">
@@ -320,10 +411,16 @@ const savedArchiveUrl = computed(() => String(server.value?.metadata_archive_url
         </div>
       </template>
 
-      <div class="grid flex-1 grid-cols-[13.75rem_minmax(0,1fr)] content-start items-start gap-6 tablet:grid-cols-1 tablet:gap-4">
-        <!-- Tabs: sticky vertical list on wide screens, horizontal strip below the tablet breakpoint -->
-        <div class="sticky top-0 z-10 self-start hairline-r border-border bg-page pr-3 tablet:-mx-6 tablet:border-r-0 tablet:px-6 tablet:py-2 tablet:hairline-b phone:-mx-4 phone:px-4">
-          <SettingsTabList :tabs="tabs" :active="activeId" :orientation="narrow ? 'horizontal' : 'vertical'" :changes="changeCounts" :matches="searching ? search.counts : null" @select="selectTab" />
+      <div class="grid flex-1 grid-cols-[15rem_minmax(0,1fr)] content-start items-start gap-6 phone:grid-cols-1 phone:gap-4">
+        <!-- Tabs: sticky vertical list; a select on a phone -->
+        <div class="sticky top-0 z-10 self-start hairline-r border-border bg-page pr-3 phone:-mx-4 phone:border-r-0 phone:px-4 phone:py-2 phone:hairline-b">
+          <template v-if="phone">
+            <label class="sr-only" for="settings-tab-select">{{ t('set.tabs') }}</label>
+            <select id="settings-tab-select" class="lm-select min-h-touch" :value="activeId" data-testid="settings-tab-select" @change="selectTab(($event.target as HTMLSelectElement).value)">
+              <option v-for="tab in tabs" :key="tab.id" :value="tab.id">{{ tabOptionLabel(tab) }}</option>
+            </select>
+          </template>
+          <SettingsTabList v-else :tabs="tabs" :active="activeId" :changes="changeCounts" :matches="searching ? search.counts : null" @select="selectTab" />
         </div>
 
         <div class="flex min-w-0 flex-col gap-4">
@@ -332,6 +429,13 @@ const savedArchiveUrl = computed(() => String(server.value?.metadata_archive_url
             <AppIcon name="alert" :size="18" class="flex-none text-danger" />
             <p class="min-w-0 flex-1 text-fg">{{ t('set.loadFailed', { error: loadError }) }}</p>
             <button type="button" class="lm-btn lm-btn--sm" @click="load()"><AppIcon name="refresh" :size="14" />{{ t('common.retry') }}</button>
+          </div>
+
+          <!-- Saved settings that wait for a restart (until the server reports a new start) -->
+          <div v-if="restartLabels.length" class="flex flex-wrap items-center gap-3 rounded-md hairline border-warning bg-warning-soft px-4 py-3 text-sm" role="status" data-testid="restart-notice">
+            <AppIcon name="alert" :size="18" class="flex-none text-warning" />
+            <p class="min-w-0 flex-1 text-fg">{{ t('set.restartPending', { settings: restartLabels.join(', ') }) }}</p>
+            <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" @click="pendingRestart = { started: 0, keys: [] }">{{ t('set.restartDismiss') }}</button>
           </div>
 
           <!-- Search results across all tabs -->
@@ -351,9 +455,10 @@ const savedArchiveUrl = computed(() => String(server.value?.metadata_archive_url
               <ul class="divide-y divide-border">
                 <li v-for="hit in group.hits" :key="hitKey(hit)">
                   <button ref="firstResult" type="button" class="lm-row flex w-full cursor-pointer flex-col items-start gap-[2px] rounded-none px-4 py-3 text-left" @click="openHit(hit)">
-                    <span class="text-sm font-medium text-fg">{{ hit.field ? t(hit.field.label) : t(hit.cardTitle) }}</span>
-                    <span class="text-xs text-muted">{{ t(group.tab.title) }} › {{ hit.field ? t(hit.cardTitle) : t('set.searchPanel') }}</span>
-                    <span v-if="hit.field?.hint" class="line-clamp-1 text-xs text-muted">{{ t(hit.field.hint) }}</span>
+                    <span class="text-sm font-medium text-fg"><template v-for="(part, i) in markWords(hit.field ? t(hit.field.label) : t(hit.cardTitle))" :key="i"><mark v-if="part.match" class="bg-transparent font-bold text-accent">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></span>
+                    <span class="text-xs text-muted">{{ t(group.tab.title) }} › {{ t(hit.cardTitle) }}</span>
+                    <span v-if="hit.hiddenBy" class="flex items-center gap-1 text-xs text-muted" data-testid="search-hidden-by"><AppIcon name="eye" :size="12" class="flex-none" />{{ t('set.searchHiddenBy', { field: t(hit.hiddenBy.label) }) }}</span>
+                    <span v-if="hit.field?.hint" class="line-clamp-1 text-xs text-muted"><template v-for="(part, i) in markWords(t(hit.field.hint))" :key="i"><mark v-if="part.match" class="bg-transparent font-bold text-accent">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></span>
                   </button>
                 </li>
               </ul>
@@ -373,17 +478,16 @@ const savedArchiveUrl = computed(() => String(server.value?.metadata_archive_url
           </div>
 
           <!-- The active tab -->
-          <form
+          <!-- Not a <form>: a browser submits a form with one text field on Enter, which saved without asking. Ctrl+S saves. -->
+          <div
             v-else-if="draft"
             :id="`settings-panel-${activeTab.id}`"
-            role="tabpanel"
-            :aria-labelledby="`settings-tab-${activeTab.id}`"
+            :role="phone ? 'region' : 'tabpanel'"
+            :aria-labelledby="phone ? `settings-panel-${activeTab.id}-title` : `settings-tab-${activeTab.id}`"
             class="flex flex-col gap-6"
-            novalidate
-            @submit.prevent="save"
           >
             <div>
-              <h2 class="text-xl">{{ t(activeTab.title) }}</h2>
+              <h2 :id="`settings-panel-${activeTab.id}-title`" class="text-xl">{{ t(activeTab.title) }}</h2>
               <p class="mt-1 text-sm text-muted">{{ t(activeTab.description) }}</p>
             </div>
 
@@ -391,33 +495,31 @@ const savedArchiveUrl = computed(() => String(server.value?.metadata_archive_url
               v-for="card in activeTab.cards"
               :id="cardDomId(card.id)"
               :key="card.id"
-              class="scroll-mt-8 tablet:scroll-mt-[calc(var(--lm-control-height)+var(--lm-space-8)*2)] rounded-md transition-colors duration-(--lm-motion-normal)"
-              :class="[card.tone === 'danger' ? 'rounded-l-none border-l-[3px] border-l-danger' : '', highlight === `card:${card.id}` ? 'bg-accent-soft' : '']"
+              class="scroll-mt-8 phone:scroll-mt-[calc(var(--lm-touch-target)+var(--lm-space-8)*2)] overflow-hidden rounded-md hairline border-border-strong transition-colors duration-(--lm-motion-normal)"
+              :class="[card.tone === 'danger' ? 'border-l-[3px] border-l-danger' : '', highlight === `card:${card.id}` ? 'bg-accent-soft' : 'bg-surface']"
               :aria-labelledby="`${cardDomId(card.id)}-title`"
             >
-              <header class="flex items-start gap-3 px-3 pt-1 pb-2">
+              <header class="flex items-start gap-3 px-4 py-3">
                 <AppIcon v-if="card.tone === 'danger'" name="alert" :size="18" class="mt-[2px] flex-none text-danger" />
                 <div class="min-w-0">
-                  <h3 :id="`${cardDomId(card.id)}-title`" class="text-md outline-none" tabindex="-1">{{ t(card.title) }}</h3>
+                  <h3 :id="`${cardDomId(card.id)}-title`" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-md outline-none" tabindex="-1">
+                    {{ t(card.title) }}
+                    <span v-if="card.badge" class="lm-badge font-normal" :class="CARD_BADGES[card.badge].tone" data-testid="card-badge">{{ t(CARD_BADGES[card.badge].label) }}</span>
+                  </h3>
                   <p v-if="card.description" class="mt-1 text-sm text-muted">{{ t(card.description) }}</p>
                 </div>
               </header>
 
-              <div v-if="visibleFields(card).length" class="divide-y divide-border hairline-b border-border">
-                <SettingsField
-                  v-for="field in visibleFields(card)"
-                  :key="field.key"
-                  :field="field"
-                  :value="draft[field.key]"
-                  :error="errorOf(field)"
-                  :changed="changedSet.has(field.key)"
-                  :highlighted="highlight === field.key"
-                  :root-options="rootOptionsFor(field)"
-                  :configured="field.secretFlag ? !!server?.[field.secretFlag] : false"
-                  :suggestions="suggestionsFor(field)"
-                  @update="update(field, $event)"
-                  @reset="form.resetField(field)"
-                >
+              <TemplatesPanel v-if="card.layout === 'templates'" v-model:type="templateType" :fields="card.fields" :draft="draft" :changed="changedSet" @update="update">
+                <template #field="{ field }">
+                  <SettingsField v-bind="fieldProps(field)" @update="update(field, $event)" @reset="form.resetField(field)">
+                    <PriorityTagsHelp v-if="field.key.startsWith('priority_tags.')" />
+                  </SettingsField>
+                </template>
+              </TemplatesPanel>
+
+              <div v-else-if="visibleFields(card).length" class="divide-y divide-border hairline-t border-border">
+                <SettingsField v-for="field in visibleFields(card)" :key="field.key" v-bind="fieldProps(field, card)" @update="update(field, $event)" @reset="form.resetField(field)">
                   <template v-if="field.key === 'llm_model'">
                     <p v-if="llmModels.error.value" class="flex items-center gap-1 text-xs text-warning" role="status" data-testid="llm-models-error">
                       <AppIcon name="alert" :size="12" class="flex-none" />{{ llmModels.error.value }}
@@ -427,29 +529,45 @@ const savedArchiveUrl = computed(() => String(server.value?.metadata_archive_url
                       class="lm-btn lm-btn--sm self-start"
                       data-testid="llm-load-models"
                       :disabled="llmModels.loading.value || !!llmModels.blockedReason.value"
-                      :title="llmModels.blockedReason.value || undefined"
                       @click="llmModels.load"
                     >
                       {{ t('set.loadModels') }}
                     </button>
+                    <p v-if="llmModels.blockedReason.value" class="text-xs text-muted" data-testid="llm-blocked">{{ llmModels.blockedReason.value }}</p>
+                    <p v-else-if="llmModels.list.value.length && !llmModels.error.value" class="flex items-center gap-1 text-xs text-muted" role="status" data-testid="llm-models-ok">
+                      <AppIcon name="check" :size="12" class="flex-none text-success" />{{ t('set.loadModels.ok', { count: llmModels.list.value.length }) }}
+                    </p>
                   </template>
-                  <PriorityTagsHelp v-if="field.key === 'priority_tags.lora'" />
-                  <button v-if="field.key === 'trash_retention_days'" type="button" class="lm-btn lm-btn--sm self-start" @click="trashDialog.open.value = true">
-                    {{ t('trash.open') }}
-                  </button>
+                  <template v-if="field.key === 'trash_retention_days'">
+                    <p class="text-xs text-muted" data-testid="trash-now">
+                      {{ Number(draft[field.key]) > 0 ? t('set.trash_retention_days.on', { count: Number(draft[field.key]) }) : t('set.trash_retention_days.off') }}
+                    </p>
+                    <button type="button" class="lm-btn lm-btn--sm self-start" @click="trashDialog.open.value = true">
+                      {{ t('trash.open') }}
+                    </button>
+                  </template>
                 </SettingsField>
               </div>
 
-              <div v-for="panel in card.panels" :key="panel" class="flex flex-col gap-3 hairline-b border-border px-3 py-3">
+              <div v-for="panel in card.panels" :key="panel" class="flex flex-col gap-3 hairline-t border-border" :class="panel === 'appearance' ? '' : 'px-4 py-3'">
                 <template v-if="panel === 'appearance'">
-                  <ThemeOptions class="max-w-[22rem]" />
-                  <p class="lm-hint">{{ t('settings.userThemesHint', { dir: userThemesDir || '<settings dir>/ui-themes' }) }}</p>
+                  <ThemeOptions rows />
+                  <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,22rem)] items-start gap-x-6 gap-y-2 hairline-t border-border px-4 py-3 tablet:grid-cols-1">
+                    <div>
+                      <p class="text-sm font-medium">{{ t('settings.userThemes') }}</p>
+                      <p class="mt-1 text-xs text-muted">{{ t('settings.userThemesHint') }}</p>
+                    </div>
+                    <div class="flex min-w-0 items-center gap-2">
+                      <code class="min-w-0 flex-1 font-mono text-xs wrap-anywhere" data-testid="themes-dir">{{ userThemesDir || t('set.settingsFileUnknown') }}</code>
+                      <button v-if="userThemesDir" type="button" class="lm-btn lm-btn--sm flex-none" @click="copyThemesDir"><AppIcon name="copy" :size="14" />{{ t('common.copy') }}</button>
+                    </div>
+                  </div>
                 </template>
                 <template v-else-if="panel === 'settingsFile'">
                   <div class="flex flex-wrap items-center gap-3">
                     <div class="min-w-0 flex-1">
                       <p class="text-xs text-muted">{{ t('set.settingsFilePath') }}</p>
-                      <p class="font-mono text-xs wrap-anywhere">{{ server?.settings_file ? String(server.settings_file) : '-' }}</p>
+                      <p class="font-mono text-xs wrap-anywhere">{{ server?.settings_file ? String(server.settings_file) : t('set.settingsFileUnknown') }}</p>
                     </div>
                     <button type="button" class="lm-btn lm-btn--sm" @click="openSettingsFolder"><AppIcon name="folder" :size="14" />{{ t('set.openSettingsFolder') }}</button>
                   </div>
@@ -477,23 +595,23 @@ const savedArchiveUrl = computed(() => String(server.value?.metadata_archive_url
             <!-- Tab footer: reset this tab -->
             <div v-if="tabHasDefaults" class="flex flex-wrap items-center justify-end gap-3 pt-1">
               <p v-if="!resetPlan.length" class="text-xs text-muted">{{ t('set.resetTabNone') }}</p>
-              <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm text-muted" :disabled="!resetPlan.length" @click="resetTab">
+              <button v-if="resetPlan.length" type="button" class="lm-btn lm-btn--sm phone:min-h-touch" @click="resetTab">
                 <AppIcon name="refresh" :size="14" />{{ t('set.resetTab') }}
               </button>
             </div>
-          </form>
+          </div>
         </div>
       </div>
 
     <!-- Sticky save bar: only with unsaved changes; in the flow at the end, so it never hides the last field -->
     <template v-if="showBar && draft" #footer>
-    <div class="sticky bottom-0 z-20 mt-auto animate-fade-in px-6 pb-4 phone:px-4 phone:pb-3">
-      <div class="mx-auto flex max-w-page flex-wrap items-center gap-3 rounded-md hairline border-accent bg-elevated px-4 py-3 shadow-lg" role="region" :aria-label="t('settings.unsaved')">
-        <span class="size-[8px] flex-none rounded-pill bg-accent" aria-hidden="true"></span>
-        <span class="mr-auto text-sm font-medium" aria-live="polite">{{ saving ? t('set.saving') : dirty ? unsavedLabel : t('settings.noChanges') }}</span>
+    <div class="sticky bottom-0 z-20 mt-auto animate-fade-in px-6 pb-4 phone:px-2 phone:pb-2">
+      <div class="mx-auto flex max-w-page flex-wrap items-center gap-3 rounded-md hairline border-accent bg-elevated px-4 py-3 shadow-lg phone:gap-2 phone:px-3 phone:py-2" role="region" :aria-label="t('settings.unsaved')">
+        <span class="size-[8px] flex-none rounded-pill bg-accent phone:hidden" aria-hidden="true"></span>
+        <span class="mr-auto text-sm font-medium phone:text-xs" aria-live="polite">{{ saving ? t('set.saving') : dirty ? unsavedLabel : t('settings.noChanges') }}</span>
         <p v-if="saveError" id="settings-save-error" class="basis-full text-xs text-danger" role="alert" tabindex="-1">{{ saveError }}</p>
-        <button type="button" class="lm-btn" :disabled="!dirty || saving" @click="form.discard()">{{ t('settings.reset') }}</button>
-        <button type="button" class="lm-btn lm-btn--primary" :disabled="!dirty || saving" :aria-busy="saving" @click="save">
+        <button type="button" class="lm-btn phone:min-h-touch" :disabled="!dirty || saving" @click="discard">{{ t('settings.reset') }}</button>
+        <button type="button" class="lm-btn lm-btn--primary phone:min-h-touch" :disabled="!dirty || saving" :aria-busy="saving" :aria-keyshortcuts="SHORTCUTS.saveSettings.aria" :title="SHORTCUTS.saveSettings.keys[0]" @click="save">
           <span v-if="saving" class="size-[14px] animate-spinner rounded-pill border-2 border-on-accent border-t-transparent" aria-hidden="true"></span>{{ t('settings.saveAll') }}
         </button>
       </div>

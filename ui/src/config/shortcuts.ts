@@ -5,7 +5,7 @@
  */
 import type { MessageKey } from '@/i18n'
 
-export type ShortcutScope = 'global' | 'library' | 'grid' | 'details' | 'viewer'
+export type ShortcutScope = 'global' | 'library' | 'grid' | 'details' | 'viewer' | 'settings'
 
 export interface Shortcut {
   /** Keys as shown in Help, one `<kbd>` per entry (alternatives). */
@@ -42,6 +42,7 @@ export const SHORTCUTS = {
   next: { keys: ['→', 'J'], aria: 'ArrowRight Alt+ArrowRight J', label: 'shortcuts.next', scope: 'details' },
   detailsDelete: { keys: ['Del'], aria: 'Delete', label: 'shortcuts.detailsDelete', scope: 'details' },
   viewerStep: { keys: ['←', '→'], aria: 'ArrowLeft ArrowRight', label: 'shortcuts.viewerStep', scope: 'viewer' },
+  saveSettings: { keys: ['Ctrl S'], aria: 'Control+S', label: 'shortcuts.saveSettings', scope: 'settings' },
 } as const satisfies Record<string, Shortcut>
 
 export const SHORTCUT_SCOPES: { scope: ShortcutScope; label: MessageKey }[] = [
@@ -50,4 +51,5 @@ export const SHORTCUT_SCOPES: { scope: ShortcutScope; label: MessageKey }[] = [
   { scope: 'grid', label: 'shortcuts.scope.grid' },
   { scope: 'details', label: 'shortcuts.scope.details' },
   { scope: 'viewer', label: 'shortcuts.scope.viewer' },
+  { scope: 'settings', label: 'shortcuts.scope.settings' },
 ]

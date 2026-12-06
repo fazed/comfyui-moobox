@@ -3,7 +3,7 @@ import { api } from "../../scripts/api.js";
 import { release } from "./autocomplete.js";
 import { managerAvailable, managerFound, registerLoraHandler } from "./bridge.js";
 import { glyph } from "./icons.js";
-import { activeWords, addLora, addWords, allWords, blockGroups, filterCount, filterLabel, folderRows, infoTabs, libraryRows, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, parentFolder, pickerRows, pickLora, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, splitWords, triggerOutput } from "./state.js";
+import { activeWords, addLora, addWords, allWords, blockGroups, blurred, filterCount, filterLabel, folderRows, hidden, indexItems, infoTabs, levelOf, libraryRows, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, nsfwLevels, nsfwPolicy, parentFolder, pickerRows, pickLora, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, sfwIndex, splitWords, triggerOutput } from "./state.js";
 import "./styles.js";
 
 const LOADER = "MooBoxLoraLoader";
@@ -138,6 +138,31 @@ export async function json(path, options) {
   return response.json();
 }
 
+// The manager's content settings and the NSFW levels of one library ("loras" or "checkpoints"), read once per page
+// and again when a list or picker opens. Without a reachable manager or a level nothing is hidden or blurred.
+const NO_CONTENT = { policy: nsfwPolicy(), levels: new Map() };
+const contents = new Map();
+
+export function content(library) {
+  return contents.get(library)?.value ?? NO_CONTENT;
+}
+
+export function readContent(library, fresh = false) {
+  const known = contents.get(library);
+  if (known && !fresh) return known.request;
+  const entry = { value: known?.value };
+  entry.request = managerAvailable().then(async (found) => {
+    if (!found) return NO_CONTENT;
+    const [settings, levels] = await Promise.all([json("/lm/settings"),
+      json(library === "loras" ? "/lm/loras/folder-index" : `/lm/${library}/relative-paths?search=&limit=500&include_model_name=true`)]);
+    return { policy: nsfwPolicy(settings.settings), levels: nsfwLevels(levels.root ? indexItems(levels.root) : levels.items) };
+  }).catch(() => NO_CONTENT).then((value) => (entry.value = value));
+  contents.set(library, entry);
+  return entry.request;
+}
+
+const loraBlur = (name) => blurred(content("loras").policy, levelOf(content("loras").levels, name).preview);
+
 export function closePopover(owner) {
   if (!popover || (owner && popover.owner !== owner)) return;
   const { box, anchor, onClose } = popover;
@@ -239,6 +264,7 @@ function resultChoice(name, badge, action) {
   thumb.alt = "";
   thumb.loading = "lazy";
   thumb.addEventListener("error", () => { thumb.style.visibility = "hidden"; });
+  thumb.classList.toggle("mb-mature", loraBlur(name));
   thumb.src = previewUrl(name);
   choice.append(thumb, element("span", "mb-result-name", title), element("span", "mb-result-folder", folder || "LoRA library"));
   if (badge) choice.append(element("span", "mb-badge mb-result-add", badge));
@@ -274,6 +300,7 @@ function overviewPanel(view, name, status) {
     if (video) Object.assign(preview, { muted: true, loop: true, autoplay: true, playsInline: true });
     else preview.alt = "";
     preview.addEventListener("error", () => preview.remove());
+    preview.classList.toggle("mb-mature", blurred(content("loras").policy, view.level));
     preview.src = view.preview;
     head.append(preview);
   }
@@ -388,6 +415,7 @@ function showPreview(anchor, name) {
   previewBox.style.display = "block";
   previewBox.style.left = `${Math.min(rect.right + 10, window.innerWidth - 230)}px`;
   previewBox.style.top = `${Math.max(8, Math.min(rect.top - 20, window.innerHeight - 290))}px`;
+  previewBox.classList.toggle("mb-mature", loraBlur(name));
   previewBox.src = previewUrl(name);
 }
 
@@ -506,11 +534,14 @@ function openQuickPick(node, widget, anchor) {
   const browsing = () => tab === "LoRAs" && view === "folders" && !recentOnly && !query();
   const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
+  // With show_only_sfw the hidden LoRAs leave the search, the recent list and the folders; the stack keeps them.
+  const tree = () => library && (content("loras").policy.hide ? sfwIndex(library) : library);
+  const shown = (row) => !hidden(content("loras").policy, levelOf(content("loras").levels, row.path).nsfw);
   const currentRows = () => {
     if (tab === "Recipes") return recipes;
-    if (recentOnly) return recent.filter((row) => `${row.title} ${row.path}`.toLowerCase().includes(query().toLowerCase()));
-    if (browsing()) return (library && folderRows(library, folder)) || [];
-    return found;
+    if (recentOnly) return recent.filter((row) => shown(row) && `${row.title} ${row.path}`.toLowerCase().includes(query().toLowerCase()));
+    if (browsing()) return (library && folderRows(tree(), folder)) || [];
+    return found.filter(shown);
   };
 
   const summary = () => {
@@ -560,7 +591,7 @@ function openQuickPick(node, widget, anchor) {
 
   const openFolder = (path, from = "") => {
     folder = path;
-    highlighted = Math.max(0, (folderRows(library, path) || []).findIndex((row) => row.type === "folder" && row.path === from));
+    highlighted = Math.max(0, (folderRows(tree(), path) || []).findIndex((row) => row.type === "folder" && row.path === from));
     renderList();
     input.focus();
   };
@@ -592,6 +623,7 @@ function openQuickPick(node, widget, anchor) {
       thumb.alt = "";
       thumb.loading = "lazy";
       thumb.addEventListener("error", () => { thumb.style.visibility = "hidden"; });
+      thumb.classList.toggle("mb-mature", blurred(content("loras").policy, row.level));
       thumb.src = row.preview;
       choice.append(thumb, element("span", "mb-quick-name", row.title), element("span", "mb-quick-path", recipeMeta(row)));
     } else {
@@ -623,6 +655,7 @@ function openQuickPick(node, widget, anchor) {
       const image = element("img", "mb-info-preview");
       image.alt = "";
       image.addEventListener("error", () => image.remove());
+      image.classList.toggle("mb-mature", blurred(content("loras").policy, row.level));
       image.src = row.preview;
       preview.append(image);
     }
@@ -663,7 +696,7 @@ function openQuickPick(node, widget, anchor) {
   };
 
   const renderList = () => {
-    if (browsing() && library && !folderRows(library, folder)) folder = "";
+    if (browsing() && library && !folderRows(tree(), folder)) folder = "";
     rows = pickerRows(currentRows(), JSON.parse(widget.value));
     highlighted = Math.max(0, Math.min(highlighted, rows.length - 1));
     rowElements = rows.map(rowElement);
@@ -787,6 +820,7 @@ function openQuickPick(node, widget, anchor) {
   document.body.append(backdrop);
   anchor.setAttribute("aria-expanded", "true");
   quickPick = { owner: widget, close };
+  readContent("loras", true).then(() => { if (!closed) renderList(); });
   loadLibrary();
   setTab("LoRAs");
 }
@@ -1043,6 +1077,7 @@ function loaderWidget(node, name, triggers = false) {
         hover.alt = "";
         hover.loading = "lazy";
         hover.addEventListener("error", () => { hover.style.visibility = "hidden"; });
+        hover.classList.toggle("mb-mature", loraBlur(entry.name));
         hover.src = previewUrl(entry.name);
         if (folder) identity.append(element("span", "mb-muted mb-lora-folder", folder));
       }
@@ -1111,6 +1146,9 @@ function loaderWidget(node, name, triggers = false) {
     addManagerButtons();
     render(JSON.parse(widget.value));
   });
+  // The thumbnails of the cards blur once the manager's levels are known.
+  readContent("loras").then((known) => { if (known.policy.blur && !disposed) render(JSON.parse(widget.value)); });
+  search.addEventListener("focus", () => readContent("loras", true));
   const runSearch = async () => {
     controller?.abort();
     controller = new AbortController();
@@ -1126,20 +1164,24 @@ function loaderWidget(node, name, triggers = false) {
       selected = 0;
       let offset = 0;
       let more;
+      const known = readContent("loras");
       do {
         const data = await json(native
           ? `/moobox-lora/search?q=${encodeURIComponent(query)}${family === "Any" ? "" : `&family=${encodeURIComponent(family)}`}${offset ? `&offset=${offset}` : ""}`
           : `/lm/loras/relative-paths?search=${encodeURIComponent(query)}&limit=50`, { signal: request.signal });
+        const { policy, levels } = await known;
         if (disposed || request.signal.aborted || query !== search.value.trim()) return;
         const names = data.names || data.relative_paths || [];
         // Later pages append without touching the highlighted result.
-        results.append(...names.map((name) => resultChoice(name, JSON.parse(widget.value).some((entry) => entry.name === name) ? "Added" : "", () => select(name))));
+        results.append(...names.filter((name) => !hidden(policy, levelOf(levels, name).nsfw))
+          .map((name) => resultChoice(name, JSON.parse(widget.value).some((entry) => entry.name === name) ? "Added" : "", () => select(name))));
         if (!offset) results.children[0]?.classList.add("mb-selected");
         offset += names.length;
         more = native && names.length > 0 && offset < data.total;
-        status.textContent = !offset ? "No matching LoRAs"
-          : more ? `Showing ${offset} of ${data.total}…`
-          : `${native ? `${data.total} ${data.total === 1 ? "match" : "matches"}. ` : ""}Choose a result or press Enter to add it.`;
+        const count = results.children.length;
+        status.textContent = more ? `Showing ${offset} of ${data.total}…`
+          : !count ? "No matching LoRAs"
+          : `${native ? `${count} ${count === 1 ? "match" : "matches"}. ` : ""}Choose a result or press Enter to add it.`;
       } while (more);
     } catch (error) {
       if (!disposed && error.name !== "AbortError") status.textContent = "Search unavailable. Try again.";

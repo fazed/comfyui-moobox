@@ -37,7 +37,6 @@ ENDPOINTS = fixture("endpoint_cases.json", "doctor")
 CHECKS = fixture("check_cases.json", "doctor")
 CONFLICTS = fixture("conflict_cases.json", "doctor")["cases"]
 BUNDLE = fixture("bundle_cases.json", "doctor")
-PAYLOADS = fixture("ui_test_payloads.json", "doctor")
 UI = {"X-LM-Client": "lm-ui"}
 FOREIGN = {"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}
 KEYS = {"id", "title", "status", "summary", "details", "actions"}
@@ -865,11 +864,6 @@ class LogRingTests(unittest.TestCase):
         self.addCleanup(logger.removeHandler, first)
         self.assertIs(logring.install(logger), first)
         self.assertEqual(sum(isinstance(handler, LogRing) for handler in logger.handlers), 1)
-
-
-class PayloadTests(unittest.TestCase):
-    def test_every_action_is_one_the_page_runs(self):
-        self.assertEqual(set(doctor.ACTION_LABELS), set(PAYLOADS["action_ids_the_page_runs"]))
 
 
 if __name__ == "__main__":

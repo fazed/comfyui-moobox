@@ -70,7 +70,7 @@ run against a real ComfyUI frontend. Go through it once in **Nodes 2.0 (Vue)** a
 - [ ] Settings > Backups: Download now gives a zip; restore it again: settings stay, a pre-restore snapshot appears in the list.
 - [ ] Settings > Metadata storage: switch to central on a small test library, run the move, check the mirror folder, move back.
 - [ ] With aria2c installed and `download_backend: aria2`: a small download runs through aria2c (label on the row); with a wrong `aria2c_path` the fallback notice shows and the built-in engine is used.
-- [ ] With a local OpenAI-compatible server (for example Ollama): Load models, Enrich metadata on one model, and one assistant chat with a confirmed change.
+- [ ] With a local OpenAI-compatible server (for example Ollama): Test and load models, Enrich metadata on one model, and one assistant chat with a confirmed change.
 
 ## Known limits to expect
 

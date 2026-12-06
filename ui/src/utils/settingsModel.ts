@@ -63,13 +63,28 @@ export interface FieldDef {
   /** Extra confirm text when this field changes (destructive side effects). */
   confirm?: MessageKey
   placeholder?: string
+  /** The control takes the full row below the label (long URLs, long option texts). */
+  wide?: boolean
+  /**
+   * Editor for a list, map or text field instead of the plain text box: chips with tag suggestions
+   * (priority tags), chips with the library's base models, one row per folder, a base model table.
+   */
+  editor?: 'priorityTags' | 'baseModels' | 'paths' | 'baseModelMap'
+  /** select fields: a segmented strip (few short options) or a list of radio buttons (long option texts). */
+  display?: 'segmented' | 'radios'
   visibleWhen?: (draft: Draft) => boolean
+  /** The field whose value shows this one (set with visibleWhen); search names it for a hidden field. */
+  parent?: string
+  /** Extra words search matches (synonyms the label does not use). */
+  keywords?: string
   validate?: (value: DraftValue, draft: Draft) => ValidationError | null
 }
 
 export interface ValidationError {
   key: MessageKey
   params?: Record<string, string | number>
+  /** Further problems of the same value, shown after the first one. */
+  also?: ValidationError[]
 }
 
 export interface SecretDraft {
@@ -179,29 +194,35 @@ export function draftFromSettings(settings: SettingsMap, fields: FieldDef[]): Dr
 
 // --------------------------------------------------------------------------- validate
 
-const PATH_TEMPLATE_PLACEHOLDERS = ['base_model', 'author', 'first_tag', 'model_name', 'version_name']
-const FILENAME_TEMPLATE_PLACEHOLDERS = [...PATH_TEMPLATE_PLACEHOLDERS, 'hash_short', 'original_name']
+export const PATH_TEMPLATE_PLACEHOLDERS = ['base_model', 'author', 'first_tag', 'model_name', 'version_name']
+export const FILENAME_TEMPLATE_PLACEHOLDERS = [...PATH_TEMPLATE_PLACEHOLDERS, 'hash_short', 'original_name']
 
-function invalidPlaceholder(template: string, allowed: string[]): string | null {
-  for (const match of template.matchAll(/\{([^}]*)\}/g)) if (!allowed.includes(match[1])) return `{${match[1]}}`
-  return null
+function invalidPlaceholders(template: string, allowed: string[]): string[] {
+  return [...template.matchAll(/\{([^}]*)\}/g)].filter((match) => !allowed.includes(match[1])).map((match) => `{${match[1]}}`)
+}
+
+/** All problems of a value as one error: the first one, the rest in `also`. */
+function combine(list: ValidationError[]): ValidationError | null {
+  return list.length ? { ...list[0], ...(list.length > 1 ? { also: list.slice(1) } : {}) } : null
 }
 
 export function validatePathTemplate(value: string): ValidationError | null {
   const template = value.trim()
   if (!template) return null
-  if (/[<>:"|?*\\]/.test(template)) return { key: 'set.err.templateChars' }
-  if (template.includes('//') || template.startsWith('/') || template.endsWith('/')) return { key: 'set.err.templateSlashes' }
-  const bad = invalidPlaceholder(template, PATH_TEMPLATE_PLACEHOLDERS)
-  return bad ? { key: 'set.err.placeholder', params: { placeholder: bad } } : null
+  const list: ValidationError[] = []
+  if (/[<>:"|?*\\]/.test(template)) list.push({ key: 'set.err.templateChars' })
+  if (template.includes('//') || template.startsWith('/') || template.endsWith('/')) list.push({ key: 'set.err.templateSlashes' })
+  for (const bad of invalidPlaceholders(template, PATH_TEMPLATE_PLACEHOLDERS)) list.push({ key: 'set.err.placeholder', params: { placeholder: bad } })
+  return combine(list)
 }
 
 export function validateFilenameTemplate(value: string): ValidationError | null {
   const template = value.trim()
   if (!template) return null
-  if (/[/\\<>:"|?*]/.test(template)) return { key: 'set.err.filenameChars' }
-  const bad = invalidPlaceholder(template, FILENAME_TEMPLATE_PLACEHOLDERS)
-  return bad ? { key: 'set.err.placeholder', params: { placeholder: bad } } : null
+  const list: ValidationError[] = []
+  if (/[/\\<>:"|?*]/.test(template)) list.push({ key: 'set.err.filenameChars' })
+  for (const bad of invalidPlaceholders(template, FILENAME_TEMPLATE_PLACEHOLDERS)) list.push({ key: 'set.err.placeholder', params: { placeholder: bad } })
+  return combine(list)
 }
 
 export function validateNumber(field: FieldDef, value: string): ValidationError | null {

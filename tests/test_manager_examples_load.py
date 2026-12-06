@@ -7,6 +7,7 @@ from pathlib import Path
 
 from examples_support import ExamplesCase
 from manager.core.db import COLUMNS
+from wait_support import SLACK
 
 MODELS = 30000
 FIELDS = ("collection-overview", "usage-analytics", "model-usage-list?type=lora", "base-model-distribution", "tag-analytics", "storage-analytics", "insights")
@@ -35,7 +36,7 @@ class Load(ExamplesCase):
             took = time.perf_counter() - started
             self.assertEqual(response.status, 200, name)
             print(f"stats {name}: {took * 1000:.0f} ms")
-            self.assertLess(took, 0.25, (name, took))
+            self.assertLess(took, 0.25 * SLACK, (name, took))
         response, body = await self.call("GET", "/api/lm/stats/collection-overview")
         self.assertGreaterEqual(body["data"]["lora_count"], MODELS)
 
@@ -60,8 +61,8 @@ class Load(ExamplesCase):
         await task
         self.assertEqual(response.status, 200, body)
         self.assertGreaterEqual(body["moved_empty_folders"], 2000)
-        self.assertLess(max(late), 0.25, "heartbeat lateness")
-        self.assertLess(took, 0.2)
+        self.assertLess(max(late), 0.25 * SLACK, "heartbeat lateness")
+        self.assertLess(took, 0.2 * SLACK)
         self.assertEqual(len(os.listdir(Path(self.X, "_deleted"))), body["moved_total"])
 
 

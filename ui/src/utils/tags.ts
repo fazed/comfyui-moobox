@@ -52,3 +52,31 @@ export function validatePriorityTags(value: unknown): ValidationError | null {
   }
   return null
 }
+
+export interface PriorityTagEntry {
+  tag: string
+  aliases: string[]
+}
+
+/** The priority-tag text as entries (same split as the backend: commas or new lines, aliases in parentheses). */
+export function parsePriorityTags(value: unknown): PriorityTagEntry[] {
+  return String(value ?? '')
+    .split(/[\n,]/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const open = entry.indexOf('(')
+      if (open === -1) return { tag: entry, aliases: [] }
+      const aliases = entry.slice(open + 1).replace(/\)\s*$/, '').split('|').map((alias) => alias.trim()).filter(Boolean)
+      return { tag: entry.slice(0, open).trim(), aliases }
+    })
+}
+
+/** Entries back to the stored text: `tag(alias1|alias2), tag2`. */
+export function formatPriorityTag(entry: PriorityTagEntry): string {
+  return entry.aliases.length ? `${entry.tag}(${entry.aliases.join('|')})` : entry.tag
+}
+
+export function formatPriorityTags(entries: PriorityTagEntry[]): string {
+  return entries.map(formatPriorityTag).join(', ')
+}

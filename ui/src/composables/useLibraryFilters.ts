@@ -245,7 +245,7 @@ export function useLibraryFilters(config: Pick<LibraryConfig, 'sortOptions' | 'd
   const cardSize = ref(clampCardSize(typeof stored.cardSize === 'number' ? stored.cardSize : CARD_SIZE_DEFAULT))
   const view = ref<ViewMode>(isViewMode(stored.view) ? stored.view : 'grid')
   /** The base-model chip row under the toolbar (decision D2: off by default, the Filters flyout has the group). */
-  const quickRow = ref(stored.quickRow === true)
+  const quickRow = ref(stored.quickRow !== false)
   const shape = ref<CardShape>(oneOf(CARD_SHAPES, stored.shape, 'portrait'))
   const fit = ref<CardFit>(oneOf(CARD_FITS, stored.fit, 'cover'))
   const show = ref<CardShow>(readCardShow(stored.show))

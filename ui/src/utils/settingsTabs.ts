@@ -20,6 +20,8 @@ export interface ResolvedCard {
   fields: FieldDef[]
   panels: SettingsPanelId[]
   keywords: string
+  layout?: 'templates'
+  badge?: 'immediate' | 'restart' | 'experimental'
 }
 
 export interface ResolvedTab {
@@ -47,6 +49,8 @@ export function buildTabs(tabs: TabDef[], fields: FieldDef[]): ResolvedTab[] {
       tone: card.tone,
       panels: card.panels ?? [],
       keywords: card.keywords ?? '',
+      layout: card.layout,
+      badge: card.badge,
       fields: card.fields.map((key) => {
         const field = byKey.get(key)
         if (!field) throw new Error(`settings tabs: unknown field "${key}"`)
@@ -122,6 +126,8 @@ export interface SearchHit {
   cardTitle: MessageKey
   /** The matching field; undefined for a panel (card-level) hit. */
   field?: FieldDef
+  /** The field that shows a hidden field (its `parent`); opening the hit goes there. */
+  hiddenBy?: FieldDef
 }
 
 export interface SearchResult {
@@ -138,25 +144,26 @@ const matchesAll = (haystack: string, needles: string[]) => {
 
 /**
  * Search over every tab: a field matches when every word of the query
- * appears in its label, hint, key or card title; a panel-only card matches
- * through its title, description and keywords. Hidden fields are skipped.
+ * appears in its label, hint, option labels, keywords, key or card title; a
+ * panel-only card matches through its title, description and keywords. A
+ * hidden field is found too and names the field that shows it (`hiddenBy`).
  */
 export function searchSettings(tabs: ResolvedTab[], query: string, options: { draft: Draft | null }): SearchResult {
   const needles = words(query)
   const result: SearchResult = { groups: [], counts: {}, total: 0 }
   if (!needles.length) return result
+  const byKey = new Map(tabs.flatMap((tab) => tab.cards.flatMap((card) => card.fields)).map((field) => [field.key, field]))
   for (const tab of tabs) {
     const hits: SearchHit[] = []
     for (const card of tab.cards) {
       const cardText = t(card.title)
       let fieldHits = 0
       for (const field of card.fields) {
-        if (options.draft && !isVisible(field, options.draft)) continue
-        const text = [t(field.label), field.hint ? t(field.hint) : '', field.key, cardText].join(' ')
-        if (matchesAll(text, needles)) {
-          hits.push({ tabId: tab.id, cardId: card.id, cardTitle: card.title, field })
-          fieldHits++
-        }
+        const text = [t(field.label), field.hint ? t(field.hint) : '', ...(field.options ?? []).map((option) => option.label), field.keywords ?? '', field.key, cardText].join(' ')
+        if (!matchesAll(text, needles)) continue
+        const hidden = options.draft && !isVisible(field, options.draft) && field.parent ? byKey.get(field.parent) : undefined
+        hits.push({ tabId: tab.id, cardId: card.id, cardTitle: card.title, field, ...(hidden ? { hiddenBy: hidden } : {}) })
+        fieldHits++
       }
       if (!fieldHits && card.panels.length) {
         const text = [cardText, card.description ? t(card.description) : '', card.keywords].join(' ')
@@ -244,8 +251,8 @@ export function applyReset(draft: Draft, plan: ResetItem[], fields: FieldDef[]):
 
 /**
  * Roving focus in the tab list (WAI-ARIA tabs): arrows move to the
- * previous/next tab with wrap-around (both axes, so the vertical desktop list
- * and the horizontal phone strip behave the same), Home/End jump to the ends.
+ * previous/next tab with wrap-around (left/right as well as up/down), Home/End
+ * jump to the ends.
  * Returns null for keys the tab list does not handle.
  */
 export function rovingIndex(key: string, index: number, count: number): number | null {

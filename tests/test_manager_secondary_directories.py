@@ -265,13 +265,15 @@ class Routes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((response.status, body["code"], body["error_code"]), (400, "invalid_parameter", "invalid_parameter"))
 
     async def test_traversal_device_and_unc_over_http(self):
-        for path in (self.H + "/pictures/../..", "..", "\\\\?\\C:\\Windows", "//server/share", "//./pipe/x", "pictures"):
+        windows_only = ("\\\\?\\C:\\Windows", "//server/share", "//./pipe/x") if os.name == "nt" else ()
+        for path in (self.H + "/pictures/../..", "..", "pictures", *windows_only):
             response, body = await self.call("POST", "browse-directory", json={"path": path})
             self.assertEqual((response.status, body["code"]), (400, "invalid_path"), path)
         response, body = await self.call("POST", "browse-directory", json={"path": self.H + "/gone"})
         self.assertEqual((response.status, body["error"]), (404, "Directory does not exist"))
-        response, body = await self.call("POST", "validate-path", json={"path": "\\\\?\\C:\\x"})
-        self.assertEqual((response.status, body["exists"], body["error_code"]), (200, False, "path_not_found"))
+        if os.name == "nt":
+            response, body = await self.call("POST", "validate-path", json={"path": "\\\\?\\C:\\x"})
+            self.assertEqual((response.status, body["exists"], body["error_code"]), (200, False, "path_not_found"))
 
     async def test_state_changing_routes_are_post_only_and_guarded(self):
         for path in ("browse-directory", "create-directory", "validate-path", "settings/open-location"):

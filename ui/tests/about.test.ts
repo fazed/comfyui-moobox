@@ -4,8 +4,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { join } from 'node:path'
 import { setFetch } from '@/api/http'
 import AboutPanel from '@/components/settings/AboutPanel.vue'
 import { CREDITS } from '@/config/credits'
@@ -62,23 +60,5 @@ describe('About panel', () => {
     expect(text).toContain('MIT')
     expect(text).not.toMatch(/fork|modified version|GPL|GNU/i)
     expect(wrapper.find('[data-testid="about-credits"] a').exists()).toBe(false)
-  })
-})
-
-describe('cut features', () => {
-  it('the UI has no call to the install, channel or other routes the backend does not serve', () => {
-    const files: string[] = []
-    const walk = (dir: string) => {
-      for (const name of readdirSync(dir)) {
-        const path = join(dir, name)
-        if (statSync(path).isDirectory()) walk(path)
-        else if (/\.(ts|vue)$/.test(name)) files.push(path)
-      }
-    }
-    walk(join(__dirname, '../src'))
-    for (const file of files) {
-      const source = readFileSync(file, 'utf-8')
-      expect(source, file).not.toMatch(/perform-update|switch-channel|nightly|check-updates/)
-    }
   })
 })

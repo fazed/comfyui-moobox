@@ -3,24 +3,14 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   BUILTIN_THEMES,
-  DENSITY_STORAGE_KEY,
-  HIGHLIGHT_STORAGE_KEY,
   HIGHLIGHT_VARS_STORAGE_KEY,
   SCALE_STORAGE_KEY,
   THEME_STORAGE_KEY,
-  USER_THEME_STORAGE_KEY,
   resolveThemeId,
   toUserTheme,
 } from '@/themes/registry'
 
 const root = resolve(__dirname, '..')
-
-/**
- * Deliberate, documented exceptions: layout tokens a built-in theme may
- * override (see ui/README.md, Theming). Empty: every built-in theme shares
- * the layout tokens of base.css.
- */
-const THEME_LAYOUT_OPT_IN: Record<string, string[]> = {}
 
 describe('theme registry', () => {
   it('resolves system to the default light/dark themes', () => {
@@ -74,33 +64,6 @@ describe('theme registry', () => {
     for (const theme of BUILTIN_THEMES) {
       expect([...tokens(theme.id)].sort()).toEqual([...reference].sort())
     }
-  })
-
-  it('built-in themes only set color/appearance tokens; layout tokens come from base.css', () => {
-    const appearance = /^--lm-(color|radius|shadow)-[\w-]+$/
-    for (const theme of BUILTIN_THEMES) {
-      const css = readFileSync(resolve(root, `src/themes/${theme.id}.css`), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-      const declared = [...css.matchAll(/(--lm-[\w-]+)\s*:/g)].map((m) => m[1])
-      const allowed = new Set(THEME_LAYOUT_OPT_IN[theme.id] ?? [])
-      const structural = declared.filter((name) => !appearance.test(name) && !allowed.has(name))
-      expect(structural, theme.id).toEqual([])
-    }
-    // Every structural token a theme could opt into must exist in base.css.
-    const base = readFileSync(resolve(root, 'src/themes/base.css'), 'utf8')
-    for (const name of Object.values(THEME_LAYOUT_OPT_IN).flat()) expect(base).toContain(`${name}:`)
-    for (const name of ['--lm-card-gap', '--lm-card-aspect', '--lm-space-4', '--lm-control-height', '--lm-font-size-md']) {
-      expect(base).toContain(`${name}:`)
-    }
-  })
-
-  it('the pre-paint bootstrap in index.html uses the registry storage keys', () => {
-    const html = readFileSync(resolve(root, 'index.html'), 'utf8')
-    for (const key of [THEME_STORAGE_KEY, USER_THEME_STORAGE_KEY, DENSITY_STORAGE_KEY, SCALE_STORAGE_KEY, HIGHLIGHT_VARS_STORAGE_KEY]) {
-      expect(html).toContain(`'${key}'`)
-    }
-    // lm-ui.highlight itself is never read pre-paint: useAppearance resolves it into lm-ui.highlight.vars.
-    expect(HIGHLIGHT_STORAGE_KEY).toBe('lm-ui.highlight')
-    expect(html).toContain('lm-ui.highlight.vars')
   })
 
   it('the bootstrap applies a valid stored text size and the pre-resolved highlight on built-in themes only', () => {

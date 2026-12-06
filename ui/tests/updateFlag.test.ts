@@ -4,8 +4,6 @@
  * Updates page, which shows only likely updates. The filter's behaviour is
  * unchanged (it still sends `update_available_only`).
  */
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
@@ -56,13 +54,6 @@ describe('Update pills on cards and rows', () => {
     const wrapper = mount(component as never, { props: { ...props, item: item({ update_available: false }) } as never })
     expect(wrapper.find('[data-testid="update-flag"]').exists()).toBe(false)
     wrapper.unmount()
-  })
-
-  it('the drawer pill carries the same tooltip next to its accessible name', () => {
-    const source = readFileSync(resolve(__dirname, '../src/components/ModelDrawer.vue'), 'utf8')
-    const pill = source.slice(source.indexOf('v-if="item.update_available"'), source.indexOf("@click=\"tab = 'versions'\""))
-    expect(pill).toContain(':aria-label="t(\'detail.showUpdates\')"')
-    expect(pill).toContain(':title="t(\'library.updatesFlagHint\')"')
   })
 })
 

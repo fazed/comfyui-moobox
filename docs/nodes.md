@@ -109,7 +109,7 @@ overview and the table of inputs and outputs.
   model input, for example Krea 2 Model Sampling.
 
 - **Krea 2 Model Sampling (MooBox)**: sets the sampling shift of a Krea 2 model. `raw_dynamic` follows
-  `width` and `height` (shift 0.5 at 256 image tokens up to 1.15 at 6400), `turbo_fixed` pins it to
+  `width` and `height` (a straight line from shift 0.5 at 256 image tokens to 1.15 at 6400 tokens; it is not capped, so a bigger or smaller picture goes beyond that range), `turbo_fixed` pins it to
   1.15 and `manual` uses `manual_shift`; only the fields of the chosen mode are shown. Put it in front of the model inputs of the Two-Stage Sampler,
   with the sampling size for the raw model and `turbo_fixed` for the turbo model.
 
@@ -172,6 +172,12 @@ inserts, Esc closes. Not active inside `<lora:...>`. Settings are under
 **Settings → MooBox → Tag autocomplete**: on/off, minimum characters, number of
 suggestions, spaces instead of underscores (default on; `score_` tags and `^_^` keep
 their underscore), escaping `( )` and a trailing comma after the tag.
+Start a tag with `@` (explicit artist activation, as in Anima models) and only artist
+tags are suggested; the `@` is kept in the inserted text. This needs a list with the
+a1111 type column (`tag,1,count,aliases`, type 1 = artist), such as the default danbooru list.
+When you leave such a field, extra spaces are tidied (one space after a comma, none before
+it or at line edges; tags, order and line breaks are untouched); switch this off with the
+setting *Tidy extra spaces*. The Tag Prompt field already formats itself.
 The tag list is loaded the first time you type in such a field, not on page load.
 
 - **Tag Prompt (MooBox)**: type in the input field at the top, pick a suggestion
@@ -247,12 +253,16 @@ The progress line shows the running local build, otherwise a running external jo
 never remaining time. Only node ids, titles, class types, status and progress are shared
 with other clients; inputs, outputs and errors are not, and client ids only as a hash.
 
+MooBox also adds a **system stats meter** to the top bar (CPU, memory and, when ComfyUI runs on a GPU, VRAM). Turn it off under
+**Settings → MooBox → System stats → Widget**; **Interval** sets how often it updates (`Off`, `1 s`, `2 s` by default, `5 s` or
+`10 s`). It only fetches while the page is visible.
+
 ## Tag list
 
 The list is stored locally in `user/moobox/tags.csv`. Fill it through the
 **Tag list** setting: paste the whole list and click **Save list**, or click
 **Download from URL** (only then is the configured URL fetched; the default URL is the
-a1111-tagcomplete `danbooru.csv`). Formats: `tag`, `tag,count` or
+a1111-tagcomplete `danbooru.csv`; an address on your own network or computer is refused, also after a redirect). Formats: `tag`, `tag,count` or
 `tag,type,count,"alias1,alias2"`. A list larger than 256 KB is not shown in the setting;
 paste a complete new list to replace it.
 
@@ -275,7 +285,7 @@ The canvas talks to MooBox LM only through its local routes and `moobox_lm.*` ev
 model loaders a model name, multiline prompts a text) when the editor loads, the workflow changes,
 the window gets the focus or ComfyUI reconnects, never on a timer. **Send to ComfyUI** can then
 target the MooBox loader (append or replace; a LoRA already in the list is switched on with the
-sent strength), and connected TriggerWord Toggle nodes follow the active LoRAs. Right-click a node
+sent strength). Right-click a node
 and use **Mark as → Send Prompt Target** to let it receive prompt text, or **Not a Send Target** to
 hide it; the mark is saved in the node's properties. A workflow opened from the Workflows library
 remembers its file in the workflow's `extra.moobox_lm`, so **Update from ComfyUI** can write the
@@ -289,6 +299,14 @@ filters, recently added LoRAs, a preview pane) and a read-only Recipes tab that 
 LoRAs that are in the library. Enter or a click adds and closes, Shift+Enter keeps it open.
 Picking a LoRA that is already in the list switches it on instead of adding it twice. The recent
 list is kept in this browser's local storage.
+MooBox LM's **Show only SFW content** and **Blur mature previews** settings also apply here and in
+the model loaders. The editor reads them, with the levels from `/lm/loras/folder-index` (LoRAs) or
+`/lm/checkpoints/relative-paths` (first 500 checkpoints and diffusion models), once per page and again
+when a search, Quick Pick, model list or picker opens. Models from level R (4) up then leave the
+search, Quick Pick, the model list and the picker; a value already in a node stays visible and runs.
+Previews with a level from R up are blurred in the result list, cards, hover preview, details and
+picker. Without MooBox LM, its settings or a level, nothing is hidden or blurred. The Tag Prompt node
+and the tag autocomplete are not affected.
 
 Trigger words are stored in the workflow when added. They come from MooBox LM when it is
 reachable; without it, or when it cannot read the LoRA, from the sidecar and safetensors metadata.

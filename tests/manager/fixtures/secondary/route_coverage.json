@@ -72,6 +72,7 @@
     {"method": "POST", "path": "{prefix}/auto-organize", "state": "built", "client": "ui"},
     {"method": "GET", "path": "{prefix}/auto-organize-progress", "state": "built", "client": "ui"},
     {"method": "POST", "path": "{prefix}/apply-filename-template", "state": "built", "client": "ui"},
+    {"method": "POST", "path": "{prefix}/template-preview", "state": "built", "client": "ui"},
     {"method": "POST", "path": "{prefix}/fetch-civitai", "state": "built", "client": "ui"},
     {"method": "POST", "path": "{prefix}/relink-civitai", "state": "built", "client": "ui"},
     {"method": "POST", "path": "{prefix}/fetch-all-civitai", "state": "built", "client": "ui"},

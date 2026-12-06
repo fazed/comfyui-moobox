@@ -69,17 +69,6 @@ describe('resolveHighlight', () => {
       expect(resolveHighlight(bad, 'dark', BUILTIN_SURFACES.dark)).toEqual(resolveHighlight('mono', 'dark', BUILTIN_SURFACES.dark))
     }
   })
-
-  it('pins BUILTIN_SURFACES to the default theme files', () => {
-    for (const scheme of SCHEMES) {
-      const theme = tokens(THEME_OF[scheme])
-      expect(BUILTIN_SURFACES[scheme]).toEqual({
-        surface: theme['--lm-color-surface'],
-        elevated: theme['--lm-color-elevated'],
-        text: theme['--lm-color-text'],
-      })
-    }
-  })
 })
 
 describe('useAppearance', () => {

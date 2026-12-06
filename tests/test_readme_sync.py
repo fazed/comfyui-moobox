@@ -29,17 +29,17 @@ class ReadmeSync(unittest.TestCase):
                 self.assertIn(f"`{update_readme.schema(name, path)['node_id']}`", text)
 
     def test_hand_written_cells_are_kept_and_generated_cells_restored(self):
-        text = readme().replace("| `/lm-ui/stats` | always | How many models you have and which ones you use most. |", "| `/lm-ui/stats` | edited | Usage numbers. |")
+        text = readme().replace("| `MooBoxSeeds` | Up to 16 seeds", "| `MooBoxSeeds` | Edited. Up to 16 seeds")
         result, changed, problems = update_readme.render(text)
-        self.assertIn("| `/lm-ui/stats` | always | Usage numbers. |", result)
-        self.assertEqual((changed, problems), (["pages"], []))
+        self.assertIn("| `MooBoxSeeds` | Edited. Up to 16 seeds", result)
+        self.assertEqual((changed, problems), ([], []))
 
     def test_missing_description_and_part_are_reported(self):
-        text = readme().replace("How many models you have and which ones you use most.", "")
-        text = text.replace("<!-- generated:version -->", "").replace("<!-- /generated:version -->", "")
+        text = readme().replace("| `MooBoxSeeds` | Up to 16 seeds: fixed, counting up, counting down or random. |", "| `MooBoxSeeds` |  |")
+        text = text.replace("<!-- generated:environment -->", "").replace("<!-- /generated:environment -->", "")
         problems = update_readme.render(text)[2]
-        self.assertIn("README.md has no <!-- generated:version --> ... <!-- /generated:version --> part", problems)
-        self.assertIn("page /lm-ui/stats: write its 'What it is for' cell in README.md", problems)
+        self.assertIn("README.md has no <!-- generated:environment --> ... <!-- /generated:environment --> part", problems)
+        self.assertIn("node MooBoxSeeds: write its 'What it does' cell in README.md", problems)
 
 
 if __name__ == "__main__":

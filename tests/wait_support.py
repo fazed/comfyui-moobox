@@ -1,7 +1,11 @@
 """Waiting for a condition in the async tests instead of sleeping a fixed time."""
 import asyncio
 import inspect
+import os
 import time
+
+# A slower machine, such as a CI runner, sets MOOBOX_LOAD_SLACK to stretch the time limits of the load tests.
+SLACK = float(os.environ.get("MOOBOX_LOAD_SLACK", "1"))
 
 
 async def until(check, seconds=60.0):

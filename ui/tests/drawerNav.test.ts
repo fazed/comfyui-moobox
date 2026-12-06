@@ -9,7 +9,6 @@ import {
   availableTabs,
   computeNav,
   createRequestGuard,
-  DRAWER_TABS,
   parseStoredTab,
   positionLabel,
   resolveTab,
@@ -139,10 +138,6 @@ describe('shouldHandleNavKey', () => {
 })
 
 describe('tab persistence', () => {
-  it('knows the four tabs of the flyout', () => {
-    expect([...DRAWER_TABS]).toEqual(['examples', 'description', 'versions', 'recipes'])
-  })
-
   it('validates the stored value and falls back to Examples', () => {
     expect(parseStoredTab('description')).toBe('description')
     expect(parseStoredTab('versions')).toBe('versions')

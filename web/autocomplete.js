@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { completion, currentToken, parseTags, searchTags } from "./tags.js";
+import { completion, currentToken, parseTags, searchTags, tidyWhitespace } from "./tags.js";
 import "./styles.js";
 
 const PREFIX = "MooBox.TagAutocomplete.";
@@ -20,6 +20,7 @@ let hits = [];
 let selected = 0;
 let field = null;
 let range = null;
+let prefix = "";
 
 const setting = (name) => app.extensionManager.setting.get(PREFIX + name);
 
@@ -106,7 +107,7 @@ function accept(index) {
   if (!hit || !field) return;
   const textarea = field;
   const after = textarea.value.slice(range.end);
-  const text = completion(after, hit.tag, insertOptions(textarea));
+  const text = prefix + completion(after, hit.tag, insertOptions(textarea));
   if (textarea.dataset.mbTagPicker) addPicked(textarea, text);
   else {
     textarea.setRangeText(text, range.start, range.end, "end");
@@ -118,11 +119,16 @@ function accept(index) {
 function update(textarea) {
   const caret = textarea.selectionStart;
   const found = textarea.selectionEnd === caret && currentToken(textarea.value.slice(0, caret));
-  if (!found || found.token.length < setting("MinChars")) return close();
-  hits = searchTags(entries, found.token, setting("MaxResults"));
+  if (!found) return close();
+  // A leading @ marks an artist tag (Anima and similar models): suggest artists only.
+  const artist = found.token.startsWith("@");
+  const query = artist ? found.token.slice(1) : found.token;
+  if (query.length < setting("MinChars")) return close();
+  hits = searchTags(entries, query, setting("MaxResults"), artist);
   if (!hits.length) return close();
   field = textarea;
   range = { start: found.start, end: caret };
+  prefix = artist ? "@" : "";
   selected = 0;
   if (!popup) {
     popup = element("div", "mb-popup mb-menu mb-tag-popup");
@@ -166,7 +172,17 @@ document.addEventListener("keydown", (event) => {
   if (popup) render();
 }, true);
 
-document.addEventListener("focusout", (event) => { if (event.target === field) close(); }, true);
+document.addEventListener("focusout", (event) => {
+  const target = event.target;
+  if (target === field) close();
+  // The Tag Prompt field formats itself; other prompt fields only get their whitespace tidied.
+  if (!(target instanceof HTMLTextAreaElement) || target.dataset.mbTagField || !usable(target) || !setting("TrimWhitespace")) return;
+  const tidy = tidyWhitespace(target.value);
+  if (tidy === target.value) return;
+  target.value = tidy;
+  target.dispatchEvent(new Event("input", { bubbles: true }));
+  close();
+}, true);
 document.addEventListener("pointerdown", (event) => { if (field && event.target === field) close(); }, true);
 document.addEventListener("wheel", (event) => { if (popup && !popup.contains(event.target)) close(); }, { capture: true, passive: true });
 
@@ -221,6 +237,7 @@ app.registerExtension({
     { id: PREFIX + "ReplaceUnderscores", category: ["MooBox", "Tag autocomplete", "ReplaceUnderscores"], name: "Insert spaces instead of underscores (score_ tags and ^_^ keep them)", type: "boolean", defaultValue: true },
     { id: PREFIX + "EscapeBrackets", category: ["MooBox", "Tag autocomplete", "EscapeBrackets"], name: "Escape ( ) in inserted tags", type: "boolean", defaultValue: true },
     { id: PREFIX + "AppendComma", category: ["MooBox", "Tag autocomplete", "AppendComma"], name: "Append a comma after the tag", type: "boolean", defaultValue: true },
+    { id: PREFIX + "TrimWhitespace", category: ["MooBox", "Tag autocomplete", "TrimWhitespace"], name: "Tidy extra spaces between tags when leaving a text field", type: "boolean", defaultValue: true },
     { id: PREFIX + "Url", category: ["MooBox", "Tag autocomplete", "Url"], name: "Tag list URL (downloaded only when you click Download)", type: "text", defaultValue: "https://raw.githubusercontent.com/DominikDoom/a1111-sd-webui-tagcomplete/main/tags/danbooru.csv" },
     { id: PREFIX + "List", category: ["MooBox", "Tag autocomplete", "List"], name: "Tag list", type: listEditor, defaultValue: "" },
   ],

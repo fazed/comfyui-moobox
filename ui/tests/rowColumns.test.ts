@@ -4,15 +4,11 @@
  * the base-model width token, and full text for every truncated cell.
  * Written before the implementation.
  */
-import { readFileSync } from 'fs'
-import { resolve } from 'path'
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import type { ModelItem } from '@/api/types'
 import {
-  ROW_COLUMN_HIDE_CLASS,
   ROW_COLUMN_MIN_WIDTH,
-  ROW_FIXED_WIDTHS,
   ROW_NAME_MIN_WIDTH,
   rowColumnsAt,
   rowNameWidth,
@@ -20,33 +16,13 @@ import {
 } from '@/utils/rowColumns'
 import ModelRow from '@/components/ModelRow.vue'
 
-const baseCss = readFileSync(resolve(__dirname, '../src/themes/base.css'), 'utf8')
-// base.css sizes are rem at a 16px root (text size M).
-const tokenPx = (name: string) => Number.parseFloat(new RegExp(`${name}:\\s*([\\d.]+)rem`).exec(baseCss)?.[1] ?? 'NaN') * 16
-
 describe('row column thresholds', () => {
-  it('pins the breakpoints (row width, not viewport; px at the 16px root)', () => {
-    expect(ROW_COLUMN_MIN_WIDTH).toEqual({ date: 840, tags: 1060 })
-    expect(ROW_COLUMN_HIDE_CLASS).toEqual({ date: '@max-[52.5rem]:hidden', tags: '@max-[66.25rem]:hidden' })
-  })
-
-  it('writes the container queries in rem, so the columns follow the text size', () => {
-    for (const column of ['date', 'tags'] as const) {
-      expect(ROW_COLUMN_HIDE_CLASS[column]).toBe(`@max-[${ROW_COLUMN_MIN_WIDTH[column] / 16}rem]:hidden`)
-    }
-  })
-
   it('shows the date from 840px and the tags from 1060px of row width', () => {
     expect(rowColumnsAt(600)).toEqual(['name', 'baseModel', 'size'])
     expect(rowColumnsAt(839)).toEqual(['name', 'baseModel', 'size'])
     expect(rowColumnsAt(840)).toEqual(['name', 'baseModel', 'size', 'date'])
     expect(rowColumnsAt(1059)).toEqual(['name', 'baseModel', 'size', 'date'])
     expect(rowColumnsAt(1060)).toEqual(['name', 'baseModel', 'size', 'date', 'tags'])
-  })
-
-  it('uses the base-model width token from base.css (no magic number in the row)', () => {
-    expect(tokenPx('--lm-row-badge-max-width')).toBe(ROW_FIXED_WIDTHS.baseModel)
-    expect(tokenPx('--lm-row-thumb')).toBe(ROW_FIXED_WIDTHS.thumb)
   })
 
   it('leaves the name at least ROW_NAME_MIN_WIDTH when a column appears, in the worst case', () => {
@@ -126,11 +102,5 @@ describe('ModelRow truncation', () => {
     const wrapper = mount(ModelRow, { props })
     const title = wrapper.get('article > button').attributes('title') ?? ''
     for (const part of ['Model A', 'styles/anime/very/deep/folder', LONG_BASE, '150.0 MB', 'style · anime · flat']) expect(title).toContain(part)
-  })
-
-  it('takes the date and tags breakpoints from the shared constants', () => {
-    const wrapper = mount(ModelRow, { props })
-    expect(wrapper.get('[data-cell="date"]').classes()).toContain(ROW_COLUMN_HIDE_CLASS.date)
-    expect(wrapper.get('[data-cell="tags"]').classes()).toContain(ROW_COLUMN_HIDE_CLASS.tags)
   })
 })

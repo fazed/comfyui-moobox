@@ -26,14 +26,14 @@ test('manager items map to the combo name or are left out', () => {
   assert.equal(comboName({ folder: 'sdxl', file_path: 'D:\\m\\SDXL\\pony.ckpt' }, names), 'SDXL/Pony.ckpt');
   assert.equal(comboName({ folder: '', file_path: 'D:/m/model.gguf' }, names), undefined);
   const rows = modelRows([
-    { folder: 'Anima/anime', file_path: 'D:/m/Anima/anime/Hooch.safetensors', model_name: 'Hooch Anima', preview_url: '/api/lm/previews?path=x', base_model: 'Anima' },
+    { folder: 'Anima/anime', file_path: 'D:/m/Anima/anime/Hooch.safetensors', model_name: 'Hooch Anima', preview_url: '/api/lm/previews?path=x', preview_nsfw_level: 4, base_model: 'Anima' },
     { folder: '', file_path: 'D:/m/flat.safetensors' },
     { folder: '', file_path: 'D:/m/model.gguf', model_name: 'Not loadable' },
     null,
   ], names);
   assert.deepEqual(rows, [
-    { type: 'model', path: 'Anima\\anime\\Hooch.safetensors', title: 'Hooch Anima', folder: 'Anima/anime', preview: '/api/lm/previews?path=x', baseModel: 'Anima', filePath: 'D:/m/Anima/anime/Hooch.safetensors' },
-    { type: 'model', path: 'flat.safetensors', title: 'flat', folder: '', preview: '', baseModel: '', filePath: 'D:/m/flat.safetensors' },
+    { type: 'model', path: 'Anima\\anime\\Hooch.safetensors', title: 'Hooch Anima', folder: 'Anima/anime', preview: '/api/lm/previews?path=x', level: 4, baseModel: 'Anima', filePath: 'D:/m/Anima/anime/Hooch.safetensors' },
+    { type: 'model', path: 'flat.safetensors', title: 'flat', folder: '', preview: '', level: undefined, baseModel: '', filePath: 'D:/m/flat.safetensors' },
   ]);
 });
 

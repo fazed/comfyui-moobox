@@ -4,8 +4,8 @@ import { managerAvailable, managerFound } from "./bridge.js";
 import { glyph } from "./icons.js";
 import { comboOptions, folderView, matchNames, modelRows, recentRows, rememberModel, searchRows } from "./loaderstate.js";
 import { managerAppUrl } from "./modernui.js";
-import { loraLabel, parentFolder } from "./state.js";
-import { addWidget, button, closePopover, element, json, openPopover } from "./widgets.js";
+import { blurred, hidden, levelOf, loraLabel, parentFolder } from "./state.js";
+import { addWidget, button, closePopover, content, element, json, openPopover, readContent } from "./widgets.js";
 import "./styles.js";
 
 const LOADERS = ["MooBoxCheckpointLoader", "MooBoxDiffusionModelLoader", "MooBoxCombinedLoader"];
@@ -24,9 +24,10 @@ function previewUrl(folder, name) {
   return api.apiURL(`/moobox-model/preview?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(name)}`);
 }
 
-function thumbnail(src) {
+function thumbnail(src, mature = false) {
   const thumb = element("img", "mb-thumb");
   thumb.alt = "";
+  thumb.classList.toggle("mb-mature", mature);
   thumb.loading = "lazy";
   thumb.addEventListener("error", () => { thumb.dataset.empty = "true"; });
   thumb.addEventListener("load", () => { delete thumb.dataset.empty; });
@@ -50,6 +51,7 @@ function hoverPreview(row, thumb) {
     const shown = element("img", "mb-popup mb-model-preview");
     largePreview = shown;
     shown.alt = "";
+    shown.classList.toggle("mb-mature", thumb.classList.contains("mb-mature"));
     shown.style.visibility = "hidden";
     // The size is known once the picture has loaded; until then it stays invisible.
     shown.addEventListener("load", () => {
@@ -185,6 +187,7 @@ function openPicker(node, widget, anchor, folder, choose) {
       if (video) Object.assign(image, { muted: true, loop: true, autoplay: true, playsInline: true });
       else image.alt = "";
       image.addEventListener("error", () => image.remove());
+      image.classList.toggle("mb-mature", blurred(content(kind.page).policy, row.level));
       image.src = row.preview;
       preview.append(image);
     }
@@ -223,7 +226,7 @@ function openPicker(node, widget, anchor, folder, choose) {
     } else {
       choice.setAttribute("aria-label", `Use ${row.path}`);
       choice.title = row.path;
-      const thumb = thumbnail(row.preview);
+      const thumb = thumbnail(row.preview, blurred(content(kind.page).policy, row.level));
       hoverPreview(choice, thumb);
       choice.append(thumb, element("span", "mb-quick-name", row.title), element("span", "mb-quick-path", row.path));
       if (row.path === widget.value) choice.append(element("span", "mb-badge mb-quick-badge", "Current"));
@@ -284,7 +287,8 @@ function openPicker(node, widget, anchor, folder, choose) {
   picker = { owner: widget, close };
   renderList();
   input.focus();
-  libraryItems(kind, request.signal).then((items) => {
+  // The manager's list already leaves out hidden models; its settings decide the blur.
+  Promise.all([libraryItems(kind, request.signal), readContent(kind.page, true)]).then(([items]) => {
     library = modelRows(items, widget.options.values || []);
   }, () => {
     failed = true;
@@ -314,6 +318,7 @@ function modelWidget(node, name, [, spec]) {
   hoverPreview(pick, thumb);
   pick.append(thumb, label, where, chevron);
   root.append(pick);
+  const mature = (item) => blurred(content(kind.page).policy, levelOf(content(kind.page).levels, item).preview);
 
   const render = () => {
     const names = widget.options.values || [];
@@ -323,6 +328,7 @@ function modelWidget(node, name, [, spec]) {
     root.dataset.missing = String(Boolean(value) && !names.includes(value));
     pick.title = value;
     pick.setAttribute("aria-label", `${kind.one}: ${value || "none"}`);
+    thumb.classList.toggle("mb-mature", mature(value));
     if (value) thumb.src = previewUrl(folder, value);
     else { thumb.removeAttribute("src"); thumb.dataset.empty = "true"; }
   };
@@ -348,9 +354,11 @@ function modelWidget(node, name, [, spec]) {
     const list = element("div", "mb-model-list");
     list.setAttribute("role", "listbox");
     box.append(search, list);
-    let choices = [];
+    let choices = [], open = true;
+    // With show_only_sfw hidden models leave the list; the chosen value always stays.
     const fill = () => {
-      const matches = matchNames(widget.options.values || [], search.value);
+      const { policy, levels } = content(kind.page);
+      const matches = matchNames(widget.options.values || [], search.value).filter((item) => item === value || !hidden(policy, levelOf(levels, item).nsfw));
       highlighted = Math.max(0, matches.indexOf(value));
       choices = matches.map((item, index) => {
         const { title, folder: sub } = loraLabel(item);
@@ -359,7 +367,7 @@ function modelWidget(node, name, [, spec]) {
         choice.setAttribute("role", "option");
         choice.setAttribute("aria-selected", String(index === highlighted));
         choice.classList.toggle("mb-selected", index === highlighted);
-        const thumb = thumbnail(previewUrl(folder, item));
+        const thumb = thumbnail(previewUrl(folder, item), mature(item));
         hoverPreview(choice, thumb);
         choice.append(thumb, element("span", "mb-result-name", title), element("span", "mb-result-folder", sub || folder));
         if (item === value) choice.append(element("span", "mb-badge mb-result-add", "Current"));
@@ -385,13 +393,18 @@ function modelWidget(node, name, [, spec]) {
         choices[highlighted].click();
       }
     });
-    openPopover(pick, box, widget);
+    openPopover(pick, box, widget, () => { open = false; });
     const rect = pick.getBoundingClientRect();
     const width = Math.min(Math.max(rect.width, 320), window.innerWidth - 16);
     box.style.width = `${width}px`;
     box.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
     fill();
     search.focus({ preventScroll: true });
+    readContent(kind.page, true).then(() => {
+      if (!open) return;
+      fill();
+      render();
+    });
   };
   pick.addEventListener("click", (event) => { event.stopPropagation(); openList(); });
 
@@ -432,6 +445,7 @@ function modelWidget(node, name, [, spec]) {
   };
   widget.refreshList = render;
   render();
+  readContent(kind.page).then((known) => { if (known.policy.blur && !disposed) render(); });
   return { widget };
 }
 

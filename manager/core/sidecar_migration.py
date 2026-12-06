@@ -310,14 +310,14 @@ class SidecarService:
             directory = mirror_of(os.path.dirname(row["file_path"]), mirror)
             if directory:
                 stem = os.path.splitext(os.path.basename(row["file_path"]))[0]
-                known.setdefault(fold(directory), set()).update(fold(name) for name in owned_names(stem))
+                known.setdefault(fold(directory), set()).update(name.casefold() for name in owned_names(stem))
         for library in LIBRARIES:
             base = f"{mirror.central}/{library}"
             for key in listing(base):
                 for current, _, files in os.walk(f"{base}/{key}"):
                     current = current.replace("\\", "/")
                     for name in files:
-                        if is_companion_name(name) and fold(name) not in known.get(fold(current), ()):
+                        if is_companion_name(name) and name.casefold() not in known.get(fold(current), ()):
                             tally.fail(f"{current[len(mirror.central) + 1:]}/{name}", "It belongs to no model in the library and was not moved.")
 
     def relocate(self, old_root: str, central: str, settings: dict, dry: bool, tally: Tally, progress: dict | None) -> None:

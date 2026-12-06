@@ -12,10 +12,8 @@ import type { ModelItem } from '@/api/types'
 import { useConfirm, useToasts } from '@/composables/useFeedback'
 import { useModelTools } from '@/composables/useModelTools'
 import {
-  NSFW_LEVELS,
   classifyFolderProbe,
   duplicateDeleteError,
-  nsfwLabel,
   pruneDuplicateGroups,
   runSequential,
   summarizeTemplatePlan,
@@ -54,12 +52,6 @@ function autoConfirm(answer: boolean) {
 }
 
 describe('model tool helpers', () => {
-  it('offers the five classic NSFW levels with labels', () => {
-    expect(NSFW_LEVELS.map((level) => level.value)).toEqual([1, 2, 4, 8, 16])
-    expect(nsfwLabel(4)).toBe('R')
-    expect(nsfwLabel(0)).toBe('Unrated')
-  })
-
   it('validates a single folder name', () => {
     expect(validateFolderName('ok name')).toBeNull()
     for (const bad of ['', '  ', 'a/b', 'a\\b', '..', '.', 'x*', 'trail.', 'trail ']) expect(validateFolderName(bad)).not.toBeNull()

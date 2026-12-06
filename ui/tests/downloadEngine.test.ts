@@ -6,6 +6,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { setFetch } from '@/api/http'
 import type { QueueItem, QueueWorkerState } from '@/api/types'
+import { useDownloadQueue } from '@/composables/useDownloadQueue'
 import DownloadsPage from '@/pages/DownloadsPage.vue'
 import { routes } from '@/router'
 import { t } from '@/i18n'
@@ -16,7 +17,10 @@ function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
 }
 
+let servedWorker: QueueWorkerState
+
 function backend(worker: QueueWorkerState, queue: QueueItem[] = [], history: QueueItem[] = []) {
+  servedWorker = worker
   const fetchMock = vi.fn(async (input: string) => {
     const path = input.split('?')[0]
     if (path === '/api/lm/downloads/queue') return jsonResponse({ success: true, queue, stats: {}, worker, queue_worker: true })
@@ -33,6 +37,10 @@ async function mountPage() {
   await router.push('/downloads')
   await router.isReady()
   wrapper = mount(DownloadsPage, { global: { plugins: [router] }, attachTo: document.body })
+  await flushPromises()
+  // The queue store outlives a test, so wait until it holds the worker state this test served.
+  const { worker } = useDownloadQueue()
+  await vi.waitFor(() => expect(worker.value).toEqual(servedWorker))
   await flushPromises()
   return { wrapper, router }
 }
@@ -67,8 +75,8 @@ describe('download engine', () => {
       [{ download_id: 'h', model_name: 'Ears', status: 'completed', engine: 'aria2' }],
     )
     const { wrapper } = await mountPage()
-    const labels = wrapper.findAll(`[title="${t('downloads.engineAria2Title')}"]`)
-    expect(labels).toHaveLength(2)
-    expect(labels.every((label) => label.text() === 'aria2')).toBe(true)
+    const title = `[title="${t('downloads.engineAria2Title')}"]`
+    await vi.waitFor(() => expect(wrapper.findAll(title)).toHaveLength(2))
+    expect(wrapper.findAll(title).every((label) => label.text() === 'aria2')).toBe(true)
   })
 })

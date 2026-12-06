@@ -80,6 +80,44 @@ export function folderRows(root, folder) {
   ];
 }
 
+// The manager's content settings on Civitai levels (1 PG, 2 PG-13, 4 R, 8 X, 16 XXX): show_only_sfw hides a model
+// from R up, blur_mature_content blurs a preview from R up. Without the settings or a level nothing changes.
+export const MATURE_LEVEL = 4;
+
+export function nsfwPolicy(settings) {
+  return { hide: settings?.show_only_sfw === true, blur: settings?.blur_mature_content === true };
+}
+
+export const hidden = (policy, level) => policy.hide && Number(level) >= MATURE_LEVEL;
+export const blurred = (policy, level) => policy.blur && Number(level) >= MATURE_LEVEL;
+
+const levelKey = (path) => path.replaceAll("\\", "/").toLowerCase();
+
+// MooBox's relative paths and folder index items carry the model level (nsfw) and the preview level.
+export function nsfwLevels(items) {
+  return new Map((items || []).filter((item) => item?.relative_path).map((item) => [levelKey(item.relative_path), { nsfw: item.nsfw, preview: item.preview_nsfw_level }]));
+}
+
+export function levelOf(levels, path) {
+  return levels.get(levelKey(path)) ?? {};
+}
+
+export function indexItems(node) {
+  return [...(node?.items || []), ...Object.values(node?.folders || {}).flatMap(indexItems)];
+}
+
+// The folder index without hidden models; folders left empty disappear and counts follow.
+export function sfwIndex(node) {
+  const folders = {};
+  let count = 0;
+  for (const [name, child] of Object.entries(node.folders || {})) {
+    const kept = sfwIndex(child);
+    if (kept.count) { folders[name] = kept; count += kept.count; }
+  }
+  const items = (node.items || []).filter((item) => !hidden({ hide: true }, item.nsfw));
+  return { count: count + items.length, items, folders };
+}
+
 export function parentFolder(path) {
   return path.split("/").slice(0, -1).join("/");
 }
@@ -116,6 +154,7 @@ export function recipeRows(items) {
     id: String(item.id),
     title: item.title || item.name || item.file_name || "Untitled recipe",
     preview: item.file_url || "",
+    level: item.preview_nsfw_level,
     baseModel: item.base_model || "",
     loras: (item.loras || []).filter((lora) => lora && !lora.exclude && (lora.file_name || lora.name)).map((lora) => {
       const strength = Number(lora.strength ?? lora.weight);
@@ -234,6 +273,7 @@ export function loraDetails(metadata, name) {
   return {
     title: metadata.model_name || loraLabel(name).title,
     preview: metadata.preview_url || "",
+    level: metadata.preview_nsfw_level,
     baseModel: metadata.base_model || "Base model unknown",
     words: triggerGroups(metadata.civitai?.trainedWords || []),
     strength: Number.isFinite(strength) ? strength : undefined,

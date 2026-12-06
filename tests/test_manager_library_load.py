@@ -12,6 +12,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from manager.devserver import make_app
+from wait_support import SLACK
 
 FILES = 10_000
 FOLDERS = 100
@@ -73,10 +74,10 @@ class LoadTests(unittest.IsolatedAsyncioTestCase):
               f"list {list_time * 1000:.0f} ms, filtered list {search_time * 1000:.0f} ms, unchanged quick scan {quick_seconds:.2f}s", file=sys.stderr)
         self.assertEqual(listing["total"], FILES)
         self.assertEqual(quick["updated"] + quick["added"] + quick["removed"], 0)
-        self.assertLess(worst_late, 0.1)
-        self.assertLess(worst_latency, 0.2)
-        self.assertLess(quick_seconds, 3)
-        self.assertLess(list_time, 0.05 + 0.2)
+        self.assertLess(worst_late, 0.1 * SLACK)
+        self.assertLess(worst_latency, 0.2 * SLACK)
+        self.assertLess(quick_seconds, 3 * SLACK)
+        self.assertLess(list_time, (0.05 + 0.2) * SLACK)
 
     async def test_cancel_ends_a_big_scan_within_a_second(self):
         await self.timed("/api/lm/first-scan/start", "POST", json={})

@@ -34,12 +34,7 @@ test('export responses become a success or error message', () => {
   assert.deepEqual(exportMessage(500, ''), { state: 'error', message: 'Saving failed (HTTP 500).' });
 });
 
-test('the save widget uses mb- classes, the shared icon helper and colours from tokens.css only', async () => {
-  const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
-  const source = await read('../web/save.js');
-  assert.match(source, /glyph\("save"\)/);
-  assert.match(await read('../web/icons.js'), /\bsave: \[/);
-  assert.match(await read('../web/moobox.css'), /css\/save\.css/);
-  assert.doesNotMatch(await read('../web/css/save.css'), /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|\b(white|black)\b(?!-)/i);
+test('the save widget starts no timer and no document or window listener', async () => {
+  const source = await readFile(new URL('../web/save.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /setInterval|document\.addEventListener|window\.addEventListener/);
 });

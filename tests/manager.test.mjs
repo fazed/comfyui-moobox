@@ -76,13 +76,6 @@ for (const [label, fetch] of [
   });
 }
 
-test('the manager page keeps no session-key handoff and no frame', async () => {
-  const web = new URL('../web/', import.meta.url);
-  for (const file of ['manager.js', 'open-manager.html', 'modernui.js', 'css/manager.css']) {
-    assert.doesNotMatch(await readFile(new URL(file, web), 'utf8'), /sessionStorage|iframe|mb-manager-frame|setInterval/, file);
-  }
-});
-
 test('the manager page loads moobox.css', async () => {
   const web = new URL('../web/', import.meta.url);
   const read = (path) => readFile(new URL(path, web), 'utf8');

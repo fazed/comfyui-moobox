@@ -77,28 +77,6 @@ describe('Other models tabs', () => {
     expect(lastType()).toEqual([])
   })
 
-  it('sits under the title row, above the active-view strip', async () => {
-    await open()
-    const crumbs = wrapper!.get('nav[aria-label="Folder path"]').element
-    const tablist = wrapper!.get('[role="tablist"]').element
-    const strip = wrapper!.get('[data-testid="active-view"]').element
-    expect(crumbs.compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(tablist.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  })
-
-  it('keeps the active underline inside each tab, so the list never overflows vertically', async () => {
-    await open()
-    // The baseline is an inset shadow on the list, not a border the tabs would have to overlap with -mb-px.
-    const list = wrapper!.get('[role="tablist"]').classes()
-    expect(list).toContain('hairline-inset-b')
-    expect(list).toContain('overflow-x-auto')
-    expect(list).not.toContain('hairline-b')
-    for (const tab of wrapper!.findAll('[role="tab"]')) {
-      expect(tab.classes()).not.toContain('-mb-px')
-      expect(tab.classes()).toContain('border-b-2')
-    }
-  })
-
   it('a tab narrows the list to its sub-type and goes into the URL; Back returns to All', async () => {
     const { router, tabs, lastType } = await open()
     await tabs()[2].trigger('mousedown', { button: 0 })

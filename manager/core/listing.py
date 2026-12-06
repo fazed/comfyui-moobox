@@ -294,6 +294,15 @@ def relative_path(row) -> str:
     return row["file_path"][len(row["root"]) + 1:].replace("/", os.sep)
 
 
+# The NSFW levels the ComfyUI nodes hide (nsfw) and blur (preview_nsfw_level) by; they filter themselves, so a value
+# a workflow already holds still resolves.
+LEVELS = "nsfw, json_extract(item, '$.preview_nsfw_level') AS preview_nsfw_level"
+
+
+def path_item(row) -> dict:
+    return {"relative_path": relative_path(row), "model_name": row["model_name"], "nsfw": row["nsfw"], "preview_nsfw_level": row["preview_nsfw_level"] or 0}
+
+
 def folder_tree(folders: list[str]) -> dict:
     tree: dict = {}
     for folder in folders:
@@ -310,19 +319,19 @@ def relative_paths(connection: sqlite3.Connection, library: str, search: str, li
         clauses.append("(instr(rel_lower, ?) > 0" + (" OR instr(s_model, ?) > 0)" if match_model_name else ")"))
         args += [term, term] if match_model_name else [term]
     return connection.execute(
-        f"SELECT file_path, root, model_name FROM models WHERE {' AND '.join(clauses)} "
+        f"SELECT file_path, root, model_name, {LEVELS} FROM models WHERE {' AND '.join(clauses)} "
         "ORDER BY (s_file = ?) DESC, (s_file LIKE ? ESCAPE '\\') DESC, key_rel ASC, path_lower ASC LIMIT ?",
         [*args, text, text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%", limit]).fetchall()
 
 
 def folder_index(connection: sqlite3.Connection, library: str) -> dict:
     root = {"count": 0, "items": [], "folders": {}}
-    rows = connection.execute("SELECT file_path, root, folder, model_name FROM models WHERE library = ? AND exclude = 0 ORDER BY key_rel, path_lower", (library,)).fetchall()
+    rows = connection.execute(f"SELECT file_path, root, folder, model_name, {LEVELS} FROM models WHERE library = ? AND exclude = 0 ORDER BY key_rel, path_lower", (library,)).fetchall()
     for row in rows:
         node = root
         node["count"] += 1
         for part in filter(None, row["folder"].split("/")):
             node = node["folders"].setdefault(part, {"count": 0, "items": [], "folders": {}})
             node["count"] += 1
-        node["items"].append({"relative_path": relative_path(row), "model_name": row["model_name"]})
+        node["items"].append(path_item(row))
     return root

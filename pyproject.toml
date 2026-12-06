@@ -1,0 +1,16 @@
+[project]
+name = "moobox"
+version = "0.1.1"
+description = "LoRA loader with trigger words, prompt helpers, wildcards, seeds, image compare and save, plus MooBox LM, a model library in its own browser tab."
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+classifiers = ["Operating System :: OS Independent"]
+
+[project.urls]
+Repository = "https://github.com/fazed/comfyui-moobox"
+"Bug Tracker" = "https://github.com/fazed/comfyui-moobox/issues"
+
+[tool.comfy]
+PublisherId = "fazed"
+DisplayName = "MooBox"
+Icon = "https://raw.githubusercontent.com/fazed/comfyui-moobox/master/ui/public/favicon.svg"

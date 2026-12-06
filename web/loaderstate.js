@@ -31,7 +31,7 @@ export function modelRows(items, names) {
     const name = item?.file_path ? comboName(item, names) : undefined;
     if (!name) return [];
     return [{ type: "model", path: name, title: item.model_name || loraLabel(name).title, folder: slashes(item.folder || ""),
-      preview: item.preview_url || "", baseModel: item.base_model || "", filePath: item.file_path }];
+      preview: item.preview_url || "", level: item.preview_nsfw_level, baseModel: item.base_model || "", filePath: item.file_path }];
   });
 }
 

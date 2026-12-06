@@ -71,6 +71,33 @@ export type SearchField = (typeof SEARCH_FIELDS)[number]
 export type SearchIn = Record<SearchField, boolean>
 export const DEFAULT_SEARCH_IN: SearchIn = { filename: true, modelname: true, tags: false, creator: false, triggerWords: false }
 
+/** Draft values of the template preview (POST {prefix}/template-preview); left out = the saved value. */
+export interface TemplatePreviewBody {
+  path_template?: string
+  filename_template?: string
+  priority_tags?: string
+  base_model_path_mappings?: Record<string, string>
+  unsorted_fallback_enabled?: boolean
+  unsorted_fallback_folder?: string
+  file_paths?: string[]
+  limit?: number
+}
+
+export interface TemplatePreviewEntry {
+  model_name: string
+  file_path: string
+  extension: string
+  /** Placeholder values after cleaning (as the download uses them). */
+  values: Record<string, string>
+  /** Relative folder; "" = straight in the root; null = the template cannot be filled (the download goes to the root). */
+  folder: string | null
+  folder_unfilled: string[]
+  /** File name without extension; null = no template or not fillable (the original name stays). */
+  filename: string | null
+  filename_unfilled: string[]
+  cleaned: { placeholder: string; from: string; to: string }[]
+}
+
 export interface ModelListQuery {
   page: number
   pageSize: number
@@ -442,6 +469,12 @@ export function createModelApi(prefix: LibraryPrefix) {
         method: 'POST',
         body: { dry_run: false, ...templateScopeBody(scope) },
       }),
+    /**
+     * What the download templates make of a few library models, with draft values over the saved settings (no saving, no
+     * file changes). Without file_paths the backend picks the newest models plus one the templates cannot fill.
+     */
+    templatePreview: (body: TemplatePreviewBody, signal?: AbortSignal) =>
+      request<{ models: TemplatePreviewEntry[] }>(`${prefix}/template-preview`, { method: 'POST', body, signal }).then((r) => r.models ?? []),
     createFolder: (folderPath: string) =>
       request<{ success: boolean; folder?: string; created?: boolean }>(`${prefix}/create-folder`, {
         method: 'POST',

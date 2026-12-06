@@ -1,19 +1,20 @@
 <script setup lang="ts">
 /**
- * One schema-driven settings row: label, effect chips and help text on the
- * left, the control (toggle switch, select, number, text, path, list, map,
- * template, root select, checkboxes, secret) with its inline error on the
- * right, and a calm "Reset" text button at the row's right edge that only
- * appears when the value differs from the default. One column on narrow
- * screens. A changed (unsaved) row gets a thin accent bar on its left edge.
+ * One schema-driven settings row: label, effect chip, a small Reset icon
+ * button (only when the value differs from the default) and help text, then
+ * the control with its inline error. Short controls (switch, number, select,
+ * root, checkboxes, secret) sit on the right; long values (paths, templates,
+ * lists, maps, text areas, fields marked `wide`) take the full row below the
+ * label. A switch stays on the label's line on every width. A changed
+ * (unsaved) row gets a thin accent bar on its left edge.
  *
  * Secrets are never pre-filled: they show "Configured" and take a new value
  * in a password input (with a show/hide toggle), or are removed explicitly.
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
+import ListFieldEditor from '@/components/settings/ListFieldEditor.vue'
 import { directoriesApi, type PathCheck } from '@/api/directories'
-import { PATH_TEMPLATE_PRESETS } from '@/config/settingsSchema'
 import { useDirectoryPicker } from '@/composables/useDirectoryPicker'
 import { checkMessage } from '@/utils/directories'
 import { canResetField, fieldDomId, formatDraftValue } from '@/utils/settingsTabs'
@@ -33,6 +34,10 @@ const props = defineProps<{
   configured?: boolean
   /** text fields: suggestions (datalist) */
   suggestions?: string[]
+  /** Overrides the schema placeholder (one that depends on other values). */
+  placeholder?: string
+  /** The card header already shows the effect chip. */
+  hideChip?: boolean
 }>()
 const emit = defineEmits<{ update: [value: DraftValue]; reset: [] }>()
 
@@ -41,7 +46,7 @@ const labelId = computed(() => `${id.value}-label`)
 const hintId = computed(() => `${id.value}-hint`)
 const errorId = computed(() => `${id.value}-error`)
 const describedBy = computed(() => [props.field.hint ? hintId.value : '', props.error ? errorId.value : ''].filter(Boolean).join(' ') || undefined)
-const errorText = computed(() => (props.error ? t(props.error.key, props.error.params) : ''))
+const errorText = computed(() => (props.error ? [props.error, ...(props.error.also ?? [])].map((item) => t(item.key, item.params)).join(' ') : ''))
 const text = computed(() => (typeof props.value === 'string' ? props.value : ''))
 const secret = computed(() => (props.field.type === 'secret' ? (props.value as SecretDraft) : { mode: 'keep' as const, value: '' }))
 const reveal = ref(false)
@@ -104,9 +109,16 @@ const roots = computed(() => {
   const list = props.rootOptions ?? []
   return text.value && !list.includes(text.value) ? [text.value, ...list] : list
 })
+/** Long values: the control takes the full row below the label and hint. */
+const WIDE_TYPES: FieldDef['type'][] = ['path', 'pathTemplate', 'filenameTemplate', 'list', 'map', 'textarea']
+const columns = computed(() => {
+  if (props.field.type === 'toggle') return 'grid-cols-[minmax(0,1fr)_auto]'
+  if (WIDE_TYPES.includes(props.field.type) || props.field.wide || props.field.display === 'radios') return 'grid-cols-1'
+  return 'grid-cols-[minmax(0,1fr)_minmax(0,22rem)] tablet:grid-cols-1'
+})
 const multiline = computed(() => ['list', 'map', 'textarea'].includes(props.field.type))
 /** Controls that are a group (no single input to point a <label for> at). */
-const grouped = computed(() => props.field.type === 'checkboxes' || props.field.type === 'secret')
+const grouped = computed(() => props.field.type === 'checkboxes' || props.field.type === 'secret' || (props.field.type === 'select' && !!props.field.display))
 
 const CHIPS: Partial<Record<NonNullable<FieldDef['effect']>, { label: Parameters<typeof t>[0]; tone: string }>> = {
   restart: { label: 'set.restartBadge', tone: 'lm-badge--warning' },
@@ -114,7 +126,22 @@ const CHIPS: Partial<Record<NonNullable<FieldDef['effect']>, { label: Parameters
   'relocates-settings': { label: 'set.chip.relocates', tone: 'lm-badge--danger' },
   'rebuilds-roots': { label: 'set.chip.rescan', tone: '' },
 }
-const chip = computed(() => (props.field.effect ? CHIPS[props.field.effect] : undefined))
+const chip = computed(() => (props.field.effect && !props.hideChip ? CHIPS[props.field.effect] : undefined))
+
+/** Each root as its shortest trailing part that no other root shares (the full path shows under the select). */
+const rootLabels = computed(() => {
+  const split = roots.value.map((path) => path.split(/[\/]/).filter(Boolean))
+  return new Map(
+    roots.value.map((path, index) => {
+      const parts = split[index]
+      for (let count = Math.min(2, parts.length); count < parts.length; count++) {
+        const tail = parts.slice(-count).join('/')
+        if (split.every((other, i) => i === index || other.slice(-count).join('/') !== tail)) return [path, `…/${tail}`]
+      }
+      return [path, path]
+    }),
+  )
+})
 
 function setSecret(next: SecretDraft): void {
   emit('update', next)
@@ -131,28 +158,39 @@ function toggleCheck(value: string, checked: boolean): void {
 <template>
   <div
     :id="id + '-row'"
-    class="relative grid scroll-mt-8 tablet:scroll-mt-[calc(var(--lm-control-height)+var(--lm-space-8)*2)] grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start gap-x-6 gap-y-2 px-3 py-3 transition-colors duration-(--lm-motion-normal) tablet:grid-cols-1"
-    :class="highlighted ? 'bg-accent-soft' : ''"
+    class="relative grid scroll-mt-8 tablet:scroll-mt-[calc(var(--lm-control-height)+var(--lm-space-8)*2)] items-start gap-x-6 gap-y-2 px-4 py-3 transition-colors duration-(--lm-motion-normal)"
+    :class="[columns, highlighted ? 'bg-accent-soft' : '']"
     :data-key="field.key"
   >
     <span v-if="changed" class="absolute inset-y-3 left-0 w-[3px] rounded-pill bg-accent" aria-hidden="true"></span>
 
-    <!-- Label, chips, help text -->
+    <!-- Label, chip, Reset, help text -->
     <div class="flex min-w-0 flex-col gap-1">
-      <div class="flex min-h-control-sm flex-wrap items-center gap-x-2 gap-y-1">
-        <component :is="grouped ? 'span' : 'label'" :id="labelId" :for="grouped ? undefined : id" class="text-sm text-fg" :class="grouped ? '' : 'cursor-pointer'">
+      <div class="flex min-h-control-sm items-center gap-x-2">
+        <component :is="grouped ? 'span' : 'label'" :id="labelId" :for="grouped ? undefined : id" class="min-w-0 text-sm text-fg" :class="grouped ? '' : 'cursor-pointer'">
           {{ t(field.label) }}<span v-if="changed" class="sr-only"> ({{ t('set.changedDot') }})</span>
         </component>
-        <span v-if="chip" class="lm-badge" :class="chip.tone">{{ t(chip.label) }}</span>
+        <span v-if="chip" class="lm-badge flex-none" :class="chip.tone">{{ t(chip.label) }}</span>
+        <button
+          v-if="showReset"
+          type="button"
+          class="lm-btn lm-btn--ghost lm-btn--icon lm-btn--sm flex-none text-muted hover:text-fg phone:min-h-touch phone:min-w-touch"
+          :title="`${t('set.resetDefault')}: ${defaultText}`"
+          :aria-label="t('set.resetDefaultOf', { label: t(field.label) })"
+          data-testid="field-reset"
+          @click="emit('reset')"
+        >
+          <AppIcon name="refresh" :size="14" />
+        </button>
       </div>
       <p v-if="field.hint" :id="hintId" class="text-xs text-muted">{{ t(field.hint) }}</p>
     </div>
 
-    <!-- Control + reset slot (fixed width, so controls line up whether or not Reset shows) -->
+    <!-- Control with its error -->
     <div class="flex min-w-0 items-start gap-2">
       <div class="flex min-w-0 flex-1 flex-col gap-1">
         <!-- toggle -->
-        <div v-if="field.type === 'toggle'" class="flex min-h-control items-center">
+        <div v-if="field.type === 'toggle'" class="flex min-h-control items-center justify-end">
           <input
             :id="id"
             type="checkbox"
@@ -165,16 +203,34 @@ function toggleCheck(value: string, checked: boolean): void {
           />
         </div>
 
+        <!-- select as a segmented strip or a list of radio buttons -->
+        <div v-else-if="field.type === 'select' && field.display" role="radiogroup" :aria-labelledby="labelId" :aria-describedby="describedBy" :class="field.display === 'segmented' ? 'lm-seg' : 'flex flex-col gap-2'">
+          <label v-for="option in options" :key="option.value" :class="field.display === 'radios' ? 'lm-check items-start text-sm' : ''">
+            <input
+              type="radio"
+              :name="id"
+              :value="option.value"
+              :checked="option.value === text"
+              :class="field.display === 'segmented' ? 'peer sr-only' : 'mt-[3px] size-[16px] flex-none accent-accent'"
+              @change="emit('update', option.value)"
+            />
+            <span :class="field.display === 'segmented' ? 'lm-seg__opt min-h-control phone:min-h-touch' : ''">{{ option.label }}</span>
+          </label>
+        </div>
+
         <!-- select -->
         <select v-else-if="field.type === 'select'" :id="id" class="lm-select" :value="text" :aria-describedby="describedBy" @change="emit('update', ($event.target as HTMLSelectElement).value)">
           <option v-for="option in options" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
 
         <!-- root -->
-        <select v-else-if="field.type === 'root'" :id="id" class="lm-select" :value="text" :aria-describedby="describedBy" @change="emit('update', ($event.target as HTMLSelectElement).value)">
-          <option value="">{{ t('set.noRoot') }}</option>
-          <option v-for="option in roots" :key="option" :value="option">{{ option }}</option>
-        </select>
+        <template v-else-if="field.type === 'root'">
+          <select :id="id" class="lm-select" :value="text" :aria-describedby="describedBy" @change="emit('update', ($event.target as HTMLSelectElement).value)">
+            <option value="">{{ t('set.noRoot') }}</option>
+            <option v-for="option in roots" :key="option" :value="option" :title="option">{{ rootLabels.get(option) }}</option>
+          </select>
+          <p v-if="text" class="font-mono text-xs text-muted wrap-anywhere" data-testid="root-full-path">{{ text }}</p>
+        </template>
 
         <!-- number -->
         <input
@@ -192,6 +248,9 @@ function toggleCheck(value: string, checked: boolean): void {
           @input="emit('update', ($event.target as HTMLInputElement).value)"
         />
 
+        <!-- chips, folder rows, base model table -->
+        <ListFieldEditor v-else-if="field.editor" :field="field" :text="text" :input-id="id" :label="t(field.label)" :described-by="describedBy" :invalid="!!error" @update="emit('update', $event)" />
+
         <!-- multi-line -->
         <textarea
           v-else-if="multiline"
@@ -199,6 +258,7 @@ function toggleCheck(value: string, checked: boolean): void {
           class="lm-textarea min-h-[6rem] font-mono text-xs"
           :rows="field.type === 'textarea' ? 3 : 4"
           spellcheck="false"
+          :placeholder="placeholder ?? field.placeholder"
           :value="text"
           :aria-invalid="!!error"
           :aria-describedby="describedBy"
@@ -216,8 +276,9 @@ function toggleCheck(value: string, checked: boolean): void {
         <!-- secret: never shown; Configured / Not configured, Change… / Remove -->
         <div v-else-if="field.type === 'secret'" role="group" :aria-labelledby="labelId" class="flex flex-col gap-2">
           <div class="flex min-h-control flex-wrap items-center gap-2">
-            <span class="lm-badge" :class="configured ? 'lm-badge--success' : ''">
-              <AppIcon v-if="configured" name="check" :size="12" />{{ configured ? t('set.secret.configured') : t('set.secret.notConfigured') }}
+            <!-- Status as plain text with an icon, so it does not look like the button next to it. -->
+            <span class="inline-flex items-center gap-1 text-xs" :class="configured ? 'text-success' : 'text-muted'">
+              <AppIcon :name="configured ? 'check' : 'close'" :size="12" />{{ configured ? t('set.secret.configured') : t('set.secret.notConfigured') }}
             </span>
             <template v-if="secret.mode === 'keep'">
               <button type="button" class="lm-btn lm-btn--sm" @click="setSecret({ mode: 'set', value: '' })">{{ configured ? t('set.secret.change') : t('set.secret.setUp') }}</button>
@@ -265,8 +326,8 @@ function toggleCheck(value: string, checked: boolean): void {
               :class="field.type === 'text' ? '' : 'font-mono text-xs'"
               type="text"
               spellcheck="false"
-              :placeholder="field.placeholder"
-              :list="field.type === 'pathTemplate' || suggestions?.length ? `${id}-list` : undefined"
+              :placeholder="placeholder ?? field.placeholder"
+              :list="suggestions?.length ? `${id}-list` : undefined"
               :value="text"
               :aria-invalid="!!error"
               :aria-describedby="describedBy"
@@ -280,33 +341,15 @@ function toggleCheck(value: string, checked: boolean): void {
           <p v-if="pathCheck" class="flex items-center gap-1 text-xs" :class="pathCheck.error_code ? 'text-warning' : 'text-muted'" role="status" data-testid="path-check">
             <AppIcon :name="pathCheck.error_code ? 'alert' : 'check'" :size="12" class="flex-none" />{{ t(checkMessage(pathCheck, !!field.file)) }}
           </p>
-          <datalist v-if="field.type === 'pathTemplate'" :id="`${id}-list`">
-            <option v-for="preset in PATH_TEMPLATE_PRESETS.filter(Boolean)" :key="preset" :value="preset"></option>
-          </datalist>
-          <datalist v-else-if="suggestions?.length" :id="`${id}-list`">
+          <datalist v-if="suggestions?.length" :id="`${id}-list`">
             <option v-for="item in suggestions" :key="item" :value="item"></option>
           </datalist>
-          <p v-if="field.type === 'pathTemplate' && !text.trim()" class="text-xs text-muted">{{ t('set.templateFlat') }}</p>
         </template>
 
         <p v-if="error" :id="errorId" class="flex items-center gap-1 text-xs text-danger" role="alert">
           <AppIcon name="alert" :size="12" class="flex-none" />{{ errorText }}
         </p>
         <slot />
-      </div>
-
-      <!-- Below the tablet breakpoint the slot only takes space when Reset shows (controls get the full width). -->
-      <div class="flex min-h-control w-[4.25rem] flex-none items-center justify-end tablet:w-auto">
-        <button
-          v-if="showReset"
-          type="button"
-          class="lm-btn lm-btn--ghost lm-btn--sm px-2 text-muted hover:text-fg"
-          :title="`${t('set.resetDefault')}: ${defaultText}`"
-          :aria-label="t('set.resetDefaultOf', { label: t(field.label) })"
-          @click="emit('reset')"
-        >
-          {{ t('set.resetField') }}
-        </button>
       </div>
     </div>
   </div>

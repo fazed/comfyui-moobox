@@ -235,6 +235,9 @@ describe('settings model', () => {
     expect(validatePathTemplate('a//b')?.key).toBe('set.err.templateSlashes')
     expect(validatePathTemplate('{nope}')).toEqual({ key: 'set.err.placeholder', params: { placeholder: '{nope}' } })
     expect(validatePathTemplate('a:b')?.key).toBe('set.err.templateChars')
+    // Every problem is reported, not only the first one.
+    expect(validatePathTemplate('{base_model}/{foo}/')).toEqual({ key: 'set.err.templateSlashes', also: [{ key: 'set.err.placeholder', params: { placeholder: '{foo}' } }] })
+    expect(validateFilenameTemplate('a/{x}{y}')?.also).toHaveLength(2)
     expect(validateFilenameTemplate('{model_name}-{hash_short}')).toBeNull()
     expect(validateFilenameTemplate('{original_name}')).toBeNull()
   })
@@ -795,7 +798,8 @@ describe('metadata archive', () => {
     expect(text).toContain('The file is not an SQLite database.')
     const download = wrapper.findAll('button').find((button) => button.text().startsWith('Download'))!
     expect(download.attributes('disabled')).toBeDefined()
-    expect(download.attributes('title')).toContain('Set the archive address')
+    // The reason is a visible hint, not a mouse-only title.
+    expect(wrapper.get('[data-testid="archive-no-address"]').text()).toContain('Set the archive address')
     wrapper.unmount()
   })
 

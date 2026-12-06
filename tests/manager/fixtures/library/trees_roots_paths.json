@@ -32,8 +32,8 @@
     {
       "request": "GET /api/lm/loras/relative-paths?search=alpha%20style&limit=60&match_model_name=true&include_model_name=true",
       "status": 200,
-      "response": { "success": true, "relative_paths": ["alpha.safetensors"], "items": [{ "relative_path": "alpha.safetensors", "model_name": "Alpha Style" }] },
-      "_note": "the parameter set mb/web/widgets.js sends"
+      "response": { "success": true, "relative_paths": ["alpha.safetensors"], "items": [{ "relative_path": "alpha.safetensors", "model_name": "Alpha Style", "nsfw": 1, "preview_nsfw_level": 1 }] },
+      "_note": "the parameter set mb/web/widgets.js sends; nsfw and preview_nsfw_level let the nodes hide and blur, the answer itself is never filtered"
     },
     {
       "request": "GET /api/lm/loras/relative-paths?search=hidden&limit=10&use_active_filters=true",
@@ -65,19 +65,19 @@
         "root": {
           "count": 6,
           "items": [
-            { "relative_path": "alpha.safetensors", "model_name": "Alpha Style" },
-            { "relative_path": "beta2.safetensors", "model_name": "beta2" },
-            { "relative_path": "Beta10.safetensors", "model_name": "Beta10" }
+            { "relative_path": "alpha.safetensors", "model_name": "Alpha Style", "nsfw": 1, "preview_nsfw_level": 1 },
+            { "relative_path": "beta2.safetensors", "model_name": "beta2", "nsfw": 8, "preview_nsfw_level": 8 },
+            { "relative_path": "Beta10.safetensors", "model_name": "Beta10", "nsfw": 2, "preview_nsfw_level": 2 }
           ],
           "folders": {
             "styles": {
               "count": 3,
               "items": [
-                { "relative_path": "styles{SEP}9lives.pt", "model_name": "9lives" },
-                { "relative_path": "styles{SEP}ink.safetensors", "model_name": "Ink" }
+                { "relative_path": "styles{SEP}9lives.pt", "model_name": "9lives", "nsfw": 0, "preview_nsfw_level": 0 },
+                { "relative_path": "styles{SEP}ink.safetensors", "model_name": "Ink", "nsfw": 1, "preview_nsfw_level": 1 }
               ],
               "folders": {
-                "anime": { "count": 1, "items": [{ "relative_path": "styles{SEP}anime{SEP}漢字.safetensors", "model_name": "漢字" }], "folders": {} }
+                "anime": { "count": 1, "items": [{ "relative_path": "styles{SEP}anime{SEP}漢字.safetensors", "model_name": "漢字", "nsfw": 0, "preview_nsfw_level": 0 }], "folders": {} }
               }
             }
           }

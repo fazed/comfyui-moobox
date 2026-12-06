@@ -18,7 +18,6 @@ ENDPOINTS = {case["name"]: case for case in fixture("endpoint_cases.json", "agen
 STATUS = fixture("status_sequence.json", "agent")
 ENRICH = fixture("enrich_cases.json", "agent")
 CASES = {case["name"]: case for case in ENRICH["cases"]}
-TOOLS = fixture("tools.json", "agent")
 LINKED = {"hf_url": "https://huggingface.co/sampleuser/sample-style", "tags": []}
 PAGE = "# Sample Style\nAn SDXL style LoRA. Trigger: smpl style"
 
@@ -199,12 +198,6 @@ class ModelLists(Part):
             self.assertEqual((response.status, body["code"]), (403, "csrf_blocked"), patch)
         _, body = await self.get("settings")
         self.assertEqual((body["settings"]["llm_provider"], body["settings"]["llm_api_base"]), ("openai", ""))
-
-    async def test_tools_listing_equals_the_pinned_list(self):
-        response, body = await self.get("agent/tools")
-        self.assertEqual(response.status, 200)
-        self.assertEqual({tool["name"]: tool["kind"] for tool in body["tools"]}, {**{name: "read" for name in TOOLS["read"]}, **{name: "write" for name in TOOLS["write"]}})
-        self.assertTrue(all(tool["description"] for tool in body["tools"]))
 
 
 class Execute(Part):

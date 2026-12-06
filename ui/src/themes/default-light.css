@@ -22,7 +22,7 @@
   --lm-color-accent-soft: rgba(17, 17, 17, 0.14);
   --lm-color-on-accent: #ffffff;
   --lm-color-danger: #c62828;
-  --lm-color-danger-soft: rgba(198, 40, 40, 0.1);
+  --lm-color-danger-soft: rgba(198, 40, 40, 0.07);
   --lm-color-on-danger: #ffffff;
   --lm-color-success: #116b33;
   --lm-color-success-soft: rgba(21, 128, 61, 0.12);
@@ -58,5 +58,5 @@
   --lm-color-field-border: #7d7d7d;
   --lm-color-field-border-hover: #5f5f5f;
   --lm-color-field-disabled: #efefef;
-  --lm-color-placeholder: #646464;
+  --lm-color-placeholder: #707070;
 }

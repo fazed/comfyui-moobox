@@ -199,7 +199,7 @@ describe('TrashDialog', () => {
     expect(body().text()).toContain('Nothing in Recently deleted.')
     await off.get('a').trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/settings/library#card-trash')
+    expect(router.currentRoute.value.fullPath).toBe('/settings/maintenance#card-trash')
     expect(wrapper!.emitted('close')).toHaveLength(1)
   })
 

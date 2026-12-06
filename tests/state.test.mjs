@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { activeLoraNames, activeWords, addLora, addWords, allWords, blockGroups, filterCount, filterLabel, folderRows, infoTabs, libraryRows, loraDetails, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, parentFolder, pickerRows, pickLora, plainText, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, splitWords, triggerGroups, triggerOutput } from '../web/state.js';
+import { activeLoraNames, activeWords, addLora, addWords, allWords, blockGroups, blurred, filterCount, filterLabel, folderRows, hidden, indexItems, infoTabs, levelOf, nsfwLevels, nsfwPolicy, sfwIndex, libraryRows, loraDetails, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, parentFolder, pickerRows, pickLora, plainText, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, splitWords, triggerGroups, triggerOutput } from '../web/state.js';
 
 test('labels split a LoRA name into its title and folder', () => {
   assert.deepEqual(loraLabel('chars\\style/ink.safetensors'), { title: 'ink', folder: 'chars / style' });
@@ -56,7 +56,7 @@ test('the filter count matches MooBox\'s badge and labels the button', () => {
 
 test('recipes keep their LoRAs with strength and status and add only the ones in the library', () => {
   const [recipe, empty] = recipeRows([
-    { id: 7, title: 'Ink portrait', file_url: '/api/lm/recipes/7.webp', base_model: 'SDXL 1.0', loras: [
+    { id: 7, title: 'Ink portrait', file_url: '/api/lm/recipes/7.webp', preview_nsfw_level: 8, base_model: 'SDXL 1.0', loras: [
       { file_name: 'ink', modelName: 'Ink Style', strength: 0.6, inLibrary: true },
       { file_name: 'gone', strength: '0.4', isDeleted: true },
       { file_name: 'remote', weight: 0.8, inLibrary: false },
@@ -72,7 +72,7 @@ test('recipes keep their LoRAs with strength and status and add only the ones in
     { name: 'remote', title: 'remote', strength: 0.8, status: 'missing' },
     { name: 'legacy', title: 'legacy', strength: 1, status: 'ready' },
   ]);
-  assert.deepEqual([recipe.id, recipe.title, recipe.preview, recipeMeta(recipe)], ['7', 'Ink portrait', '/api/lm/recipes/7.webp', '4 LoRAs · SDXL 1.0']);
+  assert.deepEqual([recipe.id, recipe.title, recipe.preview, recipe.level, recipeMeta(recipe)], ['7', 'Ink portrait', '/api/lm/recipes/7.webp', 8, '4 LoRAs · SDXL 1.0']);
   assert.deepEqual(recipeEntries(recipe), [
     { name: 'ink', strength: 0.6, clipStrength: 0.6, linked: true, active: true, words: [] },
     { name: 'legacy', strength: 1, clipStrength: 1, linked: true, active: true, words: [] },
@@ -83,7 +83,7 @@ test('recipes keep their LoRAs with strength and status and add only the ones in
 
 test('details read usage tips from JSON text or objects and fall back for missing fields', () => {
   const details = loraDetails({ usage_tips: '{"strength": "0.75", "strength_min": 0.5, "strength_max": 1, "clip_skip": 2}', civitai: { trainedWords: ['ink'] } }, 'style/ink.safetensors');
-  assert.deepEqual(details, { title: 'ink', preview: '', baseModel: 'Base model unknown', words: ['ink'], strength: 0.75, tips: 'Range 0.5–1 · CLIP skip 2', description: '' });
+  assert.deepEqual(details, { title: 'ink', preview: '', level: undefined, baseModel: 'Base model unknown', words: ['ink'], strength: 0.75, tips: 'Range 0.5–1 · CLIP skip 2', description: '' });
   assert.equal(loraDetails({ usage_tips: 'not json' }, 'a').strength, undefined);
   assert.equal(loraDetails({ usage_tips: { strength: 1, clip_strength: 0.6 } }, 'a').tips, 'CLIP 0.6');
   assert.equal(loraDetails({ model_name: 'Ink', modelDescription: '<p>Model</p>' }, 'a').description, 'Model');
@@ -316,4 +316,31 @@ test('the trigger output matches what the node outputs: off LoRAs, groups and wo
   assert.deepEqual(triggerOutput([]), { text: '', loras: 0, words: 0 });
   const weight = (strength) => triggerOutput([{ name: 'w', words: ['a'], selection: { groups: [{ text: 'a', active: true, strength: 1, items: [{ text: 'a', active: true, strength }] }] } }]).text;
   assert.deepEqual([weight(1), weight('1'), weight(0.123456789), weight(2)], ['a', 'a', '(a:0.123457)', '(a:2)']);
+});
+
+test('content settings hide and blur from level R (4) up and stay off without settings or a level', () => {
+  assert.deepEqual(nsfwPolicy(undefined), { hide: false, blur: false });
+  assert.deepEqual(nsfwPolicy({ show_only_sfw: true, blur_mature_content: true }), { hide: true, blur: true });
+  assert.deepEqual(nsfwPolicy({ show_only_sfw: 'yes', blur_mature_content: 1 }), { hide: false, blur: false });
+  const on = { hide: true, blur: true };
+  assert.deepEqual([1, 2, 4, 8, 16, 32, 0, undefined, null, 'x'].map((level) => [hidden(on, level), blurred(on, level)]),
+    [[false, false], [false, false], [true, true], [true, true], [true, true], [true, true], [false, false], [false, false], [false, false], [false, false]]);
+  assert.equal(hidden({ hide: false, blur: true }, 16), false);
+  assert.equal(blurred({ hide: true, blur: false }, 16), false);
+});
+
+test('levels are found by path whatever the slashes or case, and the SFW index drops hidden LoRAs and empty folders', () => {
+  const root = { count: 4, items: [{ relative_path: 'top.safetensors', model_name: 'Top', nsfw: 1, preview_nsfw_level: 1 }], folders: {
+    styles: { count: 2, items: [{ relative_path: 'styles\\Ink.safetensors', nsfw: 8, preview_nsfw_level: 2 }, { relative_path: 'styles\\soft.safetensors', nsfw: 2, preview_nsfw_level: 2 }], folders: {} },
+    adult: { count: 1, items: [{ relative_path: 'adult\\x.safetensors', nsfw: 16, preview_nsfw_level: 16 }], folders: {} },
+  } };
+  const levels = nsfwLevels(indexItems(root));
+  assert.deepEqual(levelOf(levels, 'styles/ink.safetensors'), { nsfw: 8, preview: 2 });
+  assert.deepEqual(levelOf(levels, 'unknown.safetensors'), {});
+  assert.equal(nsfwLevels(undefined).size, 0);
+  const kept = sfwIndex(root);
+  assert.equal(kept.count, 2);
+  assert.deepEqual(Object.keys(kept.folders), ['styles']);
+  assert.deepEqual(folderRows(kept, 'styles').map((row) => row.path), ['styles\\soft.safetensors']);
+  assert.deepEqual(folderRows(kept, '').map((row) => [row.type, row.count ?? row.path]), [['folder', 1], ['lora', 'top.safetensors']]);
 });

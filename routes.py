@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import os
+import socket
 import struct
+from urllib.parse import urljoin, urlsplit
 
 import aiohttp
 import psutil
@@ -19,6 +22,9 @@ from .jobs import install as install_jobs
 from .loaders import anima_model, model_path
 from .logic import header_words, lora_family, preview_file
 from .manager.comfy import install_in_comfy
+from .manager.core.netfetch import MAX_REDIRECTS, check_addresses
+from .manager.core.sidecar import DetailError
+from .manager.http.guard import guard_write
 from .nodes import TAGS_FILE, resolve_lora
 
 install_jobs(PromptServer.instance)
@@ -174,20 +180,53 @@ async def put_tags(request: web.Request) -> web.Response:
     return web.json_response({"bytes": len(data)})
 
 
-@PromptServer.instance.routes.post("/moobox-tags/download")
-async def download_tags(request: web.Request) -> web.Response:
-    url = (await request.json()).get("url", "")
+class PublicResolver(aiohttp.ThreadedResolver):
+    """Connects only to public addresses: every host name, also after a redirect, is checked when aiohttp resolves it."""
+
+    async def resolve(self, host, port=0, family=socket.AF_INET):
+        hosts = await super().resolve(host, port, family)
+        check_addresses([entry["host"] for entry in hosts])
+        return hosts
+
+
+def check_tags_url(url: str) -> None:
     if not url.startswith(("http://", "https://")):
         raise web.HTTPBadRequest(text="URL must start with http:// or https://")
+    # aiohttp connects to an address literal without asking the resolver.
+    host = urlsplit(url).hostname or ""
     try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120)) as session:
-            async with session.get(url) as response:
-                response.raise_for_status()
-                data = bytearray()
-                async for chunk in response.content.iter_chunked(1 << 20):
-                    data += chunk
-                    if len(data) > MAX_TAGS_BYTES:
-                        raise web.HTTPRequestEntityTooLarge(MAX_TAGS_BYTES, len(data))
+        ipaddress.ip_address(host)
+    except ValueError:
+        return
+    check_addresses([host])
+
+
+@PromptServer.instance.routes.post("/moobox-tags/download")
+async def download_tags(request: web.Request) -> web.Response:
+    blocked = guard_write(request)
+    if blocked is not None:
+        return blocked
+    url = (await request.json()).get("url", "")
+    try:
+        connector = aiohttp.TCPConnector(resolver=PublicResolver())
+        async with aiohttp.ClientSession(connector=connector, timeout=aiohttp.ClientTimeout(total=120)) as session:
+            for _ in range(MAX_REDIRECTS + 1):
+                check_tags_url(url)
+                async with session.get(url, allow_redirects=False) as response:
+                    if response.status in (301, 302, 303, 307, 308):
+                        url = urljoin(url, response.headers.get("Location", ""))
+                        continue
+                    response.raise_for_status()
+                    data = bytearray()
+                    async for chunk in response.content.iter_chunked(1 << 20):
+                        data += chunk
+                        if len(data) > MAX_TAGS_BYTES:
+                            raise web.HTTPRequestEntityTooLarge(MAX_TAGS_BYTES, len(data))
+                    break
+            else:
+                raise web.HTTPBadGateway(text="Too many redirects")
+    except DetailError as error:
+        raise web.HTTPBadRequest(text=str(error)) from error
     except aiohttp.ClientError as error:
         raise web.HTTPBadGateway(text=str(error)) from error
     await asyncio.to_thread(save_tags, data)

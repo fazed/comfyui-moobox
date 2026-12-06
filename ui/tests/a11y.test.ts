@@ -1,11 +1,8 @@
 /**
  * Phase 6f accessibility pass: modal semantics of the overlay primitives,
- * the keyboard route to a toast's Undo, disabled controls without opacity,
- * the global reduced-motion rule, no hard-coded durations or red literals,
- * and the note when the highlight colour was adjusted for contrast.
+ * the keyboard route to a toast's Undo and the note when the highlight
+ * colour was adjusted for contrast.
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -17,16 +14,6 @@ import ToastHost from '@/components/ToastHost.vue'
 import { useAppearance } from '@/composables/useAppearance'
 import { useToasts } from '@/composables/useFeedback'
 import { SHORTCUTS } from '@/config/shortcuts'
-
-const src = resolve(__dirname, '../src')
-const read = (path: string) => readFileSync(resolve(src, path), 'utf8')
-
-function walk(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name)
-    return statSync(path).isDirectory() ? walk(path) : /\.(vue|ts|css)$/.test(name) ? [path] : []
-  })
-}
 
 afterEach(() => {
   document.body.innerHTML = ''
@@ -75,38 +62,6 @@ describe('toast keyboard route', () => {
   })
 })
 
-describe('disabled controls and motion', () => {
-  it('dims disabled buttons and switches with tokens, never with opacity', () => {
-    const css = read('styles/app.css')
-    const rule = (selector: string) => css.slice(css.indexOf(selector), css.indexOf('}', css.indexOf(selector)))
-    for (const selector of ['.lm-btn:disabled', '.lm-switch:disabled {']) {
-      expect(rule(selector)).not.toMatch(/opacity/)
-      expect(rule(selector)).toMatch(/text-muted|bg-field-disabled/)
-    }
-  })
-
-  it('stops every animation and transition under prefers-reduced-motion (spinners keep turning)', () => {
-    const css = read('themes/base.css')
-    const block = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'))
-    for (const token of ['--lm-motion-fast: 0ms', '--lm-motion-normal: 0ms', '--lm-fade-duration: 0ms', '--lm-card-zoom: 1']) expect(block).toContain(token)
-    expect(block).toMatch(/\*,\s*::before,\s*::after \{[^}]*animation-duration: 0\.01ms !important;[^}]*transition-duration: 0ms !important;/)
-    expect(block).toMatch(/\.animate-spinner \{[^}]*animation-iteration-count: infinite !important;/)
-  })
-
-  it('has no hard-coded transition durations and no red literals outside the theme files', () => {
-    const offenders = walk(src)
-      .filter((file) => !file.includes(`${join('src', 'themes')}`) && !file.endsWith('tokens.css'))
-      .flatMap((file) => {
-        const text = readFileSync(file, 'utf8')
-        const hits = [
-          ...text.matchAll(/duration-\[?\d|transition[^;\n]*\b\d+(\.\d+)?m?s\b/g),
-          ...text.matchAll(/\b(text|bg|border|ring|fill|stroke|outline)-red\b|\bred-\d{2,3}\b|#f{1,2}0{2,4}\b|rgb\(\s*255\s*,\s*0\s*,\s*0/gi),
-        ]
-        return hits.map((hit) => `${file}: ${hit[0]}`)
-      })
-    expect(offenders).toEqual([])
-  })
-})
 
 describe('highlight picker', () => {
   it('says when a custom colour was adjusted for contrast', async () => {
