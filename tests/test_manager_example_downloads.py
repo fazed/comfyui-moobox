@@ -239,6 +239,7 @@ class Job(Downloads):
         response, body = await self.call("POST", "/api/lm/download-example-images", json={"optimize": True})
         self.assertEqual((response.status, body["code"], body["error_code"]), (409, "busy", "busy"))
         await self.until(lambda: self._current("Alpha Style (aaaaaaaa)"))
+        await self.until(lambda: self._requests(1))  # pausing before the request is sent would hold the download back
         self.check(steps[5]["body"], await self.status())
         response, body = await self.call("POST", "/api/lm/pause-example-images", json={})
         self.check(steps[6]["body"], body)
