@@ -60,4 +60,4 @@ jobs:
         working-directory: pack
         env:
           COMFYUI_ROOT: ${{ github.workspace }}/ComfyUI
-          MOOBOX_LOAD_SLACK: "3"
+          MOOBOX_LOAD_SLACK: "10"
