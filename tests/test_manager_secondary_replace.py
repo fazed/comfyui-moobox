@@ -95,7 +95,7 @@ class ReplaceCase(unittest.IsolatedAsyncioTestCase):
 
 def add_case(case):
     async def run(self):
-        if case.get("platform") == "windows" and not WINDOWS or case.get("requires") == "symlinks":
+        if case.get("platform") == "windows" and not WINDOWS or case.get("platform") == "posix" and WINDOWS or case.get("requires") == "symlinks":
             self.skipTest("platform")
         setup = case.get("setup", "")
         if "queue row for model 500 version 5002" in setup:

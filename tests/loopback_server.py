@@ -126,6 +126,7 @@ class Server:
         sent, block = 0, 262144
         for offset in range(0, len(body), block):
             if step.get("cut") is not None and sent >= step["cut"]:
+                await asyncio.sleep(0.3)  # the client reads what was sent before the cut; a reset drops its unread buffer
                 request.transport.close()
                 return response
             if step.get("hold") is not None and sent >= step["hold"]:

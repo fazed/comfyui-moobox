@@ -548,7 +548,21 @@
       "query": {},
       "answer": {
         "tags": {
-          "lora": [],
+          "lora": [
+            "character",
+            "style",
+            "concept",
+            "clothing",
+            "pose",
+            "background",
+            "tool",
+            "asset",
+            "vehicle",
+            "building",
+            "object",
+            "action",
+            "animal"
+          ],
           "checkpoint": [],
           "embedding": []
         }

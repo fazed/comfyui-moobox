@@ -233,6 +233,8 @@ class LocationTests(MediaCase):
         self.launches, self.probes = [], []
         locations = self.detail_service.locations
         locations.launcher = lambda action, path, platform: self.launches.append((action, path))
+        locations.env = {**os.environ, "DISPLAY": ":0"}
+        locations.which = lambda name: "/usr/bin/xdg-open"
         locations.exists = lambda path: (self.probes.append(path), os.path.exists(path))[1]
         locations.isfile = lambda path: (self.probes.append(path), os.path.isfile(path))[1]
         self.detail_service.peer_of = lambda request: "127.0.0.1"

@@ -131,13 +131,21 @@ class RaceAndRollbackTests(FileopsCase):
         self.assertEqual(snapshot(self.tmp), self.fresh)
 
     def cross_device(self):
-        real = os.rename
+        real_rename, real_link = os.rename, os.link
+
+        def crossing(source, target):
+            return str(target).replace("\\", "/").startswith(self.L + "/styles/") and not str(source).replace("\\", "/").startswith(self.L + "/styles/")
 
         def rename(source, target):
-            if str(target).replace("\\", "/").startswith(self.L + "/styles/") and not str(source).replace("\\", "/").startswith(self.L + "/styles/"):
+            if crossing(source, target):
                 raise OSError(errno.EXDEV, "cross-device")
-            return real(source, target)
-        return patch("manager.core.fsops.os.rename", rename)
+            return real_rename(source, target)
+
+        def link(source, target, **kwargs):
+            if crossing(source, target):
+                raise OSError(errno.EXDEV, "cross-device")
+            return real_link(source, target, **kwargs)
+        return patch.multiple("manager.core.fsops.os", rename=rename, link=link)
 
     async def test_copy_across_devices_succeeds(self):
         with self.cross_device():
