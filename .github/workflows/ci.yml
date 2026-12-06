@@ -28,7 +28,10 @@ jobs:
       - run: bun test ./tests/
 
   python:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,6 +47,8 @@ jobs:
           cache-dependency-path: ComfyUI/requirements.txt
       - run: pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -r ComfyUI/requirements.txt
+      # No GPU on the runner: ComfyUI reads its options from an empty argument list, so make it run on the CPU.
+      - run: sed -i "s/parser.parse_args(\[\])/parser.parse_args([\"--cpu\"])/" ComfyUI/comfy/cli_args.py
       - run: python tests/run_parallel.py
         working-directory: pack
         env:
