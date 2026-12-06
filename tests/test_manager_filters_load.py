@@ -1,5 +1,6 @@
 """Facets and the option lists on 30,000 models with five tags each."""
 import asyncio
+import os
 import sys
 import tempfile
 import threading
@@ -15,6 +16,8 @@ from manager.core.library import FileInfo, build_row
 from manager.devserver import CONTEXT, make_app
 
 MODELS = 30_000
+# A slower machine, such as a CI runner, sets MOOBOX_LOAD_SLACK to stretch the time limits.
+SLACK = float(os.environ.get("MOOBOX_LOAD_SLACK", "1"))
 BASES = ("Illustrious", "Pony", "SDXL 1.0", "Anima", "SD 1.5", "Krea 2")
 
 
@@ -87,7 +90,7 @@ class LoadTests(unittest.IsolatedAsyncioTestCase):
         await beat
         print("\n30k models, 5 tags each, best of 3 (ms): " + ", ".join(f"{name} {took * 1000:.0f}" for name, (took, _) in results.items()), file=sys.stderr)
         for name, (took, limit) in results.items():
-            self.assertLess(took, limit * 3, name)
+            self.assertLess(took, limit * 3 * SLACK, name)
         self.assertTrue(threads and loop_thread not in threads)
         self.assertGreater(ticks[0], 150)
 
