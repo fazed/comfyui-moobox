@@ -33,5 +33,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"//p' pyproject.toml)
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
           gh release view "v$version" || gh release create "v$version" --title "MooBox $version" --generate-notes --target "$GITHUB_SHA"
