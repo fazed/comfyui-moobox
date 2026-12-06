@@ -11,6 +11,7 @@ from pathlib import Path
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from manager.core.fileops import LANE_SECONDS  # noqa: E402
 from manager.devserver import CONTEXT, make_app  # noqa: E402
 from wait_support import until  # noqa: E402
 
@@ -324,6 +325,7 @@ class Completion(ReplaceCase):
         finally:
             lock.release()
         self.assertEqual(self.history()[2][0]["note"], "scanner_unavailable")
+        self.fileops.lane_seconds = LANE_SECONDS  # the short wait was for the busy lane; the staging failure needs the lane on a slow machine too
         self.put_history(targets=[A2], download_id="d2")
         self.fileops.batches.stage = lambda *args, **kwargs: ("x" * 32, [{"ok": False, "error": "rename failed"}])
         await self.dl.replacer.complete("d2")

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import itertools
 import json
 import os
 import sqlite3
@@ -25,6 +26,7 @@ FILE_MISSING = "Model file no longer exists"
 BLOCK = 1 << 20
 PROGRESS_KEEP_SECONDS = 60
 FOLDED = sys.platform == "win32"
+TEMP_IDS = itertools.count()  # a clock repeats within one tick on Windows, so it cannot name two part files
 
 
 def not_found() -> DetailError:
@@ -331,7 +333,7 @@ class DetailService:
 
     def temp_path(self, name: str = "upload") -> str:
         os.makedirs(self.tmp_dir, exist_ok=True)
-        return os.path.join(self.tmp_dir, f"{name}-{os.getpid()}-{time.monotonic_ns()}.part")
+        return os.path.join(self.tmp_dir, f"{name}-{os.getpid()}-{next(TEMP_IDS)}.part")
 
     @staticmethod
     def level_of(value, text: bool) -> int:
