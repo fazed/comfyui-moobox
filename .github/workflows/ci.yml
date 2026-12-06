@@ -47,6 +47,13 @@ jobs:
         with:
           repository: comfyanonymous/ComfyUI
           path: ComfyUI
+      # The runner's C: drive is slow for many small files (copy-on-write); the checkout is already on D:.
+      - name: Put temporary files on the D drive
+        if: runner.os == 'Windows'
+        run: |
+          mkdir -p D:/tmp
+          echo "TEMP=D:/tmp" >> "$GITHUB_ENV"
+          echo "TMP=D:/tmp" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
