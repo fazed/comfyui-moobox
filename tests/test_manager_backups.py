@@ -205,7 +205,8 @@ class ExportTests(BackupCase):
         self.assertFalse(tables & set(MANIFEST["never_in_state_db"]))
         self.assertEqual(usage, [(SHA_A, 5)])
         self.assertEqual(self.snapshot_names(), [])
-        self.assertEqual([name for name in os.listdir(f"{self.folder}/tmp") if name.endswith(".zip") or name.endswith(".tmp")], [])
+        # The route removes the snapshot right after the last byte, which the client can read before that happens.
+        await until(lambda: not [name for name in os.listdir(f"{self.folder}/tmp") if name.endswith(".zip") or name.endswith(".tmp")])
 
     async def test_themes_are_included(self):
         self.write_theme("night.css", ":root{}")
