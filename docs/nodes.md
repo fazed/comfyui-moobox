@@ -25,7 +25,7 @@ overview and the table of inputs and outputs.
   word to that LoRA and × removes a word you added (words from the metadata stay). Words of a LoRA that is
   switched off are dimmed and left out. **Output** at the bottom shows the text the node sends, with a
   copy button and the number of LoRAs and words that are on.
-  `default_active` sets whether word groups you have not touched start on (the default) or off; choices
+  `default_active` sets whether word groups you have not touched start off (the default) or on; choices
   you made are kept. `trigger_words` is the chosen text, ready for a prompt node: the words of each LoRA
   in stack order, joined with commas, weights written as `(word:1.2)`. The choices are stored per LoRA in
   the `loras` value (`selection`, next to `words`), so removing a LoRA forgets them. An entry saved

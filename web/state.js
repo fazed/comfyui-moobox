@@ -295,13 +295,13 @@ export function activeWords(entries, mode = 0) {
 }
 
 // LoRA Loader + Triggers keeps the choices per LoRA next to its words; groups without a saved choice start as default_active says.
-export function loraSelection(entry, defaultActive = true) {
+export function loraSelection(entry, defaultActive = false) {
   const words = (entry.words || []).map((word) => word.trim()).filter(Boolean);
   return { groups: reconcileWords(entry.selection || {}, [...new Set(words)].join(",, "), defaultActive).groups };
 }
 
 // Words typed in the node become groups of their own that start switched on and can be removed again.
-export function addWords(entry, text, defaultActive = true) {
+export function addWords(entry, text, defaultActive = false) {
   const saved = new Set((entry.words || []).map(groupKey));
   const added = splitWords(text, true).filter((word) => !saved.has(groupKey(word)));
   if (!added.length) return entry;
@@ -321,7 +321,7 @@ export function removeWords(entry, text) {
 const weighted = (text, strength = 1) => (Number(strength) === 1 ? text : `(${text}:${Number(Number(strength).toPrecision(6))})`);
 
 // The text and counts LoRA Loader + Triggers outputs for its entries, as filter_words in logic.py builds them.
-export function triggerOutput(entries, defaultActive = true) {
+export function triggerOutput(entries, defaultActive = false) {
   const active = entries.filter((entry) => entry.active !== false);
   const parts = [];
   let words = 0;

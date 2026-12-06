@@ -130,7 +130,7 @@ class MooBoxLoraTriggers(io.ComfyNode):
                 io.String.Input("loras", default="[]", extra_dict={"widgetType": "MOOBOX_LORATRIGGERS"}),
                 io.Clip.Input("clip", optional=True),
                 io.Combo.Input("family", options=FAMILIES, default="Any", optional=True, socketless=True, tooltip=FAMILY_TOOLTIP),
-                io.Boolean.Input("default_active", default=True, optional=True, tooltip="Initial state of new word groups. Existing selections are kept."),
+                io.Boolean.Input("default_active", default=False, optional=True, tooltip="Initial state of new word groups. Existing selections are kept."),
             ],
             outputs=[io.Model.Output("MODEL"), io.Clip.Output("CLIP"), io.String.Output("trigger_words"), io.String.Output("loaded_loras")],
         )
@@ -140,7 +140,7 @@ class MooBoxLoraTriggers(io.ComfyNode):
         return missing_loras(loras)
 
     @classmethod
-    def execute(cls, model, loras, clip=None, family="Any", default_active=True):
+    def execute(cls, model, loras, clip=None, family="Any", default_active=False):
         model, clip, loaded, words = load_loras(model, clip, loras)
         parts = [filter_words(merge_words([found]), entry.get("selection", {"groups": []}), default_active) for entry, found in words]
         # The editor stores words read from the file on entries that came without any, so their pills show up.

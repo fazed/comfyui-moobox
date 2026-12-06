@@ -171,7 +171,7 @@ class LoraTriggersTests(unittest.TestCase):
 
     def test_loads_like_the_loader_and_outputs_the_words_of_each_lora(self):
         entries = [{"name": "alpha", "strength": 0.8, "clipStrength": 0.5, "words": ["a, b", "c"]}, {"name": "beta", "words": ["c"]}]
-        output = self.run_triggers(entries, clip="clip", family="SDXL")
+        output = self.run_triggers(entries, clip="clip", family="SDXL", default_active=True)
         self.assertEqual(native.LoraLoader.return_value.load_lora.call_args_list, [(("model", "clip", "alpha.safetensors", 0.8, 0.5),), (("patched_model", "patched_clip", "beta.safetensors", 1.0, 1.0),)])
         self.assertEqual(output.result, ("patched_model", "patched_clip", "a, b, c, c", "<lora:alpha:0.8:0.5> <lora:beta:1>"))
         self.assertEqual(output.ui, {"file_words": []})
@@ -182,7 +182,7 @@ class LoraTriggersTests(unittest.TestCase):
             {"text": "c", "active": False, "strength": 1, "items": [{"text": "c", "active": True}]},
         ]}
         entries = [{"name": "alpha", "words": ["a, b", "c", "d"], "selection": selection}, {"name": "beta", "active": False, "words": ["z"]}]
-        output = self.run_triggers(entries)
+        output = self.run_triggers(entries, default_active=True)
         self.assertEqual(output.result[2:], ("b, d", "<lora:alpha:1>"))
         native.LoraLoader.return_value.load_lora.assert_called_once()
 
@@ -198,7 +198,7 @@ class LoraTriggersTests(unittest.TestCase):
             {"text": "e", "active": True, "strength": 1, "items": [{"text": "e", "active": False}]},
         ]}
         entries = [{"name": "alpha", "words": ["a, b", "c", "d", "e"], "selection": selection}, {"name": "gone", "active": False, "words": ["z"]}, {"name": "beta", "words": ["c"]}]
-        self.assertEqual(self.run_triggers(entries).result[2], "((a:0.7), b:1.2), d, c")
+        self.assertEqual(self.run_triggers(entries, default_active=True).result[2], "((a:0.7), b:1.2), d, c")
         self.assertEqual(self.run_triggers(entries, default_active=False).result[2], "((a:0.7), b:1.2)")
         weighted = {"groups": [{"text": "a", "active": True, "strength": 1, "items": [{"text": "a", "active": True, "strength": 0.123456789}]}]}
         self.assertEqual(self.run_triggers([{"name": "alpha", "words": ["a"], "selection": weighted}]).result[2], "(a:0.123457)")
@@ -206,7 +206,7 @@ class LoraTriggersTests(unittest.TestCase):
     def test_default_active_decides_groups_without_a_saved_choice(self):
         selection = {"groups": [{"text": "a", "active": True, "strength": 1, "items": [{"text": "a", "active": True}]}]}
         entries = [{"name": "alpha", "words": ["a", "b"], "selection": selection}, {"name": "beta", "words": ["c"]}]
-        self.assertEqual(self.run_triggers(entries).result[2], "a, b, c")
+        self.assertEqual(self.run_triggers(entries).result[2], "a")
         self.assertEqual(self.run_triggers(entries, default_active=True).result[2], "a, b, c")
         self.assertEqual(self.run_triggers(entries, default_active=False).result[2], "a")
         self.assertEqual(self.run_triggers([{"name": "beta", "words": ["c"]}], default_active=False).result[2:], ("", "<lora:beta:1>"))
@@ -214,7 +214,7 @@ class LoraTriggersTests(unittest.TestCase):
     def test_words_read_from_the_file_are_reported_to_the_editor(self):
         (self.folder / "alpha.metadata.json").write_text(json.dumps({"civitai": {"trainedWords": ["side", "two"]}}))
         selection = {"groups": [{"text": "two", "active": False, "strength": 1, "items": []}]}
-        output = self.run_triggers([{"name": "alpha", "words": [], "selection": selection}, {"name": "beta"}])
+        output = self.run_triggers([{"name": "alpha", "words": [], "selection": selection}, {"name": "beta"}], default_active=True)
         self.assertEqual(output.result[2], "side")
         self.assertEqual(output.ui, {"file_words": [["alpha", ["side", "two"]]]})
 
@@ -239,7 +239,7 @@ class LoraTriggersTests(unittest.TestCase):
         self.assertEqual([name for name, _ in captured["inputs"]], ["model", "loras", "clip", "family", "default_active"])
         settings = dict(captured["inputs"])
         self.assertEqual(settings["loras"]["extra_dict"], {"widgetType": "MOOBOX_LORATRIGGERS"})
-        self.assertEqual((settings["default_active"]["default"], settings["default_active"]["optional"], settings["family"]["socketless"]), (True, True, True))
+        self.assertEqual((settings["default_active"]["default"], settings["default_active"]["optional"], settings["family"]["socketless"]), (False, True, True))
         self.assertEqual(captured["outputs"], ["MODEL", "CLIP", "trigger_words", "loaded_loras"])
 
 

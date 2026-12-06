@@ -960,7 +960,7 @@ function loaderWidget(node, name, triggers = false) {
 
   const render = (entries) => {
     const scroll = list.scrollTop;
-    const defaultActive = node.widgets?.find((item) => item.name === "default_active")?.value ?? true;
+    const defaultActive = node.widgets?.find((item) => item.name === "default_active")?.value ?? false;
     hidePreview();
     rendering = true;
     list.replaceChildren();
