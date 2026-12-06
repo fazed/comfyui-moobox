@@ -34,6 +34,7 @@ async function mountPage() {
   await router.isReady()
   wrapper = mount(DownloadsPage, { global: { plugins: [router] }, attachTo: document.body })
   await flushPromises()
+  await vi.waitFor(() => expect(wrapper!.text()).not.toContain(t('common.loading')))
   return { wrapper, router }
 }
 
