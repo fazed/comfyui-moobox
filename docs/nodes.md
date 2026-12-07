@@ -50,8 +50,15 @@ overview and the table of inputs and outputs.
   compares the copy with the library once: **changed in library** means the stack was edited there,
   **not in library** that it was deleted, **missing** that a LoRA file is not found. Nothing changes until
   you press **Refresh from MooBox LM** (undo restores the old copy). **Edit** opens the stack in MooBox LM
-  in a new tab. LoRAs that are off are not applied and not passed on. `model` and `clip` are optional:
-  without them nothing is loaded and the node only passes on `LORA_STACK` and the trigger words.
+  in a new tab. LoRAs that are off are not applied and not passed on. `model` and `clip` are optional.
+  There are two ways to wire it, and a stack should use only one of them. **A:** connect `model` and
+  `clip` and use the node's `MODEL` and `CLIP` from there on; chain several stacks through them. `LORA_STACK`
+  is not needed. **B:** leave `model` and `clip` empty and connect `LORA_STACK` to the `lora_stack` input of
+  a loader, which applies the stack first and then its own list (use this when the workflow also has LoRAs of
+  its own in a loader); chain several stack nodes by passing `LORA_STACK` on. Without `model` and `clip`
+  nothing is loaded, the `MODEL` and `CLIP` outputs are empty and must not be connected, and the node only
+  passes on `LORA_STACK` and the trigger words. With `model` and `clip` connected **and** `LORA_STACK` going
+  into a loader, the LoRAs are applied twice.
   `LORA_STACK` is a list of `(name, model strength, clip strength, word choices)` for the MooBox nodes;
   nodes of other packs that take three values per row cannot use it. A connected
   `lora_stack` comes first and is passed on, not applied. `trigger_words` holds the words switched on for
