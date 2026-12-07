@@ -271,6 +271,33 @@ def merge_words(groups: list[list[str]]) -> str:
     return ",, ".join(dict.fromkeys(word for words in groups for word in clean_words(words)))
 
 
+def stack_entries(stack: str | dict) -> list[dict]:
+    """The LoRA entries of a Preset Stack snapshot {"id", "name", "revision", "loras"}; entries use the loader's keys (name, strength, clipStrength, active)."""
+    state = read_state(stack)
+    loras = state.get("loras") if isinstance(state, dict) else None
+    return loras if isinstance(loras, list) else []
+
+
+def stack_rows(entries: list[dict]) -> list[tuple[str, float, float]]:
+    """LORA_STACK rows (name, model strength, clip strength) of the active entries, as other packs stack them."""
+    rows = []
+    for entry in entries:
+        if entry.get("active", True):
+            strength = float(entry.get("strength", 1))
+            rows.append((entry["name"], strength, float(entry.get("clipStrength", strength))))
+    return rows
+
+
+def chain_stack(incoming, rows: list[tuple[str, float, float]]) -> list[tuple[str, float, float]]:
+    """An incoming LORA_STACK first, then the rows of this node."""
+    return [*(incoming or []), *rows]
+
+
+def lora_stack_entries(lora_stack) -> list[dict]:
+    """Loader entries of the LORA_STACK rows (name, model strength, clip strength) connected to a loader."""
+    return [{"name": name, "strength": strength, "clipStrength": clip_strength} for name, strength, clip_strength in lora_stack or []]
+
+
 def format_strength(value: float) -> str:
     return f"{value:g}"
 

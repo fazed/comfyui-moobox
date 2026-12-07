@@ -6,7 +6,7 @@ import re
 from collections import Counter, deque
 from datetime import datetime
 
-from .logic import filter_words, format_tags, join_prompt, merge_words, order_illustrious, read_state
+from .logic import filter_words, format_tags, join_prompt, merge_words, order_illustrious, read_state, stack_entries
 
 # Reads the API prompt graph to describe how an image was made, and plans file names for MooBox Save Image.
 # Nothing here imports ComfyUI, so it runs in the tests as is.
@@ -114,17 +114,27 @@ VALUE_NODES = {
 ENCODERS = {"Prompt (LoraManager)": lm_prompt, "MooBoxPromptEncode": prompt_encode}
 
 
-def moobox_loras(graph, inputs):
-    return [(entry.get("name"), entry.get("strength", 1)) for entry in lora_entries(graph.value(inputs.get("loras", "[]"))) if entry.get("active", True)]
+# The loaders apply the whole LORA_STACK they get, then their own list.
+def loader_loras(graph, inputs):
+    own = [(entry.get("name"), entry.get("strength", 1)) for entry in lora_entries(graph.value(inputs.get("loras", "[]"))) if entry.get("active", True)]
+    return stack_contents(graph, inputs.get("lora_stack")) + own
 
 
-def manager_loras(graph, inputs):
-    stacked = graph.node_loras(graph.node(inputs["lora_stack"])) if is_link(inputs.get("lora_stack")) else []
-    return stacked + moobox_loras(graph, inputs)
+# The rows a LORA_STACK link carries; Load LoRA Stack passes its incoming stack on before its own entries.
+def stack_contents(graph, link) -> list:
+    node = graph.node(link)
+    if node is not None and node.get("class_type") == "MooBoxLoraStackLoader":
+        return stack_contents(graph, node["inputs"].get("lora_stack")) + graph.node_loras(node)
+    return graph.node_loras(node)
+
+
+# Load LoRA Stack applies only the entries of its saved snapshot; its lora_stack input is passed on, not applied.
+def stack_loras(graph, inputs):
+    return [(entry.get("name"), entry.get("strength", 1)) for entry in stack_entries(graph.value(inputs.get("stack", "{}")) or {}) if entry.get("active", True)]
 
 
 # Nodes that apply several LoRAs: (graph, inputs) -> [(name, strength)].
-LORA_NODES = {"MooBoxLoraLoader": moobox_loras, "MooBoxLoraTriggers": moobox_loras, "Lora Loader (LoraManager)": manager_loras, "Lora Stacker (LoraManager)": manager_loras}
+LORA_NODES = {"MooBoxLoraLoader": loader_loras, "MooBoxLoraTriggers": loader_loras, "MooBoxLoraStackLoader": stack_loras, "Lora Loader (LoraManager)": loader_loras, "Lora Stacker (LoraManager)": loader_loras}
 
 
 class Graph:

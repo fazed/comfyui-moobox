@@ -27,10 +27,32 @@ overview and the table of inputs and outputs.
   copy button and the number of LoRAs and words that are on.
   `default_active` sets whether word groups you have not touched start off (the default) or on; choices
   you made are kept. `trigger_words` is the chosen text, ready for a prompt node: the words of each LoRA
-  in stack order, joined with commas, weights written as `(word:1.2)`. The choices are stored per LoRA in
+  in list order, joined with commas, weights written as `(word:1.2)`. The choices are stored per LoRA in
   the `loras` value (`selection`, next to `words`), so removing a LoRA forgets them. An entry saved
   without words gets the words read from its file after the first run. It never writes to a connected
   Trigger Words node. Save Image Advanced and the usage count of MooBox LM read this node like the loader.
+- **`lora_stack` on both loaders**: LoRA Loader and LoRA Loader + Triggers take an optional `LORA_STACK`
+  input (the last socket). Its LoRAs are applied first, with the strengths of the stack, then the node's own
+  list; they count in `loaded_loras` and `trigger_words` (LoRA Loader + Triggers outputs all their words,
+  as they have no word choices in this node). A missing file is reported when the prompt runs, since a
+  connected input is not known during validation. It is a socket, not a widget, so saved `widgets_values`
+  keep their meaning and no conversion is needed. A Load LoRA Stack node with `model` and `clip` connected
+  already applies its LoRAs; if its `LORA_STACK` also goes into a loader, those LoRAs are applied **twice**.
+  Use a Load LoRA Stack node without `model` and `clip` for that, and chain several through `lora_stack`.
+- **Load LoRA Stack (MooBox)**: loads a Preset Stack of MooBox LM. **Choose** lists the stacks of the
+  library and copies the picked one into the node; the node runs from that copy (the `stack` value: id,
+  name, revision and the LoRAs with strengths and on/off), never from the manager, so it also works with
+  `MOOBOX_MANAGER=0`, in API prompts and gives the same result later. When the workflow loads, the node
+  compares the copy with the library once: **changed in library** means the stack was edited there,
+  **not in library** that it was deleted, **missing** that a LoRA file is not found. Nothing changes until
+  you press **Refresh from MooBox LM** (undo restores the old copy). **Edit** opens the stack in MooBox LM
+  in a new tab. LoRAs that are off are not applied and not passed on. `model` and `clip` are optional:
+  without them nothing is loaded and the node only passes on `LORA_STACK` and the trigger words.
+  `LORA_STACK` is a list of `(name, model strength, clip strength)` for nodes of other packs; a connected
+  `lora_stack` comes first and is passed on, not applied. `trigger_words` and `loaded_loras` work like the
+  loader's. Without the manager the node shows its copy only. Save Image Advanced counts a stack node
+  without `model` and `clip` once, through the loader that applies its `LORA_STACK`; the usage count of
+  MooBox LM names each LoRA once per run.
 - **Image Compare (MooBox)**: connect two or more images (a new input appears
   automatically). Use the A and B dropdowns to choose which two to compare
   (⇄ swaps them; the first two connected are the default) and pick a mode:
@@ -295,8 +317,16 @@ With MooBox LM running, each row has an info button that shows MooBox LM's local
 details read-only in tabs (Overview with preview, base model, copyable trigger words and usage
 tips; Description; Blocks; Notes), with a **Full details** link. **Add** in the top bar opens
 Quick Pick: a LoRAs tab (folder or flat view, MooBox LM's active
-filters, recently added LoRAs, a preview pane) and a read-only Recipes tab that appends a recipe's
-LoRAs that are in the library. Enter or a click adds and closes, Shift+Enter keeps it open.
+filters, recently added LoRAs, a preview pane), a read-only Recipes tab that appends a recipe's
+LoRAs that are in the library and a **Preset Stacks** tab. Enter or a click adds and closes, Shift+Enter keeps it open.
+The Preset Stacks tab asks MooBox LM for the list each time it opens (name, number of LoRAs and a
+**missing** mark) and searches it by name. A click selects a stack; its preview offers **Append**
+(default), **Prepend** or **Overwrite** (marked **Replaces the list**) and **Apply**, which reads the
+stack's `<lora:…>` code and merges it like **Send to ComfyUI** in one undo step: LoRAs already in the
+list are switched on with the stack's strengths in place, new ones get ComfyUI's file name and their
+trigger words. Enter applies the selected stack in the chosen mode. LoRAs of the stack that are off or
+missing are skipped and named in the loader's status line; a stack with nothing to apply leaves the list
+alone. Like the rest of Quick Pick the tab needs a reachable MooBox LM.
 Picking a LoRA that is already in the list switches it on instead of adding it twice. The recent
 list is kept in this browser's local storage.
 MooBox LM's **Show only SFW content** and **Blur mature previews** settings also apply here and in

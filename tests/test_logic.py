@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from logic import filter_words, format_tags, is_anima, join_prompt, listed_name, preview_file, order_illustrious, krea2_shift, read_categories, resolve_lora_name, lora_tag, merge_words, header_words, sidecar_words, split_sigmas, split_words
+from logic import chain_stack, lora_stack_entries, stack_entries, stack_rows, filter_words, format_tags, is_anima, join_prompt, listed_name, preview_file, order_illustrious, krea2_shift, read_categories, resolve_lora_name, lora_tag, merge_words, header_words, sidecar_words, split_sigmas, split_words
 from migrate_workflow import convert_workflow
 
 
@@ -53,6 +53,24 @@ class LoraTextTests(unittest.TestCase):
         self.assertEqual(header_words(None), [])
         self.assertEqual(sidecar_words('{"civitai": {"trainedWords": ["a", 3]}}'), ["a"])
         self.assertEqual(sidecar_words('{"civitai": null}'), [])
+
+
+class StackTests(unittest.TestCase):
+    def test_snapshot_entries_rows_and_chaining(self):
+        snapshot = json.dumps({"id": "x", "name": "S", "revision": 2, "loras": [{"name": "a.safetensors", "strength": 0.8, "clipStrength": 0.5}, {"name": "b", "strength": 0.3}, {"name": "off", "active": False}]})
+        entries = stack_entries(snapshot)
+        self.assertEqual(len(entries), 3)
+        self.assertEqual(stack_rows(entries), [("a.safetensors", 0.8, 0.5), ("b", 0.3, 0.3)])
+        self.assertEqual(chain_stack([("first", 1.0, 1.0)], stack_rows(entries[:1])), [("first", 1.0, 1.0), ("a.safetensors", 0.8, 0.5)])
+        self.assertEqual(chain_stack(None, []), [])
+        for value in ('{"id":"","name":"","revision":0,"loras":[]}', "[]", '{"loras":"x"}', {}):
+            self.assertEqual(stack_entries(value), [])
+
+    def test_lora_stack_rows_become_loader_entries(self):
+        rows = [("a.safetensors", 0.8, 0.5), ("sub/b", 1.0, 1.0)]
+        self.assertEqual(lora_stack_entries(rows), [{"name": "a.safetensors", "strength": 0.8, "clipStrength": 0.5}, {"name": "sub/b", "strength": 1.0, "clipStrength": 1.0}])
+        self.assertEqual(stack_rows(lora_stack_entries(rows)), rows)
+        self.assertEqual(lora_stack_entries(None), [])
 
 
 class TriggerTests(unittest.TestCase):
@@ -268,6 +286,26 @@ class MigrationTests(unittest.TestCase):
         self.assertNotIn("widgets_values_named", compare)
         self.assertEqual(compare["properties"]["compare"]["mode"], "ab")
         self.assertEqual(linked["type"], "Image Comparer (rgthree)")
+
+    def test_lora_stack_loader_is_left_alone(self):
+        stack = json.dumps({"id": "f" * 32, "name": "S", "revision": 1, "loras": [{"name": "a.safetensors", "strength": 1, "clipStrength": 1, "active": True}]})
+        workflow = {"nodes": [{"id": 1, "type": "MooBoxLoraStackLoader", "inputs": [{"name": "model", "link": None}, {"name": "lora_stack", "link": 4}], "widgets_values": [stack]}],
+                    "links": [[4, 2, 2, 1, 1, "LORA_STACK"]]}
+        original = copy.deepcopy(workflow)
+        converted, count, dropped = convert_workflow(workflow)
+        self.assertEqual((converted, count, dropped), (original, 0, []))
+
+    def test_loaders_with_or_without_a_lora_stack_socket_are_left_alone(self):
+        # lora_stack is a socket, not a widget: widgets_values of saved loaders keep their meaning with and without it.
+        loras = json.dumps([{"name": "a.safetensors", "strength": 1, "clipStrength": 1, "active": True}])
+        sockets = [{"name": "model", "link": 1}, {"name": "clip", "link": 2}, {"name": "loras", "widget": {"name": "loras"}, "link": None}, {"name": "family", "widget": {"name": "family"}, "link": None}]
+        workflow = {"nodes": [
+            {"id": 1, "type": "MooBoxLoraLoader", "inputs": sockets, "widgets_values": [loras, "Any"]},
+            {"id": 2, "type": "MooBoxLoraLoader", "inputs": [*sockets, {"name": "lora_stack", "type": "LORA_STACK", "link": 4}], "widgets_values": [loras, "SDXL"]},
+            {"id": 3, "type": "MooBoxLoraTriggers", "inputs": [*sockets, {"name": "lora_stack", "type": "LORA_STACK", "link": None}], "widgets_values": [loras, "Any", True]}],
+            "links": [[4, 9, 2, 2, 4, "LORA_STACK"]]}
+        original = copy.deepcopy(workflow)
+        self.assertEqual(convert_workflow(workflow), (original, 0, []))
 
     def test_cli_refuses_to_overwrite_and_reports_errors(self):
         script = Path(__file__).resolve().parents[1] / "migrate_workflow.py"

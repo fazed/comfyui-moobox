@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import * as stackstate from '../web/stackstate.js';
 import * as state from '../web/state.js';
 
 class Element extends EventTarget {
@@ -81,6 +82,7 @@ async function harness(fetchApi, manager = false) {
     },
     './autocomplete.js': { release: (el) => released.push(el) },
     './icons.js': { glyph: () => new Element() },
+    './stackstate.js': stackstate,
     './state.js': state,
     './styles.js': {},
   };
@@ -114,7 +116,7 @@ test('loader factory restores state synchronously and removes selected rows perm
   labelled(root, 'Remove alpha').click();
   assert.deepEqual(JSON.parse(widget.value), []);
   widget.value = widget.serializeValue();
-  assert.ok(find(root, (el) => el.textContent === 'Build your LoRA stack'));
+  assert.ok(find(root, (el) => el.textContent === 'Build your LoRA list'));
   widget.onRemove();
 });
 
@@ -640,7 +642,7 @@ test('Quick Pick browses folders, previews a LoRA and enables a saved LoRA inste
   assert.equal(anchor.attributes['aria-expanded'], 'true');
   assert.equal(dialog.attributes['aria-label'], 'Quick Pick · LoRA');
   assert.ok(find(dialog, (el) => el.textContent === 'Add to MooBox LoRA Loader (#5)'));
-  assert.deepEqual(tabNames(dialog), ['LoRAs', 'Recipes']);
+  assert.deepEqual(tabNames(dialog), ['LoRAs', 'Recipes', 'Preset Stacks']);
   const input = labelled(dialog, 'Search LoRAs');
   assert.equal(document.activeElement, input);
   assert.deepEqual(withoutContent(paths), ['/lm/loras/active-filters', '/lm/loras/folder-index', '/lm/loras/relative-paths?search=&limit=60&match_model_name=true&include_model_name=true']);
@@ -753,6 +755,130 @@ test('the Recipes tab says when recipes are unavailable', async () => {
   await settle();
   assert.ok(find(dialog, (el) => el.className === 'mb-empty' && el.textContent === 'Recipes unavailable'));
   assert.equal(rowLabels(dialog).length, 0);
+  widget.onRemove();
+});
+
+const STACK_ID = 'f'.repeat(32);
+const STACK_LIST = { success: true, stacks: [{ id: STACK_ID, name: 'Portrait', count: 4, missing: 1, revision: 2 }, { id: 'e'.repeat(32), name: 'Ink only', count: 1, missing: 0, revision: 1 }] };
+const STACK_SYNTAX = { success: true, code: '<lora:styles/ink:0.7:0.7> <lora:chars/hero:0.5:0.5>', skipped: [{ name: 'gone.safetensors', reason: 'missing' }, { name: 'sub/off.safetensors', reason: 'inactive' }] };
+const SAVED = [
+  { name: 'styles\\ink.safetensors', strength: 0.4, clipStrength: 0.4, linked: true, active: false, words: ['inked'] },
+  { name: 'old.safetensors', strength: 1, clipStrength: 1, linked: true, active: true, words: [] },
+];
+const loaderStatus = (widget) => find(widget.element, (el) => el.className === 'mb-status').textContent;
+const stackApi = (paths, overrides = {}) => quickPickApi(paths, { [`/lm/stacks/${STACK_ID}/syntax`]: ok(STACK_SYNTAX), '/lm/stacks': ok(STACK_LIST), ...overrides });
+
+async function openStacks(fetchApi) {
+  const opened = await openQuickPick(fetchApi);
+  opened.widget.value = JSON.stringify(SAVED);
+  labelled(opened.dialog, 'Preset Stacks').click();
+  await settle();
+  return opened;
+}
+
+test('the Preset Stacks tab lists the stacks when opened and applies one in Append mode as one undo step', async () => {
+  const paths = [];
+  let found;
+  const { node, document, widget, anchor, dialog } = await openStacks(stackApi(paths, { '/moobox-lora/search': new Promise((resolve) => { found = resolve; }) }));
+  assert.equal(dialog.attributes['aria-label'], 'Quick Pick · Preset Stack');
+  assert.equal(paths.filter((path) => path.startsWith('/lm/stacks')).length, 1);
+  assert.equal(find(dialog, (el) => el.className === 'mb-quick-options').hidden, true);
+  assert.deepEqual(rowLabels(dialog), ['Preset Stack Portrait, 4 LoRAs, 1 missing', 'Preset Stack Ink only, 1 LoRA']);
+  assert.ok(find(dialog, (el) => el.className === 'mb-badge mb-quick-badge mb-quick-warning' && el.textContent === 'missing'));
+  const input = labelled(dialog, 'Search Preset Stacks');
+  input.value = 'ink';
+  input.dispatchEvent(new Event('input'));
+  assert.deepEqual(rowLabels(dialog), ['Preset Stack Ink only, 1 LoRA']);
+  input.value = '';
+  input.dispatchEvent(new Event('input'));
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  assert.equal(paths.filter((path) => path.startsWith('/lm/stacks')).length, 1);
+  // Clicking a stack only selects it; its preview holds the mode and the Apply button.
+  find(dialog, (el) => el.attributes['aria-label'] === 'Preset Stack Portrait, 4 LoRAs, 1 missing').click();
+  const preview = find(dialog, (el) => el.className === 'mb-quick-preview');
+  assert.equal(labelled(preview, 'Append mode').attributes['aria-pressed'], 'true');
+  assert.equal(find(preview, (el) => el.textContent === 'Replaces the list').hidden, true);
+  assert.ok(find(preview, (el) => el.textContent === '1 LoRA missing, skipped'));
+  labelled(preview, 'Overwrite mode').click();
+  assert.equal(find(preview, (el) => el.textContent === 'Replaces the list').hidden, false);
+  labelled(preview, 'Append mode').click();
+  assert.equal(labelled(preview, 'Overwrite mode').attributes['aria-pressed'], 'false');
+  assert.equal(paths.filter((path) => path.includes('/syntax')).length, 0);
+  let changes = 0;
+  node.graph.afterChange = () => changes++;
+  labelled(preview, 'Apply Portrait').click();
+  await settle();
+  assert.equal(paths.filter((path) => path.startsWith('/lm/stacks')).at(-1), `/lm/stacks/${STACK_ID}/syntax`);
+  assert.equal(changes, 1);
+  assert.deepEqual(JSON.parse(widget.value).map((entry) => [entry.name, entry.strength, entry.active, entry.words]), [
+    ['styles\\ink.safetensors', 0.7, true, ['inked']], ['old.safetensors', 1, true, []], ['chars/hero', 0.5, true, []],
+  ]);
+  assert.equal(document.body.children.length, 0);
+  assert.equal(document.activeElement, anchor);
+  assert.equal(loaderStatus(widget), 'Skipped 2 LoRAs: gone (missing), off (off).');
+  // Only the new LoRA is completed with ComfyUI's file name and its words.
+  found(ok({ names: ['chars\\hero.safetensors'] }));
+  await settle();
+  assert.deepEqual(JSON.parse(widget.value)[2], { name: 'chars\\hero.safetensors', words: ['fresh'], strength: 0.5, clipStrength: 0.5, linked: true, active: true });
+  assert.ok(paths.every((path) => !path.includes('search?q=ink')));
+  widget.onRemove();
+});
+
+test('Prepend puts new LoRAs first and Overwrite keeps only the stack, both updating saved LoRAs in place', async () => {
+  for (const [label, names] of [['Prepend', ['chars\\hero.safetensors', 'styles\\ink.safetensors', 'old.safetensors']], ['Overwrite', ['styles\\ink.safetensors', 'chars\\hero.safetensors']]]) {
+    const { widget, dialog } = await openStacks(stackApi([]));
+    labelled(dialog, `${label} mode`).click();
+    key(labelled(dialog, 'Search Preset Stacks'), 'Enter');
+    await settle();
+    const saved = JSON.parse(widget.value);
+    assert.deepEqual(saved.map((entry) => entry.name), names, label);
+    assert.deepEqual(saved.find((entry) => entry.name === 'styles\\ink.safetensors'), { ...SAVED[0], strength: 0.7, clipStrength: 0.7, active: true }, label);
+    widget.onRemove();
+  }
+});
+
+test('a Preset Stack with nothing to apply leaves the list alone and a failing list says so', async () => {
+  const paths = [];
+  const { widget, dialog, document } = await openStacks(stackApi(paths, { [`/lm/stacks/${STACK_ID}/syntax`]: ok({ success: true, code: '', skipped: [{ name: 'gone.safetensors', reason: 'missing' }] }) }));
+  key(labelled(dialog, 'Search Preset Stacks'), 'Enter');
+  await settle();
+  assert.deepEqual(JSON.parse(widget.value), SAVED);
+  assert.equal(document.body.children.length, 1);
+  assert.equal(find(dialog, (el) => el.className === 'mb-status').textContent, 'Nothing to apply. Skipped 1 LoRA: gone (missing).');
+  widget.onRemove();
+  const failing = await openStacks(stackApi([], { '/lm/stacks': { ok: false, status: 500 } }));
+  assert.ok(find(failing.dialog, (el) => el.className === 'mb-empty' && el.textContent === 'Preset Stacks unavailable'));
+  failing.widget.onRemove();
+});
+
+test('removing the node while a Preset Stack is being applied leaves nothing behind and changes nothing', async () => {
+  const signals = [];
+  let answer;
+  const fetchApi = stackApi([], { [`/lm/stacks/${STACK_ID}/syntax`]: undefined });
+  const { node, document, extension, widget, dialog } = await openStacks((path, options = {}) => {
+    if (path.endsWith('/syntax')) { signals.push(options.signal); return new Promise((resolve) => { answer = resolve; }); }
+    return fetchApi(path, options);
+  });
+  const loader = { prototype: {} };
+  extension.beforeRegisterNodeDef(loader, { name: 'MooBoxLoraLoader' });
+  key(labelled(dialog, 'Search Preset Stacks'), 'Enter');
+  loader.prototype.onRemoved.call(node);
+  widget.onRemove();
+  assert.equal(document.body.children.length, 0);
+  assert.equal(document.listeners.size, 0);
+  assert.ok(signals.length === 1 && signals[0].aborted);
+  answer(ok(STACK_SYNTAX));
+  await settle();
+  assert.deepEqual(JSON.parse(widget.value), SAVED);
+});
+
+test('without the manager there is no Quick Pick, so no Preset Stacks tab and no request to /lm/', async () => {
+  const paths = [];
+  const { node, extension } = await harness(async (path) => { paths.push(path); throw new Error(`unexpected ${path}`); }, false);
+  const { widget } = extension.getCustomWidgets().MOOBOX_LORATRIGGERS(node, 'loras');
+  await settle();
+  assert.equal(labelled(widget.element, 'Quick Pick from MooBox'), undefined);
+  assert.deepEqual(paths, []);
   widget.onRemove();
 });
 
@@ -1151,6 +1277,32 @@ test('a sent LoRA code reaches LoRA Loader + Triggers and keeps the choices of L
   assert.deepEqual(saved.map((entry) => [entry.name, entry.strength, entry.words]), [['neon.safetensors', 0.5, ['neon']], ['style\\ink.safetensors', 0.6, ['inked']]]);
   assert.equal(saved[0].selection.groups[0].items[0].active, false);
   assert.equal(output(), 'inked');
+  widget.onRemove();
+});
+
+test('a prepended LoRA code puts new LoRAs first in one undo step, completes only those and starts their words by default_active', async () => {
+  const paths = [];
+  const { node, widget, defaultActive, loraHandlers, output } = await combined(async (path) => {
+    paths.push(path);
+    if (path.includes('/search?q=ink')) return ok({ names: ['style\\ink.safetensors'], total: 1 });
+    if (path.includes('/words?name=style%5Cink.safetensors')) return ok({ words: ['inked'] });
+    throw new Error(`unexpected ${path}`);
+  });
+  let changes = 0;
+  node.graph.afterChange = () => changes++;
+  defaultActive.value = false;
+  widget.value = JSON.stringify([STACK[1]]);
+  labelled(widget.element, 'Toggle word neon of neon.safetensors').click();
+  changes = 0;
+  paths.length = 0;
+  loraHandlers.get('MooBoxLoraTriggers').applyLoraCode(node, '<lora:style/ink:0.6><lora:neon:0.5>', 'prepend');
+  assert.equal(changes, 1);
+  await settle();
+  const saved = JSON.parse(widget.value);
+  assert.deepEqual(saved.map((entry) => [entry.name, entry.strength, entry.words]), [['style\\ink.safetensors', 0.6, ['inked']], ['neon.safetensors', 0.5, ['neon']]]);
+  assert.ok(paths.every((path) => !path.includes('neon')));
+  assert.equal(saved[1].selection.groups[0].items[0].active, true);
+  assert.equal(output(), 'neon');
   widget.onRemove();
 });
 

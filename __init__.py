@@ -2,7 +2,7 @@ from comfy_api.latest import ComfyExtension
 
 from .compare import MooBoxImageCompare, MooBoxPreviewImage, MooBoxPreviewImages
 from .loaders import MooBoxCheckpointLoader, MooBoxCombinedLoader, MooBoxDiffusionModelLoader
-from .nodes import MooBoxGroupsToggle, MooBoxIllustriousResolution, MooBoxIllustriousTags, MooBoxImageSwitch, MooBoxImg2ImgPass, MooBoxKrea2ModelSampling, MooBoxLoraLoader, MooBoxLoraTriggers, MooBoxPromptEncode, MooBoxSeeds, MooBoxTagPrompt, MooBoxTagTextPrompt, MooBoxTriggerWords, MooBoxTwoStageSampler, MooBoxUnionControlNetStack, MooBoxUpscaleRefine, MooBoxWildcards
+from .nodes import MooBoxGroupsToggle, MooBoxIllustriousResolution, MooBoxIllustriousTags, MooBoxImageSwitch, MooBoxImg2ImgPass, MooBoxKrea2ModelSampling, MooBoxLoraLoader, MooBoxLoraStackLoader, MooBoxLoraTriggers, MooBoxPromptEncode, MooBoxSeeds, MooBoxTagPrompt, MooBoxTagTextPrompt, MooBoxTriggerWords, MooBoxTwoStageSampler, MooBoxUnionControlNetStack, MooBoxUpscaleRefine, MooBoxWildcards
 from .save_image import MooBoxSaveImage, MooBoxSaveImageSimple
 from . import routes
 from .schedulers import inject_schedulers
@@ -13,7 +13,7 @@ inject_schedulers()
 
 class MooBox(ComfyExtension):
     async def get_node_list(self):
-        return [MooBoxLoraLoader, MooBoxTriggerWords, MooBoxLoraTriggers, MooBoxImageCompare, MooBoxTagPrompt, MooBoxTagTextPrompt, MooBoxIllustriousTags, MooBoxPromptEncode, MooBoxSeeds, MooBoxGroupsToggle, MooBoxImageSwitch, MooBoxImg2ImgPass, MooBoxUnionControlNetStack, MooBoxUpscaleRefine, MooBoxKrea2ModelSampling, MooBoxTwoStageSampler, MooBoxPreviewImages, MooBoxPreviewImage, MooBoxIllustriousResolution, MooBoxSaveImage, MooBoxSaveImageSimple, MooBoxWildcards, MooBoxCheckpointLoader, MooBoxDiffusionModelLoader, MooBoxCombinedLoader]
+        return [MooBoxLoraLoader, MooBoxTriggerWords, MooBoxLoraTriggers, MooBoxLoraStackLoader, MooBoxImageCompare, MooBoxTagPrompt, MooBoxTagTextPrompt, MooBoxIllustriousTags, MooBoxPromptEncode, MooBoxSeeds, MooBoxGroupsToggle, MooBoxImageSwitch, MooBoxImg2ImgPass, MooBoxUnionControlNetStack, MooBoxUpscaleRefine, MooBoxKrea2ModelSampling, MooBoxTwoStageSampler, MooBoxPreviewImages, MooBoxPreviewImage, MooBoxIllustriousResolution, MooBoxSaveImage, MooBoxSaveImageSimple, MooBoxWildcards, MooBoxCheckpointLoader, MooBoxDiffusionModelLoader, MooBoxCombinedLoader]
 
 
 async def comfy_entrypoint():

@@ -31,8 +31,10 @@ export function sameLora(name, sent) {
   return path === wanted || path.endsWith(`/${wanted}`);
 }
 
+// A LoRA is never listed twice: one already in the node is updated in place. New ones go after the kept entries in code order,
+// before them for prepend; replace keeps only the sent ones. Any other mode acts as append.
 export function mergeLoraCode(entries, code, mode) {
-  const result = mode === "replace" ? [] : [...entries];
+  const result = mode === "replace" ? [] : [...entries], kept = result.length;
   for (const [, sent, model, clip] of code.matchAll(LORA_TAG)) {
     const strength = model === undefined ? 1 : Number(model);
     const clipStrength = clip === undefined ? strength : Number(clip);
@@ -41,7 +43,7 @@ export function mergeLoraCode(entries, code, mode) {
     if (index >= 0) result[index] = { ...result[index], ...patch };
     else result.push({ name: sent, words: [], ...entries.find((entry) => sameLora(entry.name, sent)), ...patch });
   }
-  return result;
+  return mode === "prepend" ? [...result.slice(kept), ...result.slice(0, kept)] : result;
 }
 
 export function activeLoraNames(entries) {
@@ -58,7 +60,7 @@ export function loraIndex(entries, name) {
   return entries.findIndex((entry) => loraPath(entry.name) === loraPath(name));
 }
 
-// Picking a LoRA that is already in the stack switches it on and keeps its saved strengths.
+// Picking a LoRA that is already in the list switches it on and keeps its saved strengths.
 export function pickLora(entries, entry) {
   const index = loraIndex(entries, entry.name);
   return index < 0 ? [...entries, entry] : entries.map((saved, i) => (i === index ? { ...saved, active: true } : saved));

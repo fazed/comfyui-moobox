@@ -133,6 +133,10 @@ export function usageBody(promptId, prompt) {
       try {
         for (const entry of JSON.parse(inputs.loras)) if (entry?.active !== false) add("loras", entry?.name);
       } catch { /* a linked or malformed list names nothing */ }
+    } else if (node?.class_type === "MooBoxLoraStackLoader") {
+      try {
+        for (const entry of JSON.parse(inputs.stack).loras ?? []) if (entry?.active !== false) add("loras", entry?.name);
+      } catch { /* a malformed snapshot names nothing */ }
     } else {
       add("loras", inputs.lora_name);
     }

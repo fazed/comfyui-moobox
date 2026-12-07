@@ -128,6 +128,20 @@ class GraphTests(unittest.TestCase):
         })
         self.assertEqual(extract(prompt)["loras"], [("d.safetensors", 0.9), ("c", 0.3), ("b", 1.0), ("a.safetensors", 0.7), ("detail/eyes.safetensors", 0.5)])
 
+    def test_lora_stack_loader_gives_the_active_entries_of_its_snapshot(self):
+        stack = json.dumps({"id": "x", "name": "S", "revision": 1, "loras": [{"name": "a.safetensors", "strength": 0.6, "clipStrength": 0.4, "active": True}, {"name": "off.safetensors", "active": False}]})
+        # The chained stack in lora_stack is passed on, not applied, so it is not in the metadata.
+        prompt = graph(**{"2": {"class_type": "MooBoxLoraStackLoader", "inputs": {"model": ["1", 0], "stack": stack, "lora_stack": ["11", 2]}},
+                          "11": {"class_type": "MooBoxLoraStackLoader", "inputs": {"stack": json.dumps({"loras": [{"name": "chained.safetensors"}]})}}})
+        self.assertEqual(extract(prompt)["loras"], [("a.safetensors", 0.6), ("detail/eyes.safetensors", 0.5)])
+
+    def test_a_loader_counts_the_whole_stack_it_applies_once(self):
+        # Two Load LoRA Stack nodes without model and clip feed a loader through lora_stack; only the loader is on the model chain.
+        prompt = graph(**{"2": {"class_type": "MooBoxLoraLoader", "inputs": {"model": ["1", 0], "lora_stack": ["11", 2], "loras": json.dumps([{"name": "own.safetensors", "strength": 0.9}])}},
+                          "11": {"class_type": "MooBoxLoraStackLoader", "inputs": {"stack": json.dumps({"loras": [{"name": "s.safetensors", "strength": 0.6}]}), "lora_stack": ["12", 2]}},
+                          "12": {"class_type": "MooBoxLoraStackLoader", "inputs": {"stack": json.dumps({"loras": [{"name": "first.safetensors", "strength": 0.4}]})}}})
+        self.assertEqual(extract(prompt)["loras"], [("first.safetensors", 0.4), ("s.safetensors", 0.6), ("own.safetensors", 0.9), ("detail/eyes.safetensors", 0.5)])
+
     def test_lora_loader_with_triggers_gives_its_loras_and_chosen_words(self):
         selection = {"groups": [{"text": "b", "active": False, "strength": 1, "items": []}]}
         loras = json.dumps([{"name": "a.safetensors", "strength": 0.7, "words": ["a", "b"], "selection": selection}, {"name": "off.safetensors", "active": False, "words": ["z"]}, {"name": "c.safetensors", "words": ["c"]}])

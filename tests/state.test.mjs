@@ -254,14 +254,33 @@ test('append switches a saved LoRA on with the sent strength instead of adding i
   assert.equal(entries[0].active, false);
 });
 
+test('prepend puts new LoRAs first in code order and updates saved ones in place with their words and choices', () => {
+  const selection = { source: 'inked', groups: [{ text: 'inked', active: false, items: [] }] };
+  const entries = [
+    { name: 'a/ink.safetensors', strength: 0.3, clipStrength: 0.3, linked: true, active: false, words: ['inked'], selection },
+    { name: 'b.safetensors', strength: 1, clipStrength: 1, linked: true, active: true, words: [] },
+  ];
+  const result = mergeLoraCode(entries, '<lora:one:0.5> <lora:ink:0.7:0.6> <lora:two:1> <lora:one:0.2>', 'prepend');
+  assert.deepEqual(result.map((entry) => entry.name), ['one', 'two', 'a/ink.safetensors', 'b.safetensors']);
+  assert.equal(result[0].strength, 0.2);
+  assert.deepEqual(result[2], { name: 'a/ink.safetensors', strength: 0.7, clipStrength: 0.6, linked: false, active: true, words: ['inked'], selection });
+  assert.deepEqual(mergeLoraCode(entries, '<lora:ink:1>', 'prepend').map((entry) => entry.name), ['a/ink.safetensors', 'b.safetensors']);
+});
+
+test('an unknown mode merges like append', () => {
+  const entries = [{ name: 'b.safetensors', strength: 1, clipStrength: 1, linked: true, active: true, words: [] }];
+  assert.deepEqual(mergeLoraCode(entries, '<lora:new:1> <lora:b:0.5>', 'sideways'), mergeLoraCode(entries, '<lora:new:1> <lora:b:0.5>', 'append'));
+});
+
 test('replace keeps only sent LoRAs in sent order and reuses their saved entries', () => {
   const entries = [
-    { name: 'a/ink.safetensors', strength: 0.3, clipStrength: 0.3, linked: true, active: false, words: ['inked'] },
+    { name: 'a/ink.safetensors', strength: 0.3, clipStrength: 0.3, linked: true, active: false, words: ['inked'], selection: { source: 'inked', groups: [] } },
     { name: 'b.safetensors', strength: 1, clipStrength: 1, linked: true, active: true, words: [] },
   ];
   const result = mergeLoraCode(entries, '<lora:new:0.5> <lora:a/ink:0.9>', 'replace');
   assert.deepEqual(result.map((entry) => [entry.name, entry.active, entry.strength]), [['new', true, 0.5], ['a/ink.safetensors', true, 0.9]]);
   assert.deepEqual(result[1].words, ['inked']);
+  assert.equal(result[1].selection, entries[0].selection);
   assert.deepEqual(mergeLoraCode(entries, '', 'replace'), []);
   assert.equal(mergeLoraCode(entries, 'no tags', 'append').length, 2);
 });
