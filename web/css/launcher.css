@@ -19,7 +19,19 @@
   background-color: currentColor;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-.mb-launcher-group { display: inline-flex; align-items: stretch; gap: 2px; }
+/* The classic menu styles only its direct child buttons (.comfy-menu > button), so the nested buttons copy that look. */
+.mb-launcher-group { display: flex; align-items: stretch; width: 100%; gap: 2px; margin-top: 2px; }
+.mb-launcher-group > .mb-launcher {
+  color: var(--input-text);
+  background-color: var(--comfy-input-bg);
+  border: 3px solid var(--border-color);
+  border-radius: 8px;
+  font-size: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mb-launcher-group > .mb-launcher:hover { filter: brightness(1.25); }
+.mb-launcher-group > button.mb-launcher:not(.mb-launcher-options) { flex: 1; }
 .mb-launcher-options { padding-inline: 4px; }
 /* In the action bar ComfyUI renders the two registered buttons next to each other in a container of their own; joined into one button group in the
    look of the other action bar buttons (secondary background, 32px, rounded-lg). */
