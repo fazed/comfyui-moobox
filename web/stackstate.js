@@ -1,5 +1,6 @@
 // Pure logic of the Load LoRA Stack widget. The saved value is a snapshot {id, name, revision, loras}; its entries use the
-// keys of the LoRA Loader's list (name, strength, clipStrength, active), so the node loads them the same way.
+// keys of the LoRA Loader's list (name, strength, clipStrength, active, and `selection` when trigger words were chosen in
+// MooBox LM), so the node loads them the same way.
 export const EMPTY_STACK = { id: "", name: "", revision: 0, loras: [] };
 
 export function readStack(value) {
@@ -24,8 +25,14 @@ export function snapshotOf(stack) {
     id: stack.id,
     name: stack.name,
     revision: stack.revision,
-    loras: stack.entries.map((entry) => ({ name: entry.current_name || entry.name, strength: entry.strength, clipStrength: entry.clip_strength, active: entry.active !== false })),
+    loras: stack.entries.map((entry) => ({ name: entry.current_name || entry.name, strength: entry.strength, clipStrength: entry.clip_strength, active: entry.active !== false,
+      ...(entry.selection ? { selection: entry.selection } : {}) })),
   };
+}
+
+// Trigger words an entry's selection switches off: a switched-off group counts all its words. Without a selection all words are on.
+export function wordsOff(entry) {
+  return (entry.selection?.groups || []).reduce((count, group) => count + (group.active === false ? Math.max(group.items?.length || 0, 1) : (group.items || []).filter((item) => item.active === false).length), 0);
 }
 
 const key = (name) => String(name).replaceAll("\\", "/").toLowerCase();

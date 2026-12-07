@@ -82,6 +82,8 @@ These come from bugs we already had. Check them before you start and again befor
 - Append new widgets at the end and never reorder `widgets_values`; keep widget names stable. When a change makes old values mean something else, ship the conversion in `migrate_workflow.py` with the change.
 - State that must survive a reload belongs in a widget value. Say in the README what does not survive (for example Image Compare results).
 - Saved entries that can pile up (such as trigger groups that are no longer present) need a way to forget them.
+- `LORA_STACK` rows stay `(name, model strength, clip strength)`: other packs unpack exactly three values (`for name, model, clip in lora_stack`), so a fourth
+  element breaks them. Data that belongs to a stack entry, such as its trigger word choices, applies in the node that holds the stack.
 
 **Behaviour at the edges**
 - Do side effects such as advancing a seed only after ComfyUI accepted the prompt. A rejected prompt (HTTP 400) must change nothing.

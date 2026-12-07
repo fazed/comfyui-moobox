@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from logic import chain_stack, lora_stack_entries, stack_entries, stack_rows, filter_words, format_tags, is_anima, join_prompt, listed_name, preview_file, order_illustrious, krea2_shift, read_categories, resolve_lora_name, lora_tag, merge_words, header_words, sidecar_words, split_sigmas, split_words
+from logic import chain_stack, lora_stack_entries, stack_entries, stack_rows, stack_words, filter_groups, filter_words, format_tags, is_anima, join_prompt, listed_name, preview_file, order_illustrious, krea2_shift, read_categories, resolve_lora_name, lora_tag, merge_words, header_words, sidecar_words, split_sigmas, split_words
 from migrate_workflow import convert_workflow
 
 
@@ -71,6 +71,21 @@ class StackTests(unittest.TestCase):
         self.assertEqual(lora_stack_entries(rows), [{"name": "a.safetensors", "strength": 0.8, "clipStrength": 0.5}, {"name": "sub/b", "strength": 1.0, "clipStrength": 1.0}])
         self.assertEqual(stack_rows(lora_stack_entries(rows)), rows)
         self.assertEqual(lora_stack_entries(None), [])
+
+    def test_stack_words_follow_the_saved_selection(self):
+        words = ["a1", "a2, a3", "a4"]
+        selection = {"groups": [
+            {"text": "a1", "active": False, "strength": 1, "items": [{"text": "a1", "active": True}]},
+            {"text": "a2, a3", "active": True, "strength": 1, "items": [{"text": "a2", "active": True}, {"text": "a3", "active": False}]},
+            {"text": "gone", "active": True, "strength": 1, "items": [{"text": "gone", "active": True}]},
+        ]}
+        # Without a selection every word stays as the file has it; a group the selection does not know (a4) is on,
+        # one the file no longer has (gone) is kept in the selection and outputs nothing.
+        self.assertEqual(stack_words({"name": "a"}, words), words)
+        self.assertEqual(stack_words({"name": "a", "selection": None}, words), words)
+        self.assertEqual(stack_words({"name": "a", "selection": selection}, words), ["a2", "a4"])
+        self.assertEqual(stack_words({"name": "a", "selection": {"groups": []}}, words), ["a1", "a2, a3", "a4"])
+        self.assertEqual(filter_groups("a,, b", {"groups": [{"text": "b", "active": True, "strength": 0.5, "items": []}]}, True), ["a", "(b:0.5)"])
 
 
 class TriggerTests(unittest.TestCase):

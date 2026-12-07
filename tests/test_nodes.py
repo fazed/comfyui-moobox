@@ -302,6 +302,30 @@ class LoraStackLoaderTests(unittest.TestCase):
         native.LoraLoader.return_value.load_lora.assert_called_once_with("model", "clip", "sub/alpha.safetensors", 0.8, 0.5)
         self.assertEqual(output.result, ("patched_model", "patched_clip", [("sub/alpha.safetensors", 0.8, 0.5)], "a1", "<lora:alpha:0.8:0.5>"))
 
+    def test_trigger_words_follow_the_selection_of_each_entry(self):
+        (self.folder / "beta.metadata.json").write_text(json.dumps({"civitai": {"trainedWords": ["b1", "b2, b3", "b4"]}}))
+        (self.folder / "sub").mkdir()
+        (self.folder / "sub" / "alpha.metadata.json").write_text(json.dumps({"civitai": {"trainedWords": ["a1", "b4"]}}))
+        selection = {"groups": [
+            {"text": "b1", "active": False, "strength": 1, "items": [{"text": "b1", "active": True}]},
+            {"text": "b2, b3", "active": True, "strength": 1, "items": [{"text": "b2", "active": False}, {"text": "b3", "active": True}]},
+            {"text": "no longer in the file", "active": True, "strength": 1, "items": []},
+        ]}
+        output = self.run_stack(self.snapshot({"name": "beta", "selection": selection}, {"name": "sub/alpha.safetensors"}))
+        self.assertEqual(output.result[3], "b3,, b4,, a1")
+        # A switched-off entry outputs no words, with or without a selection.
+        off = self.run_stack(self.snapshot({"name": "beta", "active": False, "selection": selection}, {"name": "sub/alpha.safetensors"}))
+        self.assertEqual(off.result[3], "a1,, b4")
+
+    def test_trigger_words_are_read_from_the_sidecar_the_manager_points_to(self):
+        central = self.folder / "central"
+        central.mkdir()
+        (central / "beta.metadata.json").write_text(json.dumps({"civitai": {"trainedWords": ["central"]}}))
+        with patch.object(pack, "sidecar_of", return_value=str(central / "beta.metadata.json")):
+            self.assertEqual(self.run_stack(self.snapshot({"name": "beta"})).result[3], "central")
+        (self.folder / "beta.metadata.json").write_text(json.dumps({"civitai": {"trainedWords": ["beside"]}}))
+        self.assertEqual(self.run_stack(self.snapshot({"name": "beta"})).result[3], "beside")
+
     def test_without_model_and_clip_nothing_is_loaded(self):
         output = self.run_stack(self.snapshot({"name": "beta", "strength": 0.4}))
         native.LoraLoader.return_value.load_lora.assert_not_called()

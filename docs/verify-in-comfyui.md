@@ -86,6 +86,14 @@ run against a real ComfyUI frontend. Go through it once in **Nodes 2.0 (Vue)** a
 - [ ] Load LoRA Stack without `model` and `clip`, its `LORA_STACK` into the `lora_stack` input of a loader: the run applies the stack's LoRAs before the loader's own
       (`loaded_loras` shows that order), their words are in `trigger_words`, and Save Image Advanced lists each LoRA once. With `model` and `clip` also connected the
       LoRAs are applied twice (as documented).
+- [ ] `/lm-ui/stacks`, a stack with a LoRA that has trigger words: the row shows **x/y words**, collapsed. Open it (also with Tab and Enter): the words show as pills,
+      groups of several words with their own switch. Switch a word and a group off: **Saving…/Saved**, the count drops, a reload keeps it. A second tab editing the
+      same stack at the same time gets the "changed elsewhere" notice. Check the row at tablet and phone width, in light and dark theme.
+- [ ] After a ComfyUI restart: Load LoRA Stack, **Refresh** (or **Choose**) that stack: the row shows **N words off**; run it and check that `trigger_words` lacks the
+      switched-off words and holds all words of a LoRA you never opened. Same with `MOOBOX_MANAGER=0` (the saved copy still filters). An older workflow with a Load
+      LoRA Stack node opens and runs unchanged (all words).
+- [ ] After a ComfyUI restart, with central metadata storage on: a LoRA Loader + Triggers or Load LoRA Stack with a LoRA whose sidecar sits only in the central
+      folder outputs its trigger words.
 - [ ] An older workflow with LoRA Loaders opens unchanged; the new `lora_stack` socket is empty and the saved lists and **family** are intact.
 - [ ] With `MOOBOX_MANAGER=0`: no Quick Pick (so no Preset Stacks tab), Load LoRA Stack shows its saved copy and still runs, a loader with `lora_stack` still applies it,
       and the browser makes no `/lm/` request.

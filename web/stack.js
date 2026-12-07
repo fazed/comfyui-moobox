@@ -3,7 +3,7 @@ import { api } from "../../scripts/api.js";
 import { managerAvailable, managerFound } from "./bridge.js";
 import { glyph } from "./icons.js";
 import { managerAppUrl } from "./modernui.js";
-import { EMPTY_STACK, isMissing, libraryStatus, readStack, snapshotOf, stackRows, strengthText } from "./stackstate.js";
+import { EMPTY_STACK, isMissing, libraryStatus, readStack, snapshotOf, stackRows, strengthText, wordsOff } from "./stackstate.js";
 import { loraLabel } from "./state.js";
 import { addWidget, button, closePopover, element, openPopover } from "./widgets.js";
 import "./styles.js";
@@ -148,6 +148,13 @@ function stackWidget(node, name) {
       const strength = element("span", "mb-stack-strength", strengthText(entry));
       strength.title = "Model / CLIP strength";
       card.append(label, strength);
+      // Words are chosen on the Preset Stacks page of MooBox LM; the node only says how many it leaves out.
+      const off = wordsOff(entry);
+      if (off) {
+        const words = element("span", "mb-badge mb-stack-off", `${off} ${off === 1 ? "word" : "words"} off`);
+        words.title = "Trigger words switched off in MooBox LM";
+        card.append(words);
+      }
       if (!active) card.append(element("span", "mb-badge mb-stack-off", "off"));
       if (isMissing(status, entry)) card.append(element("span", "mb-badge mb-stack-missing", "missing"));
       return card;

@@ -33,15 +33,18 @@ overview and the table of inputs and outputs.
   Trigger Words node. Save Image Advanced and the usage count of MooBox LM read this node like the loader.
 - **`lora_stack` on both loaders**: LoRA Loader and LoRA Loader + Triggers take an optional `LORA_STACK`
   input (the last socket). Its LoRAs are applied first, with the strengths of the stack, then the node's own
-  list; they count in `loaded_loras` and `trigger_words` (LoRA Loader + Triggers outputs all their words,
-  as they have no word choices in this node). A missing file is reported when the prompt runs, since a
+  list; they count in `loaded_loras` and `trigger_words`. LoRA Loader + Triggers is **not a good fit** for a
+  stack: `LORA_STACK` carries only name and strengths, so it outputs all file words of the stack's LoRAs and
+  you cannot switch single words on or off there. The word choices of a Preset Stack apply in the Load LoRA
+  Stack node only: use its `trigger_words` (and the plain LoRA Loader for the stack), or filter them further
+  with Trigger Words. A missing file is reported when the prompt runs, since a
   connected input is not known during validation. It is a socket, not a widget, so saved `widgets_values`
   keep their meaning and no conversion is needed. A Load LoRA Stack node with `model` and `clip` connected
   already applies its LoRAs; if its `LORA_STACK` also goes into a loader, those LoRAs are applied **twice**.
   Use a Load LoRA Stack node without `model` and `clip` for that, and chain several through `lora_stack`.
 - **Load LoRA Stack (MooBox)**: loads a Preset Stack of MooBox LM. **Choose** lists the stacks of the
   library and copies the picked one into the node; the node runs from that copy (the `stack` value: id,
-  name, revision and the LoRAs with strengths and on/off), never from the manager, so it also works with
+  name, revision and the LoRAs with strengths, on/off and their trigger word choices), never from the manager, so it also works with
   `MOOBOX_MANAGER=0`, in API prompts and gives the same result later. When the workflow loads, the node
   compares the copy with the library once: **changed in library** means the stack was edited there,
   **not in library** that it was deleted, **missing** that a LoRA file is not found. Nothing changes until
@@ -49,8 +52,13 @@ overview and the table of inputs and outputs.
   in a new tab. LoRAs that are off are not applied and not passed on. `model` and `clip` are optional:
   without them nothing is loaded and the node only passes on `LORA_STACK` and the trigger words.
   `LORA_STACK` is a list of `(name, model strength, clip strength)` for nodes of other packs; a connected
-  `lora_stack` comes first and is passed on, not applied. `trigger_words` and `loaded_loras` work like the
-  loader's. Without the manager the node shows its copy only. Save Image Advanced counts a stack node
+  `lora_stack` comes first and is passed on, not applied. `trigger_words` holds the words switched on for
+  each LoRA on the Preset Stacks page of MooBox LM (open a row's **words** to switch groups and single
+  words); a LoRA without choices outputs all words of its file, and words added to the file later start on.
+  The node shows **N words off** on a LoRA with words switched off; words are chosen in MooBox LM, not in the
+  node, and **Refresh** brings changed choices into the copy. Choices for words the file no longer has are
+  kept until you press **Forget them**. `loaded_loras` works like the loader's. Sending a stack to a LoRA Loader node (Quick Pick or **Send
+  to ComfyUI**) adds LoRAs and strengths only; that node keeps its own word choices. Without the manager the node shows its copy only. Save Image Advanced counts a stack node
   without `model` and `clip` once, through the loader that applies its `LORA_STACK`; the usage count of
   MooBox LM names each LoRA once per run.
 - **Image Compare (MooBox)**: connect two or more images (a new input appears

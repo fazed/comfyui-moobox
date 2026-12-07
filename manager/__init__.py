@@ -28,7 +28,7 @@ from .core.usage import UsageService
 from .core.service import LibraryService
 from .core.sync import SyncService
 from .core.settings import SettingsStore
-from .core.sidecar import PACK_DIR, companion_dirs, preview_names
+from .core.sidecar import PACK_DIR, companion_dirs, preview_names, sidecar_source
 from .core.sidecar_migration import SidecarService
 from .core.stacks import StackService
 from .core.wildcards import WildcardService
@@ -146,6 +146,14 @@ def preview_of(model_path: str) -> str | None:
     layout = library.layout(library.settings.current())
     stem = os.path.splitext(os.path.basename(model_path))[0]
     return next((path for directory in companion_dirs(model_path, layout) for path in (os.path.join(directory, name) for name in preview_names(stem)) if os.path.isfile(path)), None)
+
+
+def sidecar_of(model_path: str) -> str | None:
+    """Where the manager reads the sidecar of a model (its central folder in centralized mode, else next to the model); None without the manager. Blocking."""
+    if _installed is None:
+        return None
+    library = _installed.library
+    return sidecar_source(model_path, library.layout(library.settings.current()))
 
 
 def wildcards_revision() -> int | None:

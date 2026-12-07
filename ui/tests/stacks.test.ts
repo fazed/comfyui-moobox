@@ -1,6 +1,6 @@
 /**
  * Preset stacks: the API client, the pure helpers, the Preset Stacks page (save with revision, 409 reload, reorder,
- * add, delete with a 30 s Undo), the stack send (picker always, mode, client_id, tab_changed) and the shared
+ * add, delete with a 30 s Undo, trigger words per row), the stack send (picker always, mode, client_id, tab_changed) and the shared
  * "Add to preset stack" picker with its tray entry point.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -20,7 +20,7 @@ import { useNodePicker, useSendToWorkflow } from '@/composables/useSendToWorkflo
 import { useSendTray } from '@/composables/useSendTray'
 import { STACK_UNDO_MS, useStackPicker } from '@/composables/useStacks'
 import { routes } from '@/router'
-import { addResultText, moveEntry, nameError, stackEntryName, syntaxSkippedText } from '@/utils/stacks'
+import { addResultText, changedSelection, moveEntry, nameError, splitWords, stackEntryName, storedEntry, syntaxSkippedText, wordCount, wordGroups } from '@/utils/stacks'
 
 const ID = 'a'.repeat(32)
 
@@ -37,6 +37,7 @@ function entry(name: string, overrides: Partial<StackEntryDetail> = {}): StackEn
     model_name: name.replace(/\.safetensors$/, ''),
     base_model: 'SDXL 1.0',
     preview_url: '',
+    trigger_words: [],
     ...overrides,
   }
 }
@@ -64,7 +65,7 @@ function json(body: unknown, status = 200): Response {
 
 function installBackend(stack: Partial<Stack> = {}): Backend {
   const backend: Backend = {
-    stack: { id: ID, name: 'Portrait', created: 1, modified: 1, revision: 3, entries: [entry('a.safetensors'), entry('b.safetensors', { strength: 0.5, clip_strength: 0.8 }), entry('c.safetensors', { missing: true, file_path: null, current_name: null, model_name: '' })], ...stack },
+    stack: { id: ID, name: 'Portrait', created: 1, modified: 1, revision: 3, entries: [entry('a.safetensors', { trigger_words: ['grain', 'film look, 35mm'] }), entry('b.safetensors', { strength: 0.5, clip_strength: 0.8 }), entry('c.safetensors', { missing: true, file_path: null, current_name: null, model_name: '' })], ...stack },
     calls: [],
     posts: (action) => backend.calls.filter((call) => call.method === 'POST' && call.url.endsWith(action)).map((call) => call.body!),
     failNext: null,
@@ -185,6 +186,35 @@ describe('stack helpers', () => {
     expect(nameError('x'.repeat(101))).toMatch(/100/)
     expect(nameError('ok')).toBeNull()
   })
+
+  it('splits words like logic.split_words', () => {
+    expect(splitWords('a, (b, c), d\\, e')).toEqual(['a', '(b, c)', 'd\\, e'])
+    expect(splitWords('a, b,, c,,, d', true)).toEqual(['a, b', 'c', 'd'])
+  })
+
+  it('reads the word groups with saved choices, new groups on and absent ones kept', () => {
+    const selection = { groups: [
+      { text: 'gone', active: false, strength: 1, items: [] },
+      { text: 'b, c', active: true, strength: 1.2, items: [{ text: 'c', active: false, strength: 0.7 }] },
+    ] }
+    const view = wordGroups({ trigger_words: [' a ', 'b, c', 'a', ''], selection })
+    expect(view.groups).toEqual([
+      { text: 'a', active: true, strength: 1, items: [{ text: 'a', active: true }] },
+      { text: 'b, c', active: true, strength: 1.2, items: [{ text: 'b', active: true }, { text: 'c', active: false, strength: 0.7 }] },
+    ])
+    expect(view.absent).toEqual([selection.groups[0]])
+    expect(wordCount({ trigger_words: ['a', 'b, c'], selection })).toEqual({ on: 2, total: 3 })
+    expect(wordCount({ trigger_words: ['a', 'b, c'] })).toEqual({ on: 3, total: 3 })
+    const next = changedSelection({ trigger_words: ['a', 'b, c'], selection }, (groups) => (groups[0].active = false))
+    expect(next.groups.map((group) => [group.text, group.active])).toEqual([['a', false], ['b, c', true], ['gone', false]])
+    expect(selection.groups[1].items[0].active).toBe(false)
+  })
+
+  it('stores the selection only when the entry has one', () => {
+    const base = entry('a.safetensors', { trigger_words: ['x'] })
+    expect(storedEntry(base)).toEqual({ sha256: '', name: 'a.safetensors', strength: 1, clip_strength: 1, active: true })
+    expect(storedEntry({ ...base, selection: { groups: [] } }).selection).toEqual({ groups: [] })
+  })
 })
 
 describe('Preset Stacks page', () => {
@@ -222,6 +252,63 @@ describe('Preset Stacks page', () => {
     const second = backend.posts('/update')[1]
     expect(second.revision).toBe(4)
     expect((second.entries as StackEntryDetail[])[0]).toMatchObject({ strength: 0.6, clip_strength: 0.6 })
+  })
+
+  it('shows the trigger words collapsed with a count and saves a switched word with the revision', async () => {
+    const backend = installBackend()
+    const { page } = await mountPage()
+    const toggle = page.get('[data-testid="stack-row-0-words-toggle"]')
+    expect(toggle.text()).toContain('3/3 words')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(page.find('[data-testid="stack-row-0-words"]').exists()).toBe(false)
+    expect(page.find('[data-testid="stack-row-1-words-toggle"]').exists()).toBe(false)
+    await toggle.trigger('click')
+    const block = page.get('[data-testid="stack-row-0-words"]')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(toggle.attributes('aria-controls')).toBe(block.attributes('id'))
+    for (const control of block.findAll('button, input')) expect(control.attributes('aria-label')?.trim()).toBeTruthy()
+    expect(block.get('[aria-label="Trigger word grain"]').attributes('aria-pressed')).toBe('true')
+
+    await block.get('[aria-label="Trigger word grain"]').trigger('click')
+    await flushPromises()
+    const first = backend.posts('/update')[0]
+    expect(first.revision).toBe(3)
+    expect((first.entries as StackEntryDetail[])[0].selection).toEqual({ groups: [
+      { text: 'grain', active: false, strength: 1, items: [{ text: 'grain', active: true }] },
+      { text: 'film look, 35mm', active: true, strength: 1, items: [{ text: 'film look', active: true }, { text: '35mm', active: true }] },
+    ] })
+    expect(page.get('[data-testid="stack-row-0-words-toggle"]').text()).toContain('2/3 words')
+
+    await page.get('[data-testid="stack-row-0-words"] [aria-label="Trigger word 35mm"]').trigger('click')
+    await flushPromises()
+    await page.get('[data-testid="stack-row-0-words"] [aria-label="Trigger word grain"]').trigger('click')
+    await flushPromises()
+    const posts = backend.posts('/update')
+    expect(posts.map((post) => post.revision)).toEqual([3, 4, 5])
+    expect((posts[2].entries as StackEntryDetail[])[0].selection!.groups.map((group) => [group.active, group.items.map((item) => item.active)])).toEqual([[true, [true]], [true, [true, false]]])
+    expect(page.get('[data-testid="stack-row-0-words-toggle"]').text()).toContain('2/3 words')
+
+    await page.get('[data-testid="stack-row-0-words"] [role="switch"]').setValue(false)
+    await flushPromises()
+    expect((backend.posts('/update')[3].entries as StackEntryDetail[])[0].selection!.groups[1].active).toBe(false)
+    expect(page.get('[data-testid="stack-row-0-words-toggle"]').text()).toContain('1/3 words')
+    await page.get('[data-testid="stack-row-0-words-toggle"]').trigger('click')
+    expect(page.find('[data-testid="stack-row-0-words"]').exists()).toBe(false)
+  })
+
+  it('keeps choices of words the file no longer has and says so', async () => {
+    const gone = { text: 'old word', active: false, strength: 1, items: [] }
+    const backend = installBackend({ entries: [entry('a.safetensors', { trigger_words: ['grain'], selection: { groups: [gone] } })] })
+    const { page } = await mountPage()
+    await page.get('[data-testid="stack-row-0-words-toggle"]').trigger('click')
+    expect(page.get('[data-testid="stack-row-0-words"]').text()).toContain('Choices for 1 words that are no longer in the file are kept.')
+    await page.get('[data-testid="stack-row-0-words"] [aria-label="Trigger word grain"]').trigger('click')
+    await flushPromises()
+    expect((backend.posts('/update')[0].entries as StackEntryDetail[])[0].selection!.groups.map((group) => group.text)).toEqual(['grain', 'old word'])
+    await page.get('[aria-label="Forget the choices of words no longer in the file of a"]').trigger('click')
+    await flushPromises()
+    expect((backend.posts('/update')[1].entries as StackEntryDetail[])[0].selection!.groups.map((group) => group.text)).toEqual(['grain'])
+    expect(page.get('[data-testid="stack-row-0-words"]').text()).not.toContain('no longer in the file')
   })
 
   it('sends changes made during a save after it, with the new revision', async () => {
@@ -428,11 +515,21 @@ describe('Add to preset stack picker', () => {
     expect(useToasts().toasts.value.at(-1)?.action?.label).toBe('Open stack')
   })
 
+  it('filters the stacks by the typed text and offers a new stack only for an unknown name', async () => {
+    installBackend()
+    useStackPicker().open({ filePaths: [lora.file_path], entries: [{ sha256: lora.sha256!, name: 'style/d.safetensors', strength: 1, clip_strength: 1, active: true }] })
+    await mountPicker()
+    expect(body().find(`[data-testid="stack-picker-option-${ID}"]`).exists()).toBe(true)
+    await body().get('#stack-picker-name').setValue('zzz')
+    expect(body().find(`[data-testid="stack-picker-option-${ID}"]`).exists()).toBe(false)
+    expect(body().get('[data-testid="stack-picker-new"]').text()).toContain('zzz')
+  })
+
   it('adds to an existing stack through /add and keeps the tray strengths', async () => {
     const backend = installBackend()
     useStackPicker().open({ filePaths: ['D:/loras/d.safetensors'], entries: [{ sha256: '', name: 'd.safetensors', strength: 0.4, clip_strength: 0.3, active: true }], fromTray: true })
     await mountPicker()
-    await body().get(`input[value="${ID}"]`).setValue(true)
+    await body().get(`[data-testid="stack-picker-option-${ID}"]`).trigger('click')
     await body().get('[role="dialog"] form').trigger('submit')
     await flushPromises()
     expect(backend.posts('/add')).toEqual([{ file_paths: ['D:/loras/d.safetensors'] }])

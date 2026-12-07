@@ -8,9 +8,9 @@
  */
 
 import { onScopeDispose, ref } from 'vue'
-import { errorCode, stacksApi, type DeletedStack, type Stack, type StackEntry, type StackEntryDetail, type StackSummary } from '@/api/stacks'
+import { errorCode, stacksApi, type DeletedStack, type Stack, type StackEntry, type StackEntryDetail, type StackSummary, type StackWordGroup } from '@/api/stacks'
 import { copyText, useConfirm, useToasts } from './useFeedback'
-import { addResultText, storedEntry, syntaxSkippedText } from '@/utils/stacks'
+import { addResultText, changedSelection, storedEntry, syntaxSkippedText, wordGroups } from '@/utils/stacks'
 import { t } from '@/i18n'
 
 /** How long Undo stays offered after a delete. */
@@ -155,6 +155,16 @@ export function useStacks() {
     return Promise.resolve()
   }
 
+  /** Switches trigger words of an entry; the change is stored as the entry's `selection`. */
+  function setWords(name: string, change: (groups: StackWordGroup[]) => void): Promise<void> {
+    return edit((entries) => entries.map((entry) => (entry.name === name ? { ...entry, selection: changedSelection(entry, change) } : entry)))
+  }
+
+  /** Drops the saved choices of words the file no longer has. */
+  function forgetAbsentWords(name: string): Promise<void> {
+    return edit((entries) => entries.map((entry) => (entry.name === name ? { ...entry, selection: { groups: wordGroups(entry).groups } } : entry)))
+  }
+
   /** A name change answers the message to show at the field (taken, invalid), or null when it was saved. */
   async function rename(name: string): Promise<string | null> {
     await inflight
@@ -297,6 +307,8 @@ export function useStacks() {
     setStrength,
     setClipStrength,
     toggleLink,
+    setWords,
+    forgetAbsentWords,
     rename,
     create,
     duplicate,

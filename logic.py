@@ -51,6 +51,11 @@ def group_key(text: str) -> str:
 
 
 def filter_words(source: str, selection: str | dict, default_active: bool) -> str:
+    return ", ".join(filter_groups(source, selection, default_active))
+
+
+def filter_groups(source: str, selection: str | dict, default_active: bool) -> list[str]:
+    """The switched-on groups of `source` (groups split by ',,'), each with its switched-on words and weights."""
     state = read_state(selection)
     saved = {}
     for group in state.get("groups", []):
@@ -75,7 +80,7 @@ def filter_words(source: str, selection: str | dict, default_active: bool) -> st
             text = ", ".join(active_words)
             strength = float(group.get("strength", 1))
             output.append(text if strength == 1 else f"({text}:{strength:g})")
-    return ", ".join(output)
+    return output
 
 
 def format_tags(text: str) -> str:
@@ -276,6 +281,12 @@ def stack_entries(stack: str | dict) -> list[dict]:
     state = read_state(stack)
     loras = state.get("loras") if isinstance(state, dict) else None
     return loras if isinstance(loras, list) else []
+
+
+def stack_words(entry: dict, words: list[str]) -> list[str]:
+    """The trigger words of a Preset Stack entry: all words of its file, or with a saved `selection` (the loader's shape) the groups and words it switches on.
+    Groups the selection does not know start on."""
+    return filter_groups(merge_words([words]), entry["selection"], True) if entry.get("selection") is not None else words
 
 
 def stack_rows(entries: list[dict]) -> list[tuple[str, float, float]]:

@@ -4,7 +4,7 @@
   "loras": [
     {"path": "film_grain.safetensors", "size": 1000},
     {"path": "film_grain.webp", "size": 10},
-    {"path": "film_grain.metadata.json", "json": {"model_name": "Film Grain", "base_model": "SDXL 1.0", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
+    {"path": "film_grain.metadata.json", "json": {"model_name": "Film Grain", "base_model": "SDXL 1.0", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "civitai": {"trainedWords": [" grain ", "film look, 35mm", ""]}}},
     {"path": "styles/detail_tweaker.safetensors", "size": 1000},
     {"path": "styles/detail_tweaker.metadata.json", "json": {"model_name": "Detail Tweaker", "base_model": "Illustrious", "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},
     {"path": "styles/ink_wash.safetensors", "size": 1000},
@@ -23,6 +23,11 @@
     {"name": "active as a number", "body": {"name": "A", "entries": [{"name": "a.safetensors", "active": 1}]}, "status": 400, "code": "invalid_parameter"},
     {"name": "the same name twice", "body": {"name": "A", "entries": [{"name": "a.safetensors"}, {"name": "A.safetensors"}]}, "status": 400, "code": "duplicate_entry"},
     {"name": "the same sha256 twice", "body": {"name": "A", "entries": [{"name": "a.safetensors", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, {"name": "b.safetensors", "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]}, "status": 400, "code": "duplicate_entry"},
-    {"name": "id that is not a token", "body": {"name": "A", "id": "../x"}, "status": 400, "code": "invalid_parameter"}
+    {"name": "id that is not a token", "body": {"name": "A", "id": "../x"}, "status": 400, "code": "invalid_parameter"},
+    {"name": "selection without groups", "body": {"name": "A", "entries": [{"name": "a.safetensors", "selection": {}}]}, "status": 400, "code": "invalid_parameter"},
+    {"name": "selection group without text", "body": {"name": "A", "entries": [{"name": "a.safetensors", "selection": {"groups": [{"active": true}]}}]}, "status": 400, "code": "invalid_parameter"},
+    {"name": "selection group active as text", "body": {"name": "A", "entries": [{"name": "a.safetensors", "selection": {"groups": [{"text": "a", "active": "yes"}]}}]}, "status": 400, "code": "invalid_parameter"},
+    {"name": "selection item that is not an object", "body": {"name": "A", "entries": [{"name": "a.safetensors", "selection": {"groups": [{"text": "a", "items": ["a"]}]}}]}, "status": 400, "code": "invalid_parameter"},
+    {"name": "selection word weight as text", "body": {"name": "A", "entries": [{"name": "a.safetensors", "selection": {"groups": [{"text": "a", "items": [{"text": "a", "strength": "2"}]}]}}]}, "status": 400, "code": "invalid_parameter"}
   ]
 }

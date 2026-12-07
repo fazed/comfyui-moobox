@@ -1,4 +1,4 @@
-"""Preset stacks on the LoRAs of stacks_tree.json: CRUD, limits, revisions, resolving by sha256 and by name, syntax, add and the write guard."""
+"""Preset stacks on the LoRAs of stacks_tree.json: CRUD, limits, revisions, resolving by sha256 and by name, trigger word choices, syntax, add and the write guard."""
 import os
 import unittest
 
@@ -30,7 +30,7 @@ class Crud(StackCase):
         self.assertEqual((stack["name"], stack["revision"], stack["created"], stack["modified"]), ("Portrait", 1, self.now, self.now))
         self.assertEqual(stack["entries"][0], {"sha256": SHA_A, "name": "film_grain.safetensors", "strength": 0.8, "clip_strength": 0.5, "active": True, "missing": False,
                                                "file_path": f"{self.L}/film_grain.safetensors", "current_name": "film_grain.safetensors", "model_name": "Film Grain",
-                                               "base_model": "SDXL 1.0", "preview_url": stack["entries"][0]["preview_url"]})
+                                               "base_model": "SDXL 1.0", "preview_url": stack["entries"][0]["preview_url"], "trigger_words": ["grain", "film look, 35mm"]})
         self.assertIn("film_grain.webp", stack["entries"][0]["preview_url"])
         _, body = await self.get(f"stacks/{stack['id']}")
         self.assertEqual(body["stack"], stack)
@@ -150,6 +150,47 @@ class Resolving(StackCase):
         self.assertEqual((entry["name"], entry["current_name"], entry["missing"]), ("styles/detail_tweaker.safetensors", "moved/renamed.safetensors", False))
         _, body = await self.get(f"stacks/{stack['id']}/syntax")
         self.assertEqual(body["code"], "<lora:moved/renamed:1:1>")
+
+
+SELECTION = {"groups": [
+    {"text": "grain", "active": False, "strength": 1, "items": [{"text": "grain", "active": True}], "present": True},
+    {"text": "film look, 35mm", "active": True, "strength": 1.2, "items": [{"text": "film look", "active": True, "strength": 0.7}, {"text": "35mm", "active": False}]},
+    {"text": "no longer in the file", "active": True, "items": []}]}
+STORED = {"groups": [
+    {"text": "grain", "active": False, "strength": 1.0, "items": [{"text": "grain", "active": True}]},
+    {"text": "film look, 35mm", "active": True, "strength": 1.2, "items": [{"text": "film look", "active": True, "strength": 0.7}, {"text": "35mm", "active": False}]},
+    {"text": "no longer in the file", "active": True, "strength": 1.0, "items": []}]}
+
+
+class Words(StackCase):
+    async def test_selection_is_stored_in_the_loader_shape_and_kept(self):
+        stack = await self.create({"name": "W", "entries": [{"name": "film_grain.safetensors", "sha256": SHA_A, "selection": SELECTION}, {"name": "styles/ink_wash.safetensors", "selection": None}]})
+        first, second = stack["entries"]
+        # Unknown keys such as the loader's `present` are dropped; a group the file no longer has stays.
+        self.assertEqual((first["selection"], first["trigger_words"]), (STORED, ["grain", "film look, 35mm"]))
+        self.assertNotIn("selection", second)
+        self.assertEqual(second["trigger_words"], [])
+
+        _, body = await self.post(f"stacks/{stack['id']}/duplicate")
+        self.assertEqual(body["stack"]["entries"][0]["selection"], STORED)
+        _, body = await self.post(f"stacks/{stack['id']}/add", {"file_paths": [f"{self.L}/styles/detail_tweaker.safetensors"]})
+        self.assertEqual([("selection" in entry) for entry in body["stack"]["entries"]], [True, False, False])
+        _, body = await self.get(f"stacks/{stack['id']}/syntax")
+        self.assertEqual(body["code"], "<lora:film_grain:1:1> <lora:styles/ink_wash:1:1> <lora:styles/detail_tweaker:1:1>")
+
+        response, body = await self.post(f"stacks/{stack['id']}/update", {"revision": 1, "entries": [{"name": "film_grain.safetensors", "selection": {"groups": []}}]})
+        self.assertEqual((response.status, body["code"]), (409, "revision_conflict"))
+        response, body = await self.post(f"stacks/{stack['id']}/update", {"revision": 2, "entries": [{"name": "film_grain.safetensors", "sha256": SHA_A}]})
+        self.assertEqual(response.status, 200, body)
+        self.assertNotIn("selection", body["stack"]["entries"][0])
+
+        response, deleted = await self.post(f"stacks/{body['stack']['id']}/delete")
+        self.assertEqual(response.status, 200, deleted)
+        again = await self.create({"name": "W2", "entries": [{"name": "film_grain.safetensors", "selection": SELECTION}]})
+        _, deleted = await self.post(f"stacks/{again['id']}/delete")
+        self.assertEqual(deleted["stack"]["entries"][0]["selection"], STORED)
+        restored = await self.create(deleted["stack"])
+        self.assertEqual(restored["entries"][0]["selection"], STORED)
 
 
 class Syntax(StackCase):

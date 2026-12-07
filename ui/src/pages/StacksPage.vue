@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * Preset Stacks: the stored stacks on the left, the open one on the right. Every edit (strengths, the CLIP link, on /
- * off, remove, reorder by dragging the handle or with the Up / Down buttons, adding through the LoRA search) is saved
+ * off, the trigger words of a row, remove, reorder by dragging the handle or with the Up / Down buttons, adding through
+ * the LoRA search) is saved
  * at once with the stack's revision (composables/useStacks.ts). Send to ComfyUI always asks for the node and the mode
  * (useSendToWorkflow.sendStack). `?open=<id>` opens a stack; the URL follows the selection.
  */
@@ -18,7 +19,7 @@ import { useSendToWorkflow } from '@/composables/useSendToWorkflow'
 import { useStacks } from '@/composables/useStacks'
 import { queryParam } from '@/config/navigation'
 import { withMountPrefix } from '@/utils/basePath'
-import { entryLabel, moveEntry, nameError, STACK_MAX_ENTRIES } from '@/utils/stacks'
+import { entryLabel, moveEntry, nameError, STACK_MAX_ENTRIES, wordCount, wordGroups } from '@/utils/stacks'
 import type { SuggestOption } from '@/utils/suggest'
 import { t } from '@/i18n'
 
@@ -36,6 +37,8 @@ const dragFrom = ref<number | null>(null)
 const dropAt = ref<number | null>(null)
 /** The row whose handle is pressed: only that row is draggable, so the inputs keep their own pointer behaviour. */
 const armed = ref<number | null>(null)
+/** Names of the entries whose trigger words are shown; all start collapsed. */
+const openWords = ref(new Set<string>())
 
 const openId = computed(() => queryParam(route.query.open))
 const full = computed(() => (current.value?.entries.length ?? 0) >= STACK_MAX_ENTRIES)
@@ -109,6 +112,26 @@ function removeEntry(index: number): void {
   void nextTick(() => {
     const next = document.getElementById(`stack-row-${Math.min(index, (current.value?.entries.length ?? 1) - 1)}-remove`)
     ;(next ?? document.getElementById('stack-add'))?.focus()
+  })
+}
+
+function toggleWords(name: string): void {
+  const next = new Set(openWords.value)
+  if (!next.delete(name)) next.add(name)
+  openWords.value = next
+}
+
+/** A group switched on again also switches on its only word, so a one-word pill always does what it shows. */
+function switchGroup(name: string, index: number, active: boolean): void {
+  void stacks.setWords(name, (groups) => {
+    groups[index].active = active
+    if (active && groups[index].items.length === 1) groups[index].items[0].active = true
+  })
+}
+
+function switchWord(name: string, group: number, word: number): void {
+  void stacks.setWords(name, (groups) => {
+    groups[group].items[word].active = !groups[group].items[word].active
   })
 }
 
@@ -224,7 +247,7 @@ function endDrag(): void {
               <AppIcon name="grip" :size="16" />
             </span>
             <LazyMedia
-              class="size-10 flex-none rounded-sm bg-sunken"
+              class="size-[40px] flex-none rounded-sm bg-sunken"
               media-class="size-full object-cover"
               :src="entry.preview_url ? withMountPrefix(entry.preview_url) : ''"
               :icon-size="18"
@@ -237,6 +260,19 @@ function endDrag(): void {
               </span>
               <span v-else class="truncate text-xs text-muted">{{ entry.base_model || entry.name }}</span>
             </div>
+            <button
+              v-if="entry.trigger_words.length"
+              type="button"
+              class="lm-btn lm-btn--ghost lm-btn--sm flex-none tabular-nums phone:min-h-touch"
+              :aria-expanded="openWords.has(entry.name)"
+              :aria-controls="`stack-row-${index}-words`"
+              :aria-label="t('stacks.words.toggle', { name: entryLabel(entry), ...wordCount(entry) })"
+              :data-testid="`stack-row-${index}-words-toggle`"
+              @click="toggleWords(entry.name)"
+            >
+              <AppIcon name="tag" :size="14" />{{ t('stacks.words.count', wordCount(entry)) }}
+              <AppIcon name="chevronDown" :size="14" :class="openWords.has(entry.name) ? '' : '-rotate-90'" />
+            </button>
             <div class="flex min-w-0 flex-wrap items-center gap-1">
               <label class="flex items-center gap-1 text-xs text-muted">
                 <span aria-hidden="true">{{ t('stacks.strength') }}</span>
@@ -316,6 +352,71 @@ function endDrag(): void {
               >
                 <AppIcon name="close" :size="14" />
               </button>
+            </div>
+            <div
+              v-if="entry.trigger_words.length && openWords.has(entry.name)"
+              :id="`stack-row-${index}-words`"
+              class="flex basis-full flex-col gap-2 hairline-t border-border pt-2"
+              role="group"
+              :aria-label="t('stacks.words.label', { name: entryLabel(entry) })"
+              :data-testid="`stack-row-${index}-words`"
+            >
+              <div class="flex flex-wrap items-center gap-1">
+                <template v-for="(group, g) in wordGroups(entry).groups" :key="g">
+                  <button
+                    v-if="group.items.length === 1"
+                    type="button"
+                    class="lm-chip h-[28px] px-3 text-sm phone:min-h-touch"
+                    :class="{ 'lm-chip--active': group.active && group.items[0].active }"
+                    :aria-pressed="group.active && group.items[0].active"
+                    :aria-label="t('stacks.words.word', { text: group.text })"
+                    @click="switchGroup(entry.name, g, !(group.active && group.items[0].active))"
+                  >
+                    <span class="truncate">{{ group.text }}</span>
+                  </button>
+                  <span
+                    v-else
+                    class="inline-flex max-w-full flex-wrap items-center gap-1 rounded-md hairline border-border px-1 py-[2px]"
+                    :class="group.active ? '' : 'opacity-70'"
+                    role="group"
+                    :aria-label="t('stacks.words.group', { text: group.text })"
+                  >
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      class="lm-switch"
+                      :checked="group.active"
+                      :aria-checked="group.active"
+                      :aria-label="t('stacks.words.groupSwitch', { text: group.text })"
+                      @change="switchGroup(entry.name, g, ($event.target as HTMLInputElement).checked)"
+                    />
+                    <button
+                      v-for="(word, w) in group.items"
+                      :key="w"
+                      type="button"
+                      class="lm-chip h-[28px] px-3 text-sm phone:min-h-touch"
+                      :class="{ 'lm-chip--active': group.active && word.active }"
+                      :aria-pressed="word.active"
+                      :aria-label="t('stacks.words.word', { text: word.text })"
+                      @click="switchWord(entry.name, g, w)"
+                    >
+                      <span class="truncate">{{ word.text }}</span>
+                    </button>
+                  </span>
+                </template>
+              </div>
+              <p class="lm-hint">{{ t('stacks.words.hint') }}</p>
+              <p v-if="wordGroups(entry).absent.length" class="lm-hint flex flex-wrap items-center gap-2">
+                {{ t('stacks.words.absent', { count: wordGroups(entry).absent.length }) }}
+                <button
+                  type="button"
+                  class="lm-btn lm-btn--ghost lm-btn--sm phone:min-h-touch"
+                  :aria-label="t('stacks.words.forgetLabel', { name: entryLabel(entry) })"
+                  @click="stacks.forgetAbsentWords(entry.name)"
+                >
+                  {{ t('stacks.words.forget') }}
+                </button>
+              </p>
             </div>
           </li>
         </ol>

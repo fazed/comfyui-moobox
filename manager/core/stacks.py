@@ -1,4 +1,4 @@
-"""Preset stacks: named lists of LoRAs with model and CLIP strength and an on/off flag, kept in manager.db. No aiohttp or ComfyUI imports."""
+"""Preset stacks: named lists of LoRAs with model and CLIP strength, an on/off flag and optional trigger word choices, kept in manager.db. No aiohttp or ComfyUI imports."""
 from __future__ import annotations
 
 import asyncio
@@ -9,6 +9,7 @@ import re
 import secrets
 from collections.abc import Callable
 
+from .detail import trigger_words_of
 from .library import normalise_path
 from .recipes import Matcher, preview_link
 from .service import LibraryService
@@ -17,6 +18,8 @@ from .sidecar import DetailError
 MAX_ENTRIES = 64
 MAX_NAME = 100
 MAX_ADD = 1000
+MAX_GROUPS = 500
+MAX_WORD = 1000
 ID = re.compile(r"^[0-9a-f]{32}$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -43,6 +46,36 @@ def strength(entry: dict, key: str) -> float:
     return float(value)
 
 
+def flag(value: dict, key: str) -> bool:
+    result = value.get(key, True)
+    if not isinstance(result, bool):
+        raise invalid(f"{key} must be true or false.")
+    return result
+
+
+def word_of(value: dict) -> dict:
+    text = value.get("text")
+    if not isinstance(text, str) or not text.strip() or len(text) > MAX_WORD:
+        raise invalid(f"Every trigger word needs a text of 1 to {MAX_WORD} characters.")
+    return {"text": text, "active": flag(value, "active")}
+
+
+def selection_of(value) -> dict:
+    """The word choices of an entry in the loader's shape {"groups": [{"text", "active", "strength", "items": [{"text", "active", "strength"?}]}]};
+    groups the file no longer has are kept, as the loaders keep them."""
+    groups = value.get("groups") if isinstance(value, dict) else None
+    if not isinstance(groups, list) or len(groups) > MAX_GROUPS or not all(isinstance(group, dict) for group in groups):
+        raise invalid(f"selection must hold a list of at most {MAX_GROUPS} groups.")
+    result = []
+    for group in groups:
+        items = group.get("items", [])
+        if not isinstance(items, list) or len(items) > MAX_GROUPS or not all(isinstance(item, dict) for item in items):
+            raise invalid(f"The items of a group must be a list of at most {MAX_GROUPS} words.")
+        result.append({**word_of(group), "strength": strength(group, "strength"),
+                       "items": [{**word_of(item), **({"strength": strength(item, "strength")} if "strength" in item else {})} for item in items]})
+    return {"groups": result}
+
+
 def entries_of(value) -> list[dict]:
     """The stored form of a sent entry list; refuses more than 64 entries and the same LoRA twice."""
     if not isinstance(value, list) or not all(isinstance(entry, dict) for entry in value):
@@ -58,14 +91,16 @@ def entries_of(value) -> list[dict]:
             raise invalid("Every entry needs a name.")
         if sha is None or (sha and not SHA256.match(sha)):
             raise invalid("sha256 must be 64 hex characters or empty.")
-        active = entry.get("active", True)
-        if not isinstance(active, bool):
-            raise invalid("active must be true or false.")
+        active = flag(entry, "active")
         keys = {"n:" + name.casefold()} | ({sha} if sha else set())
         if keys & seen:
             raise invalid(f"{name} is in the stack twice.", "duplicate_entry")
         seen |= keys
-        result.append({"sha256": sha, "name": name, "strength": strength(entry, "strength"), "clip_strength": strength(entry, "clip_strength"), "active": active})
+        stored = {"sha256": sha, "name": name, "strength": strength(entry, "strength"), "clip_strength": strength(entry, "clip_strength"), "active": active}
+        # Without a selection every trigger word of the LoRA is on.
+        if entry.get("selection") is not None:
+            stored["selection"] = selection_of(entry["selection"])
+        result.append(stored)
     return result
 
 
@@ -87,13 +122,20 @@ def resolve(matcher: Matcher, entry: dict):
     return found
 
 
+def words_of(matcher: Matcher, found) -> list[str]:
+    """The trigger words of a cached LoRA, as its sidecar stores them (`civitai.trainedWords`)."""
+    row = matcher.connection.execute("SELECT item FROM models WHERE library = 'loras' AND file_path = ?", (found["file_path"],)).fetchone()
+    return trigger_words_of(json.loads(row["item"])) if row else []
+
+
 def item_of(row, matcher: Matcher) -> dict:
     entries = []
     for entry in json.loads(row["entries"]):
         found = resolve(matcher, entry)
         entries.append({**entry, "missing": found is None, "file_path": found["file_path"] if found else None, "current_name": relative_name(found) if found else None,
                         "model_name": found["model_name"] if found else "", "base_model": found["base_model"] if found else "",
-                        "preview_url": preview_link(found["preview_path"], found["preview_mtime_ns"]) if found else ""})
+                        "preview_url": preview_link(found["preview_path"], found["preview_mtime_ns"]) if found else "",
+                        "trigger_words": words_of(matcher, found) if found else []})
     return {"id": row["id"], "name": row["name"], "created": row["created"], "modified": row["modified"], "revision": row["revision"], "entries": entries}
 
 

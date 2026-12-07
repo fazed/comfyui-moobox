@@ -1,18 +1,39 @@
 /**
  * Typed client for the preset stacks (`/api/lm/stacks...`, manager/http/stack_routes.py): named lists of LoRAs with
- * model and CLIP strength and an on/off flag. Every change sends the stack's `revision`; a stale one answers HTTP 409
+ * model and CLIP strength, an on/off flag and optional trigger word choices. Every change sends the stack's `revision`; a stale one answers HTTP 409
  * `revision_conflict`, a taken name 409 `name_taken`.
  */
 
 import { ApiError, request } from './http'
 
-/** One LoRA as stored: `name` is the library-relative path with extension. */
+/** A word of a trigger word group, as the LoRA loaders store it. */
+export interface StackWord {
+  text: string
+  active: boolean
+  strength?: number
+}
+
+/** One trigger word of the file (a `trainedWords` entry), split into its comma-separated words. */
+export interface StackWordGroup {
+  text: string
+  active: boolean
+  strength: number
+  items: StackWord[]
+}
+
+/** Trigger word choices in the shape of the LoRA loaders' `selection`; groups the file no longer has are kept. */
+export interface StackSelection {
+  groups: StackWordGroup[]
+}
+
+/** One LoRA as stored: `name` is the library-relative path with extension. Without `selection` every trigger word is on. */
 export interface StackEntry {
   sha256: string
   name: string
   strength: number
   clip_strength: number
   active: boolean
+  selection?: StackSelection
 }
 
 /** A stored entry with what the library knows about it now (`missing` when no cached LoRA matches). */
@@ -23,6 +44,8 @@ export interface StackEntryDetail extends StackEntry {
   model_name: string
   base_model: string
   preview_url: string
+  /** The trigger words of the library LoRA (`civitai.trainedWords`); empty for a missing one. */
+  trigger_words: string[]
 }
 
 export interface StackSummary {

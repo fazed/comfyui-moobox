@@ -225,6 +225,26 @@ test('removing the node with the chooser open leaves no listener, popup or reque
   assert.deepEqual(JSON.parse(widget.value), SNAPSHOT);
 });
 
+test('the snapshot carries the word choices and the node counts the words they switch off', async () => {
+  const selection = { groups: [
+    { text: 'a, b', active: false, strength: 1, items: [{ text: 'a', active: true }, { text: 'b', active: true }] },
+    { text: 'c, d', active: true, strength: 1, items: [{ text: 'c', active: false }, { text: 'd', active: true }] },
+  ] };
+  const stack = detail(3).stack;
+  stack.entries[0].selection = selection;
+  const snapshot = stackstate.snapshotOf(stack);
+  assert.deepEqual(snapshot.loras.map((entry) => entry.selection), [selection, undefined]);
+  assert.ok(!('selection' in snapshot.loras[1]));
+  assert.equal(stackstate.wordsOff(snapshot.loras[0]), 3);
+  assert.equal(stackstate.wordsOff(snapshot.loras[1]), 0);
+  assert.equal(stackstate.wordsOff({ selection: { groups: [{ text: 'x', active: false, items: [] }] } }), 1);
+  const { widget, configure } = await harness(async () => answer(detail(3)));
+  configure(snapshot);
+  assert.ok(texts(widget.element).includes('3 words off'));
+  assert.deepEqual(JSON.parse(widget.value), snapshot);
+  widget.onRemove();
+});
+
 test('stack state helpers', () => {
   assert.deepEqual(stackstate.readStack('{"id":5,"loras":[{"name":"a"},null,{"x":1}]}'), { id: '', name: '', revision: 0, loras: [{ name: 'a' }] });
   assert.deepEqual(stackstate.readStack('[]'), stackstate.EMPTY_STACK);
