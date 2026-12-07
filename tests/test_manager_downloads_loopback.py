@@ -5,6 +5,7 @@ import json
 import logging
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from download_support import CONTENTS, DIGESTS, DownloadCase
 from loopback_server import Gate, Server
@@ -221,8 +222,19 @@ class Loopback(DownloadCase):
 
     async def test_connection_refused_five_attempts(self):
         await self.server.runners[0].cleanup()
-        await self.add(model_version_id=7002, download_id="row", **self.dest)
-        await self.run_worker(wait=30)
+        loop = asyncio.get_running_loop()
+        connect = loop.sock_connect
+        refused = self.server.api_port
+
+        async def sock_connect(sock, address):
+            # Windows retries a refused loopback connection for about 2 s; refuse at once so five attempts do not take ten.
+            if address[1] == refused:
+                raise ConnectionRefusedError(10061, "refused")
+            return await connect(sock, address)
+
+        with mock.patch.object(loop, "sock_connect", sock_connect):
+            await self.add(model_version_id=7002, download_id="row", **self.dest)
+            await self.run_worker(wait=30)
         row = (await self.history())[0]
         self.assertIn(row["error_code"], ("source_unavailable",))
 

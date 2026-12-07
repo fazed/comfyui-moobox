@@ -31,7 +31,7 @@ python -m unittest discover -s tests -p "test_*.py"
 node --experimental-vm-modules --test tests/*.test.mjs
 ```
 
-`python tests/run_parallel.py` runs the Python tests one module per process, several at a time (`-j N`), in about a third of the time. While working, two shorter runs help:
+`python tests/run_parallel.py` runs the Python tests one module per process, several at a time (`-j N`; default half the CPUs so the machine stays usable, all up to 8 when `CI` is set), in about a third of the time. While working, two shorter runs help:
 
 - `python tests/run_parallel.py --smoke` runs a short set of fast modules.
 - `python tests/run_parallel.py --changed` runs the tests for the files changed since `master` (or `--changed <branch>`), including uncommitted and untracked files, and prints why it picked them. Add `--dry-run` to see the plan only.

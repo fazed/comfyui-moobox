@@ -161,7 +161,7 @@ node --experimental-vm-modules --test tests/*.test.mjs
 ```
 
 For a quick run, `python tests/run_parallel.py` starts one process per test module, several at a
-time (`-j N`, optional module names), each with its own temporary folder; the modules whose names
+time (`-j N`, optional module names; default half the CPUs, up to 8 when `CI` is set), each with its own temporary folder; the modules whose names
 end in `_load` time themselves against a limit, run alone at the end and get one second try.
 
 - `--smoke` runs a short set of fast modules (nodes and logic, HTTP guards, route wiring, settings,

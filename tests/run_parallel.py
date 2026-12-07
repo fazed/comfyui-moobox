@@ -235,7 +235,9 @@ def run_python(names: list, jobs: int) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("-j", type=int, default=min(8, os.cpu_count() or 2), help="processes at a time")
+    cpus = os.cpu_count() or 2
+    default_jobs = min(8, cpus) if os.environ.get("CI") else max(2, cpus // 2)
+    parser.add_argument("-j", type=int, default=default_jobs, help="processes at a time (default: half the CPUs, all up to 8 when CI is set)")
     parser.add_argument("--smoke", action="store_true", help="only the fast smoke modules")
     parser.add_argument("--changed", nargs="?", const="master", metavar="BASE", help="only the tests for the files changed since BASE (default master)")
     parser.add_argument("--dry-run", action="store_true", help="print the plan without running it")
