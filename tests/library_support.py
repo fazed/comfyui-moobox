@@ -131,6 +131,8 @@ class LibraryTestCase(unittest.IsolatedAsyncioTestCase):
     async def first_scan(self):
         await self.call("POST", "/api/lm/first-scan/start", json={})
         await self.wait_idle("loras")
+        # The page is idle before the start-up scans of the other libraries end; a scan or restore asked for now would be coalesced or refused.
+        await until(lambda: not self.service._scanning())
 
     async def wait_idle(self, page=None):
         async def idle():

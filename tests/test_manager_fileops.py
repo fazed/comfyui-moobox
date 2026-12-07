@@ -31,13 +31,15 @@ class PlanTests(FileopsCase):
         for case in PLANS:
             with self.subTest(case["name"]):
                 await self.reset()
+                # A settings change starts a rescan; let it end before the file is removed by hand, or it would prune the cached model.
+                await self.settings(trash_retention_days=case.get("settings", {}).get("trash_retention_days", 0))
+                await self.wait_idle()
                 before = case.get("before", "")
                 if before.startswith("remove "):
                     os.remove(self.expand(re.search(r"remove (\S+)", before).group(1)))
                 elif before.startswith("create "):
                     (self.lib / "chars" / "beta.safetensors").write_bytes(bytes(5))
                     await self.call("GET", "/api/lm/loras/scan")
-                await self.settings(trash_retention_days=case.get("settings", {}).get("trash_retention_days", 0))
                 disk, listing = snapshot(self.tmp), await self.listed()
                 method, path = case["request"].split(" ", 1)
                 for variant in case.get("variants", [dict(case)]):

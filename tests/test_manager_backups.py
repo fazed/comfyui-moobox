@@ -88,6 +88,8 @@ class BackupCase(LibraryTestCase):
         self.backup_dir = f"{self.folder}/backups"
         self.db = f"{self.folder}/manager.db"
         await self.first_scan()
+        # first_scan only waits for the loras page; a restore is refused with 409 while anything the start-up began is still running.
+        await until(lambda: self.backups.active() is None)
 
     def expand(self, value):
         return json.loads(json.dumps(value).replace("{B}", self.backup_dir).replace("{U}", self.user))
@@ -109,7 +111,10 @@ class BackupCase(LibraryTestCase):
         form = FormData()
         form.add_field(field, data, filename="backup.zip", content_type="application/zip")
         response = await self.client.post("/api/lm/backup/import", data=form, headers={**UI, **(headers or {})})
-        return response, await response.json(content_type=None)
+        body = await response.json(content_type=None)
+        if response.status == 200:  # a restore starts a rescan; the next one is refused with 409 until it ends
+            await until(lambda: self.backups.active() is None)
+        return response, body
 
     def sql(self, statement, values=()):
         connection = sqlite3.connect(self.db)

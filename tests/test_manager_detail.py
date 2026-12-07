@@ -146,7 +146,7 @@ class SaveTests(DetailCase):
             while not stop.is_set():
                 try:
                     json.loads((self.lib / "alpha.metadata.json").read_text(encoding="utf-8"))
-                except FileNotFoundError:
+                except (FileNotFoundError, PermissionError):  # Windows refuses a read for an instant while os.replace swaps the file
                     continue
                 except ValueError as error:
                     bad.append(error)

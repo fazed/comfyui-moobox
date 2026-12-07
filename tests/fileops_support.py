@@ -115,6 +115,7 @@ class FileopsCase(unittest.IsolatedAsyncioTestCase):
         async def idle():
             return (await self.call("GET", "/api/lm/init-status" + (f"?page={page}" if page else "")))[1]["status"] != "initializing"
         await until(idle)
+        await until(lambda: not self.app[CONTEXT].library._scanning())
 
     async def post(self, route, body):
         return await self.call("POST", f"/api/lm/{route}", json=self.expand(body))

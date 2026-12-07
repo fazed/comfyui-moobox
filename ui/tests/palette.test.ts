@@ -132,17 +132,13 @@ describe('command palette dialog', () => {
   it('groups models from the search API, folders, pages and settings while typing', async () => {
     await openPalette()
     await type('anim')
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    await flushPromises()
-    expect(groups()).toEqual(['loras', 'folders'])
+    await vi.waitFor(() => expect(groups()).toEqual(['loras', 'folders']))
     expect(body().get('[data-group="loras"]').text()).toContain('Anime Lines')
     expect(body().get('[data-group="folders"]').text()).toContain('LoRAs › style/anime')
     expect(body().get('[data-group="search"]').text()).toContain('Search everywhere for “anim”')
 
     await type('proxy')
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    await flushPromises()
-    expect(groups()).toEqual(['settings'])
+    await vi.waitFor(() => expect(groups()).toEqual(['settings']))
   })
 
   it('moves the highlight with the arrow keys and runs the highlighted entry on Enter', async () => {
