@@ -1,5 +1,6 @@
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { createMemoryHistory, createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { basePaths } from '@/utils/basePath'
+import { embedStartRoute, isEmbedded, readEmbedRoute, rememberEmbedRoute } from '@/utils/embed'
 import type { LibraryPrefix } from '@/api/types'
 import { LIBRARIES } from '@/config/libraries'
 import type { MessageKey } from '@/i18n'
@@ -87,9 +88,17 @@ export const routes: RouteRecordRaw[] = [
   { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/pages/NotFoundPage.vue'), meta: { layout: 'content' } },
 ]
 
+/**
+ * The app's router. Inside ComfyUI's MooBox LM panel (embed mode, utils/embed.ts) the history lives in memory, so the
+ * Back button of the ComfyUI tab is not filled with the manager's pages, and every page is remembered for the next
+ * time the panel opens.
+ */
 export function createAppRouter() {
-  return createRouter({
-    history: createWebHistory(basePaths().appPath),
-    routes,
-  })
+  const base = basePaths().appPath
+  if (!isEmbedded()) return createRouter({ history: createWebHistory(base), routes })
+  const history = createMemoryHistory(base)
+  history.replace(embedStartRoute(window.location, base, readEmbedRoute()))
+  const router = createRouter({ history, routes })
+  router.afterEach((to) => rememberEmbedRoute(to.fullPath))
+  return router
 }

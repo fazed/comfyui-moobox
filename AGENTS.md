@@ -6,6 +6,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout of this pack and how to ad
 - Never import, copy or load another pack's private code (Python, JavaScript, CSS or bundles); use only ComfyUI's public interfaces. Third-party code that ships in this pack is listed in THIRD_PARTY.md.
 - Keep node IDs and saved widget names stable. New nodes use V3 schemas.
 - The canvas side talks to the manager through its local HTTP routes and the `moobox_lm.*` events only. Browser links open `lm-ui/` pages in a new tab; never change the originating canvas tab.
+- MooBox LM may also show inside ComfyUI, as the sidebar panel and the overlay of `web/embedpanel.js`: an iframe of `lm-ui/?embed=1`. The canvas side only creates and removes that frame; it never reads or writes the frame's document or storage and exchanges no messages with it. The frame is removed, not hidden, when the panel or overlay closes, because the app pauses its refreshing only while the whole browser tab is hidden. In embed mode the app keeps its navigation out of the tab's history and never navigates the canvas tab.
 - The manager is on by default and `MOOBOX_MANAGER=0` switches it off. Every node, and the native ComfyUI loader, must keep working when it is off.
 - Keep trigger selections, including temporarily absent groups, in workflow widget state.
 - Nodes make no Internet requests and never write to model files. The tag list download is the only node-side exception and runs only when the user clicks Download in the tag autocomplete settings.

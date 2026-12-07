@@ -5,6 +5,7 @@ The single-page app of MooBox LM: Vue 3, Vite, TypeScript and Tailwind CSS v4. T
 work behind a reverse-proxy prefix and when the pack folder has another name. The app only talks to the manager's `/api/lm/...` routes.
 
 Open it at `http://<comfyui-host>:<port>/lm-ui/`, from the MooBox LM button in the ComfyUI top bar, or from the node links.
+The button and the MooBox LM sidebar tab show the app inside ComfyUI, in a frame (see "Embed mode" below).
 An unbuilt `ui/dist` answers with a page that says how to build it.
 
 ## Layout
@@ -20,6 +21,20 @@ An unbuilt `ui/dist` answers with a page that says how to build it.
 | `src/themes/`, `src/styles/`, `src/assets/fonts/` | Design tokens, themes and the bundled Geist fonts (SIL OFL, see `../THIRD_PARTY.md`). |
 | `tests/` | Vitest tests (jsdom). |
 | `scripts/` | `vue-tsc.cjs` (type check) and `source-hash.cjs` (fingerprint of the sources, kept in `dist/source-hash.txt`). |
+
+## Embed mode
+
+`web/embedpanel.js` loads the app as `lm-ui/?embed=1` in an iframe: the sidebar panel (narrow, so the phone layout) and the overlay.
+`src/utils/embed.ts` switches embed mode on when that flag is set and the page really sits in a frame. Then:
+
+- the router keeps its history in memory (`src/router.ts`). A frame that navigates would add its pages to the history of the ComfyUI
+  tab, and the Back button there would walk through the manager;
+- the frame's own address never changes, so the last route is kept in sessionStorage (`lm-ui.embed.route`, one per browser tab) and
+  opened again when the frame is loaded at the app root. The frame is removed whenever its panel closes;
+- the status bar, and the More sheet of the phone layout, end with **Open in a browser tab**: the current page without the flag.
+
+The app exchanges nothing with the page around it. Links made by the router keep the real address, so opening one in a new tab gives
+the normal app.
 
 ## Commands
 

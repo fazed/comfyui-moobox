@@ -1,0 +1,14 @@
+/* MooBox LM inside ComfyUI (embedpanel.js): the web app in a frame, as a sidebar panel and as an overlay. */
+.mb-embed-frame { display: block; flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; border: 0; background: var(--mb-bg); }
+/* The sidebar gives the panel its height; the minimum covers a container without one. */
+.mb-embed-panel { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 60vh; }
+
+.mb-embed-backdrop { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 3vh 3vw; background: var(--mb-overlay-bg); }
+.mb-embed-dialog { display: flex; flex-direction: column; width: 100%; height: 100%; max-width: 1800px; overflow: hidden; color: var(--mb-text); background: var(--mb-bg); border: 1px solid var(--mb-line); border-radius: var(--mb-r-l); box-shadow: var(--mb-shadow); font: 13px/1.4 system-ui, sans-serif; outline: none; }
+.mb-embed-header { display: flex; align-items: center; gap: 8px; flex: none; min-height: 36px; padding: 2px 6px 2px 12px; border-bottom: 1px solid var(--mb-line); }
+.mb-embed-header .mb-logo { width: 16px; height: 16px; }
+.mb-embed-title { flex: 1 1 auto; min-width: 0; overflow: hidden; font-size: 13px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 720px) {
+  .mb-embed-backdrop { padding: 0; }
+  .mb-embed-dialog { border: 0; border-radius: 0; }
+}
