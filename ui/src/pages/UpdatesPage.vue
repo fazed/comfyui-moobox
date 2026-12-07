@@ -198,7 +198,7 @@ function rowIgnoreBusy(group: UpdateGroup, candidate: UpdateCandidate): boolean 
   return ignore.isBusy({ modelId: group.modelId, versionId: null }) || ignore.isBusy({ modelId: group.modelId, versionId: candidate.versionId })
 }
 const hiddenCount = computed(() => overview.value?.totals.hidden ?? 0)
-const checkedText = computed(() => checkedAgoText(overview.value?.oldestCheckedAt ?? null))
+const checkedText = computed(() => checkedAgoText(overview.value?.newestCheckedAt ?? null))
 const unchecked = computed(() => overview.value?.unchecked ?? 0)
 /** Nothing of this type was ever checked: an empty list means "unknown", not "up to date". */
 const neverChecked = computed(() => !!overview.value && !overview.value.oldestCheckedAt && unchecked.value > 0)
