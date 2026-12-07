@@ -1,4 +1,5 @@
-"""Preset stacks: named lists of LoRAs with model and CLIP strength, an on/off flag and optional trigger word choices, kept in manager.db. No aiohttp or ComfyUI imports."""
+"""Preset stacks: named lists of LoRAs with model and CLIP strength, an on/off flag and optional trigger word choices, plus a pin, tags and the time of the
+last use per stack, kept in manager.db. No aiohttp or ComfyUI imports."""
 from __future__ import annotations
 
 import asyncio
@@ -20,6 +21,9 @@ MAX_NAME = 100
 MAX_ADD = 1000
 MAX_GROUPS = 500
 MAX_WORD = 1000
+MAX_TAGS = 20
+MAX_TAG = 40
+MAX_PREVIEWS = 3
 ID = re.compile(r"^[0-9a-f]{32}$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -37,6 +41,33 @@ def name_of(value) -> str:
     if not 1 <= len(name) <= MAX_NAME:
         raise invalid(f"name must be 1 to {MAX_NAME} characters.")
     return name
+
+
+def tags_of(value) -> list[str]:
+    """The tags of a stack, trimmed; a tag that repeats an earlier one (whatever the case) is dropped."""
+    if not isinstance(value, list) or not all(isinstance(tag, str) for tag in value):
+        raise invalid("tags must be a list of texts.")
+    tags, seen = [], set()
+    for tag in value:
+        tag = " ".join(tag.split())
+        if tag and tag.casefold() not in seen:
+            seen.add(tag.casefold())
+            tags.append(tag)
+    if len(tags) > MAX_TAGS or any(len(tag) > MAX_TAG for tag in tags):
+        raise invalid(f"A stack takes at most {MAX_TAGS} tags of at most {MAX_TAG} characters.", "too_many_tags" if len(tags) > MAX_TAGS else "invalid_parameter")
+    return tags
+
+
+def pinned_of(value) -> bool:
+    if not isinstance(value, bool):
+        raise invalid("pinned must be true or false.")
+    return value
+
+
+def moment(value, key: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise invalid(f"{key} must be a finite number.")
+    return float(value)
 
 
 def strength(entry: dict, key: str) -> float:
@@ -136,7 +167,29 @@ def item_of(row, matcher: Matcher) -> dict:
                         "model_name": found["model_name"] if found else "", "base_model": found["base_model"] if found else "",
                         "preview_url": preview_link(found["preview_path"], found["preview_mtime_ns"]) if found else "",
                         "trigger_words": words_of(matcher, found) if found else []})
-    return {"id": row["id"], "name": row["name"], "created": row["created"], "modified": row["modified"], "revision": row["revision"], "entries": entries}
+    return {"id": row["id"], "name": row["name"], "created": row["created"], "modified": row["modified"], "revision": row["revision"], **extras(row),
+            "previews": previews_of(matcher, entries), "entries": entries}
+
+
+def extras(row) -> dict:
+    return {"pinned": bool(row["pinned"]), "tags": json.loads(row["tags"]), "last_used": row["last_used"]}
+
+
+def previews_of(matcher: Matcher, entries: list[dict]) -> list[dict]:
+    """The previews of the first switched-on LoRAs that are in the library, for the stack list: the link ('' without a preview) and the levels the
+    lists hide (`nsfw`) and blur (`nsfw_level`) by."""
+    previews = []
+    for entry in entries:
+        found = resolve(matcher, entry) if entry["active"] else None
+        if found is None:
+            continue
+        levels = matcher.connection.execute("SELECT nsfw, json_extract(item, '$.preview_nsfw_level') AS level FROM models WHERE library = 'loras' AND file_path = ?",
+                                            (found["file_path"],)).fetchone()
+        previews.append({"url": preview_link(found["preview_path"], found["preview_mtime_ns"]), "nsfw": levels["nsfw"] if levels else 0,
+                         "nsfw_level": (levels["level"] if levels else 0) or 0})
+        if len(previews) == MAX_PREVIEWS:
+            break
+    return previews
 
 
 class StackService:
@@ -151,7 +204,7 @@ class StackService:
             for row in connection.execute("SELECT * FROM lora_stacks ORDER BY key_name, id"):
                 entries = json.loads(row["entries"])
                 stacks.append({"id": row["id"], "name": row["name"], "count": len(entries), "missing": sum(resolve(matcher, entry) is None for entry in entries),
-                               "revision": row["revision"], "modified": row["modified"]})
+                               "revision": row["revision"], "modified": row["modified"], **extras(row), "previews": previews_of(matcher, entries)})
             return stacks
         return await self.library.read(work)
 
@@ -182,22 +235,22 @@ class StackService:
             return await self.library.read(run)
 
     async def create(self, body: dict) -> dict:
-        """A new stack; `id` and `created` are given back by the delete answer, so an undone delete keeps the stack's identity."""
+        """A new stack; `id`, `created` and `last_used` are given back by the delete answer, so an undone delete keeps the stack's identity and history."""
         name, entries = name_of(body.get("name")), entries_of(body.get("entries", []))
+        pinned, tags = pinned_of(body.get("pinned", False)), tags_of(body.get("tags", []))
         stack_id, now = body.get("id"), self.clock()
         if stack_id is not None and not (isinstance(stack_id, str) and ID.match(stack_id)):
             raise invalid("id must be 32 hex characters.")
-        created = body.get("created", now)
-        if isinstance(created, bool) or not isinstance(created, (int, float)) or not math.isfinite(created):
-            raise invalid("created must be a finite number.")
+        created = moment(body.get("created", now), "created")
+        last_used = moment(body["last_used"], "last_used") if body.get("last_used") is not None else None
 
         def work(connection):
             new_id = stack_id or secrets.token_hex(16)
             if connection.execute("SELECT 1 FROM lora_stacks WHERE id = ?", (new_id,)).fetchone():
                 raise invalid("A stack with this id already exists.", "id_taken", 409)
             self.check_name(connection, name)
-            connection.execute("INSERT INTO lora_stacks (id, name, key_name, created, modified, revision, entries) VALUES (?, ?, ?, ?, ?, 1, ?)",
-                               (new_id, name, name.casefold(), created, now, json.dumps(entries, ensure_ascii=False)))
+            connection.execute("INSERT INTO lora_stacks (id, name, key_name, created, modified, revision, entries, pinned, tags, last_used) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)",
+                               (new_id, name, name.casefold(), created, now, json.dumps(entries, ensure_ascii=False), int(pinned), json.dumps(tags, ensure_ascii=False), last_used))
             return new_id
         return await self.write(work)
 
@@ -207,6 +260,8 @@ class StackService:
             raise invalid("revision must be an integer.")
         name = name_of(body["name"]) if "name" in body else None
         entries = entries_of(body["entries"]) if "entries" in body else None
+        pinned = pinned_of(body["pinned"]) if "pinned" in body else None
+        tags = tags_of(body["tags"]) if "tags" in body else None
 
         def work(connection):
             row = self.row(connection, stack_id)
@@ -216,10 +271,26 @@ class StackService:
                 raise error
             new_name = row["name"] if name is None else name
             self.check_name(connection, new_name, stack_id)
-            connection.execute("UPDATE lora_stacks SET name = ?, key_name = ?, entries = ?, modified = ?, revision = revision + 1 WHERE id = ?",
-                               (new_name, new_name.casefold(), row["entries"] if entries is None else json.dumps(entries, ensure_ascii=False), self.clock(), stack_id))
+            # A pin or a tag is not an edit of the stack: the revision stays, so no Load LoRA Stack node reports "changed in library" for it.
+            edited = name is not None or entries is not None
+            connection.execute("UPDATE lora_stacks SET name = ?, key_name = ?, entries = ?, pinned = ?, tags = ?, modified = ?, revision = revision + ? WHERE id = ?",
+                               (new_name, new_name.casefold(), row["entries"] if entries is None else json.dumps(entries, ensure_ascii=False),
+                                row["pinned"] if pinned is None else int(pinned), row["tags"] if tags is None else json.dumps(tags, ensure_ascii=False),
+                                self.clock() if edited else row["modified"], int(edited), stack_id))
             return stack_id
         return await self.write(work)
+
+    async def used(self, stack_id: str) -> dict:
+        """Note that the stack was used now (sent to ComfyUI, or taken into a Load LoRA Stack node). Not an edit: the revision and `modified` stay, so an
+        open editor never gets a conflict from it."""
+        def work(connection):
+            self.row(connection, stack_id)
+            now = self.clock()
+            connection.execute("UPDATE lora_stacks SET last_used = ? WHERE id = ?", (now, stack_id))
+            connection.commit()
+            return {"last_used": now}
+        async with self.lock:
+            return await self.library.read(work)
 
     async def add(self, stack_id: str, body: dict) -> dict:
         """Append library LoRAs by file path at strength 1/1, switched on; duplicates, unknown paths and the ones past 64 are skipped and named."""
@@ -255,6 +326,7 @@ class StackService:
         return {"stack": stack, "added": added, "skipped": skipped}
 
     async def duplicate(self, stack_id: str) -> dict:
+        """A copy with the LoRAs and tags; it starts not pinned and never used."""
         def work(connection):
             row = self.row(connection, stack_id)
             taken = {key for (key,) in connection.execute("SELECT key_name FROM lora_stacks")}
@@ -266,18 +338,18 @@ class StackService:
                     break
                 number += 1
             new_id, now = secrets.token_hex(16), self.clock()
-            connection.execute("INSERT INTO lora_stacks (id, name, key_name, created, modified, revision, entries) VALUES (?, ?, ?, ?, ?, 1, ?)",
-                               (new_id, name, name.casefold(), now, now, row["entries"]))
+            connection.execute("INSERT INTO lora_stacks (id, name, key_name, created, modified, revision, entries, tags) VALUES (?, ?, ?, ?, ?, 1, ?, ?)",
+                               (new_id, name, name.casefold(), now, now, row["entries"], row["tags"]))
             return new_id
         return await self.write(work)
 
     async def delete(self, stack_id: str) -> dict:
-        """Remove a stack and answer what `create` needs to put it back (id, name, created, entries)."""
+        """Remove a stack and answer what `create` needs to put it back (id, name, created, entries, pin, tags, last use)."""
         def work(connection):
             row = self.row(connection, stack_id)
             connection.execute("DELETE FROM lora_stacks WHERE id = ?", (stack_id,))
             connection.commit()
-            return {"id": row["id"], "name": row["name"], "created": row["created"], "entries": json.loads(row["entries"])}
+            return {"id": row["id"], "name": row["name"], "created": row["created"], "entries": json.loads(row["entries"]), **extras(row)}
         async with self.lock:
             return await self.library.read(work)
 

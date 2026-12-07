@@ -69,7 +69,7 @@ async function harness(fetchApi, manager = false) {
   let found = manager === true;
   const bridge = { managerAvailable: () => Promise.resolve(manager).then((value) => (found = value)), managerFound: () => found, registerLoraHandler() {} };
   const extensions = {};
-  const api = { fetchApi: (path, options) => { requests.push({ path, signal: options?.signal }); return fetchApi(path, options); }, apiURL: (path) => path };
+  const api = { fetchApi: (path, options) => { requests.push({ path, signal: options?.signal, ...(options?.method ? { method: options.method, headers: options.headers } : {}) }); return fetchApi(path, options); }, apiURL: (path) => path };
   const common = {
     '../../scripts/app.js': { app: { registerExtension: (value) => { extensions[value.name] = value; } } },
     '../../scripts/api.js': { api },
@@ -160,7 +160,9 @@ test('Refresh replaces the snapshot as one undoable change and clears the badge'
   await tick();
   labelled(widget.element, 'Refresh from MooBox LM').click();
   await tick();
-  assert.equal(requests.length, 2);
+  // The check on load is not a use; the Refresh that took the stack into the node is, and says so once.
+  assert.deepEqual(requests.map((item) => [item.method ?? 'GET', item.path]), [['GET', `/lm/stacks/${SNAPSHOT.id}`], ['GET', `/lm/stacks/${SNAPSHOT.id}`], ['POST', `/lm/stacks/${SNAPSHOT.id}/used`]]);
+  assert.equal(requests[2].headers['X-LM-Client'], 'moobox-canvas');
   assert.equal(changes(), 1);
   assert.deepEqual(JSON.parse(widget.value), { id: SNAPSHOT.id, name: 'Portrait', revision: 3, loras: [
     { name: 'moved/film.safetensors', strength: 0.7, clipStrength: 0.7, active: true },
@@ -173,7 +175,7 @@ test('Refresh replaces the snapshot as one undoable change and clears the badge'
 
 test('a deleted stack or a failing manager keeps the snapshot and shows a short note', async () => {
   let reply = () => answer({ success: false }, 404);
-  const { widget, configure, changes } = await harness(async () => reply(), true);
+  const { widget, configure, changes, requests } = await harness(async () => reply(), true);
   configure(SNAPSHOT);
   await tick();
   assert.ok(texts(widget.element).includes('not in library'));
@@ -181,12 +183,28 @@ test('a deleted stack or a failing manager keeps the snapshot and shows a short 
   await tick();
   assert.deepEqual(JSON.parse(widget.value), SNAPSHOT);
   assert.equal(changes(), 0);
+  assert.ok(requests.every((item) => !item.method));
   reply = () => { throw new Error('offline'); };
   labelled(widget.element, 'Refresh from MooBox LM').click();
   await tick();
   assert.deepEqual(JSON.parse(widget.value), SNAPSHOT);
   assert.ok(texts(widget.element).includes('MooBox LM did not answer; the saved copy is used.'));
   widget.onRemove();
+});
+
+test('a failing "used" call changes nothing in the node and shows no error', async () => {
+  for (const failure of [() => { throw new Error('offline'); }, async () => { throw new Error('offline'); }, async () => answer({ success: false }, 403)]) {
+    const { widget, configure, changes } = await harness((path, options) => options?.method === 'POST' ? failure() : Promise.resolve(answer(detail(3))), true);
+    configure(SNAPSHOT);
+    await tick();
+    labelled(widget.element, 'Refresh from MooBox LM').click();
+    await tick();
+    await tick();
+    assert.equal(changes(), 1);
+    assert.equal(JSON.parse(widget.value).revision, 3);
+    assert.ok(texts(widget.element).includes('Refreshed Portrait from MooBox LM.'));
+    widget.onRemove();
+  }
 });
 
 test('the chooser lists the stacks when opened and a pick loads one', async () => {
@@ -202,7 +220,7 @@ test('the chooser lists the stacks when opened and a pick loads one', async () =
   assert.ok(texts(choice).includes('2 LoRAs, 1 missing'));
   choice.click();
   await tick();
-  assert.deepEqual(requests.map((item) => item.path), ['/lm/stacks', `/lm/stacks/${SNAPSHOT.id}`]);
+  assert.deepEqual(requests.map((item) => item.path), ['/lm/stacks', `/lm/stacks/${SNAPSHOT.id}`, `/lm/stacks/${SNAPSHOT.id}/used`]);
   assert.equal(JSON.parse(widget.value).revision, 3);
   assert.equal(document.body.children.length, 0);
   assert.equal(listeners.size, 0);

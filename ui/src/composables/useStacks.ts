@@ -17,7 +17,8 @@ import { t } from '@/i18n'
 export const STACK_UNDO_MS = 30_000
 
 function summaryOf(stack: Stack): StackSummary {
-  return { id: stack.id, name: stack.name, count: stack.entries.length, missing: stack.entries.filter((entry) => entry.missing).length, revision: stack.revision, modified: stack.modified }
+  const { id, name, revision, modified, pinned, tags, last_used, previews } = stack
+  return { id, name, count: stack.entries.length, missing: stack.entries.filter((entry) => entry.missing).length, revision, modified, pinned, tags, last_used, previews }
 }
 
 /** Entries whose CLIP strength differs from the model strength start unlinked. */
@@ -41,6 +42,8 @@ export function useStacks() {
 
   let inflight: Promise<void> | null = null
   let pending = false
+  /** What of the open stack changed since the last save; only that is sent, so a pin set in another tab is not undone by an edit here. */
+  const dirty = new Set<'entries' | 'pinned' | 'tags'>()
   let undoToast: number | null = null
 
   function setCurrent(stack: Stack | null): void {
@@ -89,8 +92,15 @@ export function useStacks() {
       while (pending && current.value) {
         pending = false
         const draft = current.value
+        const changed = new Set(dirty)
+        dirty.clear()
         try {
-          const saved = await stacksApi.update(draft.id, { revision: draft.revision, entries: draft.entries.map(storedEntry) })
+          const saved = await stacksApi.update(draft.id, {
+            revision: draft.revision,
+            ...(changed.has('entries') && { entries: draft.entries.map(storedEntry) }),
+            ...(changed.has('pinned') && { pinned: draft.pinned }),
+            ...(changed.has('tags') && { tags: draft.tags }),
+          })
           // A change made meanwhile keeps the local copy; it goes out next with the new revision.
           if (pending && current.value?.id === saved.id) {
             current.value = { ...current.value, revision: saved.revision }
@@ -101,6 +111,7 @@ export function useStacks() {
           }
         } catch (err) {
           pending = false
+          dirty.clear()
           if (errorCode(err) === 'revision_conflict') toasts.warning(t('stacks.conflict'))
           else toasts.error(t('stacks.saveFailed', { error: (err as Error).message }))
           await Promise.all([loadList(), stacksApi.get(draft.id).then(setCurrent, () => setCurrent(null))])
@@ -113,8 +124,42 @@ export function useStacks() {
 
   /** Applies a change to the open stack's entries and saves it. */
   function edit(change: (entries: StackEntryDetail[]) => StackEntryDetail[]): Promise<void> {
+    return current.value ? save({ entries: change(current.value.entries) }) : Promise.resolve()
+  }
+
+  /** Pins or unpins the open stack, or sets its tags; saved in the queue of the edits, but the manager keeps the revision for it. */
+  function mark(change: { pinned?: boolean; tags?: string[] }): Promise<void> {
+    return save(change)
+  }
+
+  /**
+   * The pin of a stack in the list. The open one goes through its own save queue; another one is saved with the
+   * revision of its list row, and a stale row (changed in another tab) loads the list again.
+   */
+  async function togglePin(id: string): Promise<void> {
+    if (current.value?.id === id) return mark({ pinned: !current.value.pinned })
+    const row = stacks.value.find((entry) => entry.id === id)
+    if (!row) return
+    try {
+      const saved = summaryOf(await stacksApi.update(id, { revision: row.revision, pinned: !row.pinned }))
+      stacks.value = stacks.value.map((entry) => (entry.id === id ? saved : entry))
+    } catch (err) {
+      if (errorCode(err) === 'revision_conflict') toasts.warning(t('stacks.conflict'))
+      else toasts.error(t('stacks.saveFailed', { error: (err as Error).message }))
+      await loadList()
+    }
+  }
+
+  /** The stack was sent to ComfyUI just now: the list and the header show it without loading again. */
+  function markUsed(id: string, time: number): void {
+    if (current.value?.id === id) current.value = { ...current.value, last_used: time }
+    stacks.value = stacks.value.map((entry) => (entry.id === id ? { ...entry, last_used: time } : entry))
+  }
+
+  function save(change: Partial<Pick<Stack, 'entries' | 'pinned' | 'tags'>>): Promise<void> {
     if (!current.value) return Promise.resolve()
-    current.value = { ...current.value, entries: change(current.value.entries) }
+    current.value = { ...current.value, ...change }
+    for (const key of Object.keys(change) as (keyof typeof change)[]) dirty.add(key)
     pending = true
     // `saving` drops in the same tick the loop ends, so a change after that starts a new loop instead of being lost.
     if (!saving.value) {
@@ -303,6 +348,9 @@ export function useStacks() {
     select,
     reload,
     edit,
+    mark,
+    togglePin,
+    markUsed,
     updateEntry,
     setStrength,
     setClipStrength,

@@ -226,6 +226,7 @@
     {"method": "GET", "path": "stacks/{id}/syntax", "state": "built", "client": "none"},
     {"method": "POST", "path": "stacks/{id}/update", "state": "built", "client": "none"},
     {"method": "POST", "path": "stacks/{id}/add", "state": "built", "client": "none"},
+    {"method": "POST", "path": "stacks/{id}/used", "state": "built", "client": "none"},
     {"method": "POST", "path": "stacks/{id}/duplicate", "state": "built", "client": "none"},
     {"method": "POST", "path": "stacks/{id}/delete", "state": "built", "client": "none"},
     {"method": "GET", "path": "check-updates", "state": "never", "client": "ui"}

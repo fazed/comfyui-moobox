@@ -235,6 +235,8 @@ export function useSendToWorkflow() {
       try {
         await workflowApi.updateLoraCode(buildUpdateLoraCodeBody(code, options.mode, chosen, targets, registry.client_id))
         toasts.success(t(`stacks.sent.${options.mode}`))
+        // ComfyUI took the stack: only now it counts as used. The send stays a success when this note fails.
+        await stacksApi.used(stackId).catch(() => undefined)
         return true
       } catch (error) {
         if (errorCode(error) !== 'tab_changed') {

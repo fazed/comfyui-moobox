@@ -83,6 +83,17 @@ def add_download_columns(connection) -> None:
                 connection.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
 
+STACK_COLUMNS = (("pinned", "INTEGER NOT NULL DEFAULT 0"), ("tags", "TEXT NOT NULL DEFAULT '[]'"), ("last_used", "REAL"))
+
+
+def add_stack_columns(connection) -> None:
+    """Pin, tags and last use of the preset stacks; safe to run on a table that has them. Older rows read as not pinned, no tags, never used."""
+    present = {row[1] for row in connection.execute("PRAGMA table_info(lora_stacks)")}
+    for name, kind in STACK_COLUMNS:
+        if name not in present:
+            connection.execute(f"ALTER TABLE lora_stacks ADD COLUMN {name} {kind}")
+
+
 STATIC_TABLES = """
 CREATE TABLE IF NOT EXISTS hashes (path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, sha256 TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS usage (library TEXT NOT NULL, sha256 TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, last_used TEXT, last_sent REAL, PRIMARY KEY (library, sha256));
@@ -139,7 +150,8 @@ CREATE TABLE IF NOT EXISTS wc_values (
     PRIMARY KEY (model_id, source_key, position));
 CREATE TABLE IF NOT EXISTS wc_activation (path_key TEXT PRIMARY KEY, active INTEGER NOT NULL, namespace TEXT NOT NULL, aliases TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS wc_activation_active ON wc_activation (active);
-CREATE TABLE IF NOT EXISTS lora_stacks (id TEXT PRIMARY KEY, name TEXT NOT NULL, key_name TEXT NOT NULL UNIQUE, created REAL NOT NULL, modified REAL NOT NULL, revision INTEGER NOT NULL, entries TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS lora_stacks (id TEXT PRIMARY KEY, name TEXT NOT NULL, key_name TEXT NOT NULL UNIQUE, created REAL NOT NULL, modified REAL NOT NULL, revision INTEGER NOT NULL, entries TEXT NOT NULL,
+    pinned INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '[]', last_used REAL);
 INSERT OR IGNORE INTO kv (key, value) VALUES ('wildcards_revision', '0');
 """
 
@@ -177,6 +189,7 @@ class Database:
             connection.execute("PRAGMA synchronous = NORMAL")
             connection.executescript(STATIC_TABLES)
             add_download_columns(connection)
+            add_stack_columns(connection)
             version = connection.execute("PRAGMA user_version").fetchone()[0]
             upgraded = False
             if version == 1:

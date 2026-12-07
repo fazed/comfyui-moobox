@@ -19,8 +19,18 @@ async function stackJson(path, signal) {
   return response.json();
 }
 
+// Tells MooBox LM that the stack was taken into a node (its "last used" time). The node never waits for it and works the same when it fails.
+async function noteUsed(id) {
+  try {
+    await api.fetchApi(`/lm/stacks/${encodeURIComponent(id)}/used`, { method: "POST", headers: { "X-LM-Client": "moobox-canvas" } });
+  } catch {
+    // Only the sort order "Last used" of MooBox LM misses this use.
+  }
+}
+
 // The node runs from the snapshot saved in this widget. The manager is asked only when the node is created or loaded
-// (to compare revisions), when the stack list opens and on Refresh; a new snapshot replaces the old one only on a pick or Refresh.
+// (to compare revisions), when the stack list opens and on Refresh; a new snapshot replaces the old one only on a pick or Refresh,
+// and only then the manager is told that the stack was used.
 function stackWidget(node, name) {
   let state = readStack(EMPTY_STACK), status = UNKNOWN, manager = managerFound(), probed = manager, disposed = false, request;
   const root = element("div", "mb mb-stack");
@@ -63,6 +73,7 @@ function stackWidget(node, name) {
       return;
     }
     replace(snapshotOf(stack));
+    noteUsed(stack.id);
     status = libraryStatus(state, stack);
     render();
     say(`${refresh ? "Refreshed" : "Loaded"} ${stack.name} from MooBox LM.`);

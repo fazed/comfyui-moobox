@@ -47,9 +47,12 @@ overview and the table of inputs and outputs.
   library and copies the picked one into the node; the node runs from that copy (the `stack` value: id,
   name, revision and the LoRAs with strengths, on/off and their trigger word choices), never from the manager, so it also works with
   `MOOBOX_MANAGER=0`, in API prompts and gives the same result later. When the workflow loads, the node
-  compares the copy with the library once: **changed in library** means the stack was edited there,
+  compares the copy with the library once: **changed in library** means the stack was edited there
+  (its LoRAs, strengths, word choices or name; a pin or a tag is not an edit),
   **not in library** that it was deleted, **missing** that a LoRA file is not found. Nothing changes until
-  you press **Refresh from MooBox LM** (undo restores the old copy). **Edit** opens the stack in MooBox LM
+  you press **Refresh from MooBox LM** (undo restores the old copy). **Choose** and **Refresh** also tell the
+  manager that the stack was used now, for the order **Last used** on the Preset Stacks page; that is not an
+  edit and the node works the same when the manager does not answer. **Edit** opens the stack in MooBox LM
   in a new tab. LoRAs that are off are not applied and not passed on. `model` and `clip` are optional.
   There are two ways to wire it, and a stack should use only one of them. **A:** connect `model` and
   `clip` and use the node's `MODEL` and `CLIP` from there on; chain several stacks through them. `LORA_STACK`
@@ -63,7 +66,7 @@ overview and the table of inputs and outputs.
   nodes of other packs that take three values per row cannot use it. A connected
   `lora_stack` comes first and is passed on, not applied. `trigger_words` holds the words switched on for
   each LoRA on the Preset Stacks page of MooBox LM (open a row's **words** to switch groups and single
-  words); a LoRA without choices outputs all words of its file, and words added to the file later start on.
+  words, or all of them at once; the bar **Trigger words output** at the bottom of the stack shows the resulting text); a LoRA without choices outputs all words of its file, and words added to the file later start on.
   The node shows **N words off** on a LoRA with words switched off; words are chosen in MooBox LM, not in the
   node, and **Refresh** brings changed choices into the copy. Choices for words the file no longer has are
   kept until you press **Forget them**. `loaded_loras` works like the loader's. Sending a stack to a LoRA Loader node (Quick Pick or **Send

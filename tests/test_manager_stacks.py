@@ -1,6 +1,10 @@
-"""Preset stacks on the LoRAs of stacks_tree.json: CRUD, limits, revisions, resolving by sha256 and by name, trigger word choices, syntax, add and the write guard."""
+"""Preset stacks on the LoRAs of stacks_tree.json: CRUD, limits, revisions, resolving by sha256 and by name, trigger word choices, syntax, add, pin, tags,
+last use, list previews and the write guard."""
 import os
+import sqlite3
 import unittest
+
+from manager.core.db import add_stack_columns
 
 from library_support import fixture
 from recipes_support import RecipeCase
@@ -38,7 +42,8 @@ class Crud(StackCase):
         await self.create({"name": "Anime"})
         _, body = await self.get("stacks")
         self.assertEqual([(item["name"], item["count"], item["missing"], item["revision"]) for item in body["stacks"]], [("Anime", 0, 0, 1), ("Portrait", 1, 0, 1)])
-        self.assertEqual(set(body["stacks"][0]), {"id", "name", "count", "missing", "revision", "modified"})
+        self.assertEqual(set(body["stacks"][0]), {"id", "name", "count", "missing", "revision", "modified", "pinned", "tags", "last_used", "previews"})
+        self.assertEqual([(item["pinned"], item["tags"], item["last_used"]) for item in body["stacks"]], [(False, [], None)] * 2)
 
         self.now += 5
         response, body = await self.post(f"stacks/{stack['id']}/update", {"revision": 1, "name": "Portraits", "entries": [{"name": "styles/ink_wash.safetensors", "active": False}]})
@@ -52,7 +57,7 @@ class Crud(StackCase):
 
         response, body = await self.post(f"stacks/{stack['id']}/delete")
         self.assertEqual(response.status, 200, body)
-        self.assertEqual(body["stack"], {"id": stack["id"], "name": "portraits", "created": stack["created"],
+        self.assertEqual(body["stack"], {"id": stack["id"], "name": "portraits", "created": stack["created"], "pinned": False, "tags": [], "last_used": None,
                                          "entries": [{"sha256": "", "name": "styles/ink_wash.safetensors", "strength": 1.0, "clip_strength": 1.0, "active": False}]})
         response, missing = await self.get(f"stacks/{stack['id']}")
         self.assertEqual((response.status, missing["code"]), (404, "not_found"))
@@ -224,6 +229,98 @@ class Add(StackCase):
         for bad in ({}, {"file_paths": []}, {"file_paths": [""]}, {"file_paths": "x"}):
             response, answer = await self.post(f"stacks/{stack['id']}/add", bad)
             self.assertEqual((response.status, answer["code"]), (400, "invalid_parameter"), bad)
+
+
+class Organising(StackCase):
+    async def test_pin_and_tags_need_the_revision_and_keep_it(self):
+        self.now = 1_700_000_100.0
+        stack = await self.create({"name": "P", "pinned": True, "tags": ["  Anime ", "pony   chars", "ANIME", ""]})
+        self.assertEqual((stack["pinned"], stack["tags"], stack["last_used"], stack["revision"]), (True, ["Anime", "pony chars"], None, 1))
+        self.now += 5
+        response, body = await self.post(f"stacks/{stack['id']}/update", {"revision": 1, "pinned": False})
+        self.assertEqual(response.status, 200, body)
+        # Not an edit: a Load LoRA Stack node that holds revision 1 must not report "changed in library" for a pin or a tag.
+        self.assertEqual((body["stack"]["pinned"], body["stack"]["tags"], body["stack"]["revision"], body["stack"]["modified"]), (False, ["Anime", "pony chars"], 1, stack["modified"]))
+        response, body = await self.post(f"stacks/{stack['id']}/update", {"revision": 1, "tags": ["style"]})
+        self.assertEqual((response.status, body["stack"]["tags"], body["stack"]["pinned"], body["stack"]["revision"]), (200, ["style"], False, 1))
+        response, body = await self.post(f"stacks/{stack['id']}/update", {"revision": 1, "pinned": True, "entries": []})
+        self.assertEqual((response.status, body["stack"]["pinned"], body["stack"]["revision"], body["stack"]["modified"]), (200, True, 2, self.now))
+        response, body = await self.post(f"stacks/{stack['id']}/update", {"revision": 2, "name": "P1"})
+        self.assertEqual((response.status, body["stack"]["revision"]), (200, 3))
+        response, body = await self.post(f"stacks/{stack['id']}/update", {"revision": 2, "pinned": True})
+        self.assertEqual((response.status, body["code"]), (409, "revision_conflict"))
+        for bad, code in (({"pinned": "yes"}, "invalid_parameter"), ({"tags": [1]}, "invalid_parameter"), ({"tags": ["x" * 41]}, "invalid_parameter"),
+                          ({"tags": [f"t{index}" for index in range(21)]}, "too_many_tags")):
+            response, body = await self.post(f"stacks/{stack['id']}/update", {"revision": 3, **bad})
+            self.assertEqual((response.status, body["code"]), (400, code), bad)
+        response, body = await self.post(f"stacks/{stack['id']}/update", {"revision": 3, "tags": [f"t{index}" for index in range(20)] + ["T0"], "name": "P2"})
+        self.assertEqual((response.status, len(body["stack"]["tags"]), body["stack"]["name"]), (200, 20, "P2"))
+        _, body = await self.get("stacks")
+        self.assertEqual((body["stacks"][0]["pinned"], len(body["stacks"][0]["tags"])), (True, 20))
+
+    async def test_used_sets_the_time_and_is_not_an_edit(self):
+        self.now = 1_700_000_100.0
+        stack = await self.create({"name": "U"})
+        self.now += 60
+        response, body = await self.post(f"stacks/{stack['id']}/used")
+        self.assertEqual((response.status, body), (200, {"success": True, "last_used": self.now}))
+        _, body = await self.get(f"stacks/{stack['id']}")
+        self.assertEqual((body["stack"]["last_used"], body["stack"]["revision"], body["stack"]["modified"]), (self.now, 1, stack["modified"]))
+        _, body = await self.get("stacks")
+        self.assertEqual((body["stacks"][0]["last_used"], body["stacks"][0]["modified"]), (self.now, stack["modified"]))
+        # An editor that opened the stack before it was used still saves with its revision.
+        response, body = await self.post(f"stacks/{stack['id']}/update", {"revision": 1, "name": "U2"})
+        self.assertEqual((response.status, body["stack"]["revision"], body["stack"]["last_used"]), (200, 2, self.now))
+        response, body = await self.post("stacks/0123456789abcdef0123456789abcdef/used")
+        self.assertEqual((response.status, body["code"]), (404, "not_found"))
+        response, _ = await self.call("POST", f"/api/lm/stacks/{stack['id']}/used", json={}, headers=FOREIGN)
+        self.assertEqual(response.status, 403)
+        response, _ = await self.call("GET", f"/api/lm/stacks/{stack['id']}/used")
+        self.assertEqual(response.status, 405)
+
+    async def test_duplicate_takes_the_tags_only_and_undo_restores_everything(self):
+        self.now = 1_700_000_100.0
+        stack = await self.create({"name": "D", "pinned": True, "tags": ["anime"]})
+        await self.post(f"stacks/{stack['id']}/used")
+        _, body = await self.post(f"stacks/{stack['id']}/duplicate")
+        self.assertEqual((body["stack"]["tags"], body["stack"]["pinned"], body["stack"]["last_used"]), (["anime"], False, None))
+        _, deleted = await self.post(f"stacks/{stack['id']}/delete")
+        self.assertEqual((deleted["stack"]["pinned"], deleted["stack"]["tags"], deleted["stack"]["last_used"]), (True, ["anime"], self.now))
+        restored = await self.create(deleted["stack"])
+        self.assertEqual((restored["id"], restored["pinned"], restored["tags"], restored["last_used"]), (stack["id"], True, ["anime"], self.now))
+
+    async def test_rows_of_before_these_fields_read_as_plain_stacks(self):
+        connection = sqlite3.connect(":memory:")
+        connection.row_factory = sqlite3.Row
+        connection.execute("CREATE TABLE lora_stacks (id TEXT PRIMARY KEY, name TEXT NOT NULL, key_name TEXT NOT NULL UNIQUE, created REAL NOT NULL, modified REAL NOT NULL, revision INTEGER NOT NULL, entries TEXT NOT NULL)")
+        connection.execute("INSERT INTO lora_stacks VALUES ('s1', 'Old', 'old', 1, 2, 3, '[]')")
+        add_stack_columns(connection)
+        add_stack_columns(connection)
+        row = connection.execute("SELECT * FROM lora_stacks").fetchone()
+        self.assertEqual((row["name"], row["revision"], row["pinned"], row["tags"], row["last_used"]), ("Old", 3, 0, "[]", None))
+        connection.close()
+
+
+class Previews(StackCase):
+    async def test_the_list_shows_the_first_switched_on_loras_in_the_library(self):
+        await self.create({"name": "A", "entries": [
+            {"name": "styles/ink_wash.safetensors", "active": False},
+            {"name": "gone.safetensors", "sha256": SHA_D},
+            {"name": "styles/detail_tweaker.safetensors"},
+            {"name": "film_grain.safetensors", "sha256": SHA_A}]})
+        await self.create({"name": "B"})
+        _, body = await self.get("stacks")
+        first, second = body["stacks"][0]["previews"]
+        self.assertEqual(first, {"url": "", "nsfw": 0, "nsfw_level": 0})
+        self.assertIn("film_grain.webp", second["url"])
+        self.assertEqual((second["nsfw"], second["nsfw_level"]), (8, 8))
+        self.assertEqual(body["stacks"][1]["previews"], [])
+
+    async def test_at_most_three(self):
+        await self.create({"name": "C", "entries": [{"name": name} for name in ("film_grain.safetensors", "styles/ink_wash.safetensors", "styles/detail_tweaker.safetensors", "x.safetensors")]})
+        os.makedirs(f"{self.L}/more", exist_ok=True)
+        _, body = await self.get("stacks")
+        self.assertEqual(len(body["stacks"][0]["previews"]), 3)
 
 
 class Guard(StackCase):

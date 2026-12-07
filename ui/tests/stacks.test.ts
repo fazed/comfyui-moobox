@@ -1,13 +1,14 @@
 /**
  * Preset stacks: the API client, the pure helpers, the Preset Stacks page (save with revision, 409 reload, reorder,
- * add, delete with a 30 s Undo, trigger words per row), the stack send (picker always, mode, client_id, tab_changed) and the shared
+ * add, delete with a 30 s Undo, trigger words per row with their quick actions and filter, the output line, the stack list with
+ * its filter, order and keyboard), the stack send (picker always, mode, client_id, tab_changed) and the shared
  * "Add to preset stack" picker with its tray entry point.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { setFetch } from '@/api/http'
-import { errorCode, stacksApi, type Stack, type StackEntryDetail } from '@/api/stacks'
+import { errorCode, stacksApi, type Stack, type StackEntryDetail, type StackSummary } from '@/api/stacks'
 import type { ModelItem } from '@/api/types'
 import SearchCombobox from '@/components/SearchCombobox.vue'
 import SendTraySheet from '@/components/SendTraySheet.vue'
@@ -20,7 +21,7 @@ import { useNodePicker, useSendToWorkflow } from '@/composables/useSendToWorkflo
 import { useSendTray } from '@/composables/useSendTray'
 import { STACK_UNDO_MS, useStackPicker } from '@/composables/useStacks'
 import { routes } from '@/router'
-import { addResultText, changedSelection, moveEntry, nameError, splitWords, stackEntryName, storedEntry, syntaxSkippedText, wordCount, wordGroups } from '@/utils/stacks'
+import { activeWords, addResultText, addTag, stackTags, changedSelection, listStacks, moveEntry, nameError, setWords, splitWords, STACK_LAST_KEY, STACK_SORT_KEY, stackEntryName, stackOutput, storedEntry, syntaxSkippedText, wordCount, wordGroups } from '@/utils/stacks'
 
 const ID = 'a'.repeat(32)
 
@@ -53,6 +54,10 @@ interface Backend {
   stack: Stack
   calls: Call[]
   posts: (action: string) => Record<string, unknown>[]
+  /** More stacks for the list, next to the open one. */
+  others: StackSummary[]
+  /** The "used" note answers HTTP 500. */
+  usedFails: boolean
   /** Answers the next update with this error instead. */
   failNext: { status: number; code: string } | null
   registry: Record<string, unknown>
@@ -65,14 +70,17 @@ function json(body: unknown, status = 200): Response {
 
 function installBackend(stack: Partial<Stack> = {}): Backend {
   const backend: Backend = {
-    stack: { id: ID, name: 'Portrait', created: 1, modified: 1, revision: 3, entries: [entry('a.safetensors', { trigger_words: ['grain', 'film look, 35mm'] }), entry('b.safetensors', { strength: 0.5, clip_strength: 0.8 }), entry('c.safetensors', { missing: true, file_path: null, current_name: null, model_name: '' })], ...stack },
+    stack: { id: ID, name: 'Portrait', created: 1, modified: 1, revision: 3, pinned: false, tags: [], last_used: null, previews: [], entries: [entry('a.safetensors', { trigger_words: ['grain', 'film look, 35mm'] }), entry('b.safetensors', { strength: 0.5, clip_strength: 0.8 }), entry('c.safetensors', { missing: true, file_path: null, current_name: null, model_name: '' })], ...stack },
+    others: [],
+    usedFails: false,
     calls: [],
     posts: (action) => backend.calls.filter((call) => call.method === 'POST' && call.url.endsWith(action)).map((call) => call.body!),
     failNext: null,
     registry: { nodes: { '7': { id: 7, title: 'Lora Loader', type: 1 } }, tab_count: 2, client_id: 'tab-1', workflow_name: 'portrait.json' },
     sendErrors: [],
   }
-  const summary = () => ({ id: backend.stack.id, name: backend.stack.name, count: backend.stack.entries.length, missing: backend.stack.entries.filter((e) => e.missing).length, revision: backend.stack.revision, modified: 1 })
+  const summary = (): StackSummary => ({ id: backend.stack.id, name: backend.stack.name, count: backend.stack.entries.length, missing: backend.stack.entries.filter((e) => e.missing).length, revision: backend.stack.revision, modified: 1,
+    pinned: backend.stack.pinned, tags: backend.stack.tags, last_used: backend.stack.last_used, previews: backend.stack.previews })
   setFetch(async (input, init) => {
     const url = String(input).split('?')[0]
     const method = init?.method ?? 'GET'
@@ -84,13 +92,25 @@ function installBackend(stack: Partial<Stack> = {}): Backend {
       const error = backend.sendErrors.shift()
       return error ? json({ success: false, error: 'nope', code: error.code }, error.status) : json({ success: true, results: [] })
     }
-    if (url.endsWith('/api/lm/stacks') && method === 'GET') return json({ success: true, stacks: [summary()] })
+    if (url.endsWith('/api/lm/stacks') && method === 'GET') return json({ success: true, stacks: [summary(), ...backend.others] })
     if (url.endsWith('/api/lm/stacks') && method === 'POST') {
-      backend.stack = { ...backend.stack, id: body.id ?? 'b'.repeat(32), name: body.name, revision: 1, entries: (body.entries ?? []).map((e: StackEntryDetail) => entry(e.name, e)) }
+      backend.stack = { ...backend.stack, id: body.id ?? 'b'.repeat(32), name: body.name, revision: 1, pinned: body.pinned ?? false, tags: body.tags ?? [], last_used: body.last_used ?? null,
+        entries: (body.entries ?? []).map((e: StackEntryDetail) => entry(e.name, e)) }
       return json({ success: true, stack: backend.stack })
     }
     if (url.endsWith(`/stacks/${ID}/syntax`)) return json({ success: true, code: '<lora:a:1:1>', skipped: [{ name: 'c.safetensors', reason: 'missing' }] })
     if (url.endsWith(`/stacks/${ID}`)) return json({ success: true, stack: backend.stack })
+    if (url.endsWith(`/stacks/${ID}/used`)) {
+      if (backend.usedFails) return json({ success: false, error: 'nope' }, 500)
+      backend.stack = { ...backend.stack, last_used: 77 }
+      return json({ success: true, last_used: 77 })
+    }
+    const other = backend.others.find((item) => url.endsWith(`/stacks/${item.id}/update`))
+    if (other) {
+      if (body.revision !== other.revision) return json({ success: false, error: 'stale', code: 'revision_conflict' }, 409)
+      Object.assign(other, { pinned: body.pinned ?? other.pinned })
+      return json({ success: true, stack: { ...other, created: 1, entries: [] } })
+    }
     if (url.endsWith(`/stacks/${ID}/update`)) {
       if (backend.failNext) {
         const error = backend.failNext
@@ -100,7 +120,7 @@ function installBackend(stack: Partial<Stack> = {}): Backend {
       }
       if (body.revision !== backend.stack.revision) return json({ success: false, error: 'stale', code: 'revision_conflict' }, 409)
       const entries = body.entries ? body.entries.map((e: StackEntryDetail) => ({ ...backend.stack.entries.find((old) => old.name === e.name)!, ...e })) : backend.stack.entries
-      backend.stack = { ...backend.stack, name: body.name ?? backend.stack.name, entries, revision: backend.stack.revision + 1 }
+      backend.stack = { ...backend.stack, name: body.name ?? backend.stack.name, entries, pinned: body.pinned ?? backend.stack.pinned, tags: body.tags ?? backend.stack.tags, revision: backend.stack.revision + Number('name' in body || 'entries' in body) }
       return json({ success: true, stack: backend.stack })
     }
     if (url.endsWith(`/stacks/${ID}/add`)) {
@@ -108,7 +128,7 @@ function installBackend(stack: Partial<Stack> = {}): Backend {
       backend.stack = { ...backend.stack, entries: [...backend.stack.entries, ...added.map((name: string) => entry(name))], revision: backend.stack.revision + 1 }
       return json({ success: true, stack: backend.stack, added, skipped: [] })
     }
-    if (url.endsWith(`/stacks/${ID}/delete`)) return json({ success: true, stack: { id: ID, name: backend.stack.name, created: 1, entries: [] } })
+    if (url.endsWith(`/stacks/${ID}/delete`)) return json({ success: true, stack: { id: ID, name: backend.stack.name, created: 1, entries: [], pinned: backend.stack.pinned, tags: backend.stack.tags, last_used: backend.stack.last_used } })
     return json({ success: true, queue: [], groups: [], totals: {} })
   })
   return backend
@@ -126,6 +146,7 @@ async function mountPage(path = `/stacks?open=${ID}`): Promise<{ page: VueWrappe
 }
 
 beforeEach(() => {
+  window.localStorage.clear()
   useAppSettings().settings.value = {}
   useToasts().toasts.value = []
 })
@@ -210,6 +231,72 @@ describe('stack helpers', () => {
     expect(selection.groups[1].items[0].active).toBe(false)
   })
 
+  it('lists the switched-on words and sets many words at once', () => {
+    const base = { trigger_words: ['a', 'b, c', 'd'] }
+    const selection = changedSelection(base, (groups) => setWords(groups, (g, w, on) => (g === 1 ? w === 1 : !on)))
+    expect(selection.groups.map((group) => [group.active, group.items.map((item) => item.active)])).toEqual([[false, [true]], [true, [false, true]], [false, [true]]])
+    expect(activeWords({ ...base, selection })).toEqual(['c'])
+    expect(activeWords(base)).toEqual(['a', 'b', 'c', 'd'])
+    // A group without a word on is switched off and keeps its choices; on again brings them back.
+    const off = changedSelection({ ...base, selection }, (groups) => setWords(groups, () => false))
+    expect(off.groups[1]).toMatchObject({ active: false, items: [{ active: false }, { active: true }] })
+  })
+
+  it('writes the trigger_words text like the Load LoRA Stack node', () => {
+    const selection = { groups: [
+      { text: 'a', active: false, strength: 1, items: [{ text: 'a', active: true }] },
+      { text: 'b, c', active: true, strength: 1.2, items: [{ text: 'b', active: true, strength: 0.7 }, { text: 'c', active: true }] },
+      { text: 'd, e', active: true, strength: 1, items: [{ text: 'd', active: false }, { text: 'e', active: false }] },
+    ] }
+    const words = ['a', 'b, c', 'd, e', 'f']
+    expect(stackOutput([
+      entry('one', { trigger_words: words, selection }),
+      entry('two', { trigger_words: [' f ', 'g, h', ''] }),
+      entry('off', { trigger_words: ['x'], active: false }),
+      entry('gone', { trigger_words: ['y'], missing: true }),
+    ])).toBe('((b:0.7), c:1.2),, f,, g, h')
+    expect(stackOutput([entry('none')])).toBe('')
+  })
+
+  it('filters the stack list by every typed word and orders it', () => {
+    const stack = (name: string, count: number, modified: number, more: Partial<StackSummary> = {}): StackSummary => ({ id: name, name, count, missing: 0, revision: 1, modified, pinned: false, tags: [], last_used: null, previews: [], ...more })
+    const stacks = [stack('Anime base', 3, 10), stack('Detailers', 9, 30, { missing: 1 }), stack('Pony anime chars', 5, 20)]
+    const names = (...args: Parameters<typeof listStacks>) => listStacks(...args).map((item) => item.name)
+    expect(names(stacks, 'name')).toEqual(['Anime base', 'Detailers', 'Pony anime chars'])
+    expect(names(stacks, 'name', { query: ' ANIME  pony ' })).toEqual(['Pony anime chars'])
+    expect(names(stacks, 'modified', { query: 'anime' })).toEqual(['Pony anime chars', 'Anime base'])
+    expect(names(stacks, 'count')).toEqual(['Detailers', 'Pony anime chars', 'Anime base'])
+    expect(names(stacks, 'name', { onlyMissing: true })).toEqual(['Detailers'])
+    expect(stacks.map((item) => item.name)).toEqual(['Anime base', 'Detailers', 'Pony anime chars'])
+  })
+
+  it('puts pinned stacks first, orders by last use and filters by tags', () => {
+    const stack = (name: string, modified: number, more: Partial<StackSummary> = {}): StackSummary => ({ id: name, name, count: 1, missing: 0, revision: 1, modified, pinned: false, tags: [], last_used: null, previews: [], ...more })
+    const stacks = [
+      stack('A', 10, { tags: ['Anime', 'style'] }),
+      stack('B', 40, { last_used: 5, tags: ['anime'] }),
+      stack('C', 30, { last_used: 9 }),
+      stack('D', 20, { pinned: true, tags: ['Pony', 'style'] }),
+      stack('E', 50, { last_used: 5 }),
+    ]
+    const names = (...args: Parameters<typeof listStacks>) => listStacks(...args).map((item) => item.name)
+    expect(names(stacks, 'name')).toEqual(['D', 'A', 'B', 'C', 'E'])
+    // Never used comes last, by the last edit; equal times too.
+    expect(names(stacks, 'used')).toEqual(['D', 'C', 'E', 'B', 'A'])
+    expect(names(stacks, 'modified')).toEqual(['D', 'E', 'B', 'C', 'A'])
+    expect(names(stacks, 'name', { onlyPinned: true })).toEqual(['D'])
+    expect(names(stacks, 'name', { tags: ['anime'] })).toEqual(['A', 'B'])
+    expect(names(stacks, 'name', { tags: ['ANIME', 'style'] })).toEqual(['A'])
+    expect(names(stacks, 'name', { query: 'pon' })).toEqual(['D'])
+    expect(names(stacks, 'name', { query: 'sty', tags: ['anime'] })).toEqual(['A'])
+    expect(stackTags(stacks)).toEqual([{ tag: 'Anime', count: 2 }, { tag: 'Pony', count: 1 }, { tag: 'style', count: 2 }])
+    expect(addTag(['a'], '  New   tag ')).toEqual(['a', 'New tag'])
+    expect(addTag(['Anime'], 'anime')).toEqual(['Anime'])
+    expect(addTag(['a'], '  ')).toEqual(['a'])
+    expect(addTag(Array.from({ length: 20 }, (_, index) => `t${index}`), 'more')).toHaveLength(20)
+    expect(addTag([], 'x'.repeat(50))[0]).toHaveLength(40)
+  })
+
   it('stores the selection only when the entry has one', () => {
     const base = entry('a.safetensors', { trigger_words: ['x'] })
     expect(storedEntry(base)).toEqual({ sha256: '', name: 'a.safetensors', strength: 1, clip_strength: 1, active: true })
@@ -246,6 +333,7 @@ describe('Preset Stacks page', () => {
     const first = backend.posts('/update')[0]
     expect(first.revision).toBe(3)
     expect((first.entries as StackEntryDetail[])[0]).toEqual({ sha256: '', name: 'a.safetensors', strength: 1, clip_strength: 1, active: false })
+    expect(Object.keys(first)).toEqual(['revision', 'entries'])
     await page.get('[data-testid="stack-row-0-strength"]').setValue('0.6')
     await page.get('[data-testid="stack-row-0-strength"]').trigger('change')
     await flushPromises()
@@ -294,6 +382,367 @@ describe('Preset Stacks page', () => {
     expect(page.get('[data-testid="stack-row-0-words-toggle"]').text()).toContain('1/3 words')
     await page.get('[data-testid="stack-row-0-words-toggle"]').trigger('click')
     expect(page.find('[data-testid="stack-row-0-words"]').exists()).toBe(false)
+  })
+
+  it('names the switched-on words on the closed row and follows a switch', async () => {
+    installBackend()
+    const { page } = await mountPage()
+    const summary = () => page.get('[data-testid="stack-row-0-words-summary"]').text()
+    expect(summary()).toBe('grain, film look, 35mm')
+    await page.get('[data-testid="stack-row-0-words-toggle"]').trigger('click')
+    await page.get('[data-testid="stack-row-0-words"] [aria-label="Trigger word film look"]').trigger('click')
+    await flushPromises()
+    expect(summary()).toBe('grain, 35mm')
+    await page.get('[data-testid="stack-words-all-off"]').trigger('click')
+    await flushPromises()
+    expect(summary()).toBe('No words on')
+  })
+
+  it('marks a word that is on with more than colour and locks the words of a group that is off', async () => {
+    installBackend()
+    const { page } = await mountPage()
+    await page.get('[data-testid="stack-row-0-words-toggle"]').trigger('click')
+    const word = (text: string) => page.get(`[data-testid="stack-row-0-words"] [aria-label="Trigger word ${text}"]`)
+    expect(word('grain').find('svg.invisible').exists()).toBe(false)
+    await word('grain').trigger('click')
+    await flushPromises()
+    expect(word('grain').find('svg.invisible').exists()).toBe(true)
+    expect(word('grain').classes()).toContain('border-dashed')
+    expect(word('35mm').attributes('disabled')).toBeUndefined()
+    await page.get('[data-testid="stack-row-0-words"] [role="switch"]').setValue(false)
+    await flushPromises()
+    expect(word('35mm').attributes('disabled')).toBeDefined()
+    expect(page.get('[data-testid="stack-row-0-words"] [role="group"]').text()).toContain('Group 0/2')
+  })
+
+  it('switches all words on, off and around in one save each', async () => {
+    const backend = installBackend()
+    const { page } = await mountPage()
+    await page.get('[data-testid="stack-row-0-words-toggle"]').trigger('click')
+    const saved = () => (backend.posts('/update').at(-1)!.entries as StackEntryDetail[])[0].selection!.groups.map((group) => [group.active, group.items.map((item) => item.active)])
+    await page.get('[data-testid="stack-words-all-off"]').trigger('click')
+    await flushPromises()
+    expect(saved()).toEqual([[false, [true]], [false, [true, true]]])
+    expect(page.get('[data-testid="stack-row-0-words-toggle"]').text()).toContain('0/3 words')
+    await page.get('[data-testid="stack-words-all-on"]').trigger('click')
+    await flushPromises()
+    expect(saved()).toEqual([[true, [true]], [true, [true, true]]])
+    await page.get('[data-testid="stack-row-0-words"] [aria-label="Trigger word 35mm"]').trigger('click')
+    await flushPromises()
+    await page.get('[data-testid="stack-words-invert"]').trigger('click')
+    await flushPromises()
+    expect(saved()).toEqual([[false, [true]], [true, [false, true]]])
+    expect(backend.posts('/update').map((post) => post.revision)).toEqual([3, 4, 5, 6])
+  })
+
+  it('offers a word filter for a LoRA with many words and lets the buttons change the shown words only', async () => {
+    const words = ['style', 'cow ears, cow tail, cow print, bell', 'barn, hay, field', 'cowbell', 'sky']
+    const backend = installBackend({ entries: [entry('a.safetensors', { trigger_words: words }), entry('b.safetensors', { trigger_words: ['one'] })] })
+    const { page } = await mountPage()
+    await page.get('[data-testid="stack-row-0-words-toggle"]').trigger('click')
+    await page.get('[data-testid="stack-row-1-words-toggle"]').trigger('click')
+    expect(page.find('[data-testid="stack-row-1-words"] [data-testid="stack-words-filter"]').exists()).toBe(false)
+    const block = page.get('[data-testid="stack-row-0-words"]')
+    await block.get('[data-testid="stack-words-filter"]').setValue('COW')
+    expect(block.findAll('button[aria-pressed]').map((button) => button.text())).toEqual(['cow ears', 'cow tail', 'cow print', 'cowbell'])
+    expect(block.text()).toContain('The buttons change the 4 words shown.')
+    await block.get('[data-testid="stack-words-all-off"]').trigger('click')
+    await flushPromises()
+    const selection = (backend.posts('/update')[0].entries as StackEntryDetail[])[0].selection!
+    expect(activeWords({ trigger_words: words, selection })).toEqual(['style', 'bell', 'barn', 'hay', 'field', 'sky'])
+    await block.get('[data-testid="stack-words-filter"]').setValue('zzz')
+    expect(block.text()).toContain('No word matches the filter.')
+    // Escape empties the filter first, then closes the words and gives the focus back to the row.
+    await block.get('[data-testid="stack-words-filter"]').trigger('keydown', { key: 'Escape' })
+    expect(block.findAll('button[aria-pressed]')).toHaveLength(10)
+    await block.get('[data-testid="stack-words-filter"]').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(page.find('[data-testid="stack-row-0-words"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(page.get('[data-testid="stack-row-0-words-toggle"]').element)
+  })
+
+  it('shows the trigger_words text of the stack, follows every switch and copies it', async () => {
+    installBackend()
+    const { page } = await mountPage()
+    const text = () => page.get('[data-testid="stack-output-text"]').text()
+    expect(text()).toBe('grain,, film look, 35mm')
+    await page.get('[data-testid="stack-row-0-words-toggle"]').trigger('click')
+    await page.get('[data-testid="stack-row-0-words"] [aria-label="Trigger word grain"]').trigger('click')
+    await flushPromises()
+    expect(text()).toBe('film look, 35mm')
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await page.get('[data-testid="stack-output-copy"]').trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('film look, 35mm')
+    expect(useToasts().toasts.value.at(-1)?.message).toBe('Trigger words copied.')
+    await page.get('[data-testid="stack-row-0-active"]').setValue(false)
+    await flushPromises()
+    expect(text()).toBe('No trigger words are switched on.')
+    expect(page.get('[data-testid="stack-output-copy"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('sums up the open stack', async () => {
+    installBackend()
+    const { page } = await mountPage()
+    expect(page.get('[data-testid="stack-summary"]').text()).toContain('3 LoRAs, 2 on')
+    expect(page.get('[data-testid="stack-summary"]').text()).toContain('1 missing')
+  })
+
+  describe('stack list', () => {
+    const other = (id: string, name: string, count: number, modified: number, missing = 0, more: Partial<StackSummary> = {}): StackSummary =>
+      ({ id: id.repeat(32), name, count, missing, revision: 1, modified, pinned: false, tags: [], last_used: null, previews: [], ...more })
+
+    async function mountList() {
+      const backend = installBackend()
+      backend.others = [other('c', 'Anime base', 9, 50), other('d', 'Pony chars', 5, 90, 2), other('e', 'Zeta', 1, 20)]
+      const mounted = await mountPage()
+      const names = () => mounted.page.findAll('[data-testid="stack-item-name"]').map((name) => name.text())
+      return { ...mounted, backend, names }
+    }
+
+    it('shows count, date and warning per stack and filters by the typed words', async () => {
+      const { page, names } = await mountList()
+      expect(names()).toEqual(['Portrait', 'Anime base', 'Pony chars', 'Zeta'])
+      expect(page.get('[data-testid="stack-count"]').text()).toBe('4 stacks')
+      const pony = page.get(`[data-testid="stack-item-${'d'.repeat(32)}"]`)
+      expect(pony.text()).toContain('5 LoRAs')
+      expect(pony.attributes('aria-label')).toBe('Pony chars, 5 LoRAs, 2 missing')
+      await page.get('[data-testid="stack-filter"]').setValue('a an')
+      expect(names()).toEqual(['Anime base'])
+      expect(page.get('[data-testid="stack-count"]').text()).toBe('1 of 4 stacks')
+      await page.get('[data-testid="stack-filter"]').setValue('nothing')
+      expect(page.get('[data-testid="stack-list"]').text()).toContain('No stack matches the filter.')
+      await page.get('[data-testid="stack-show-all"]').trigger('click')
+      expect(names()).toHaveLength(4)
+      expect(document.activeElement?.id).toBe('stack-filter')
+    })
+
+    it('orders the list, remembers the order and shows the stacks with missing LoRAs alone', async () => {
+      const { page, names } = await mountList()
+      await page.get('[data-testid="stack-sort"]').setValue('modified')
+      expect(names()).toEqual(['Pony chars', 'Anime base', 'Zeta', 'Portrait'])
+      expect(window.localStorage.getItem(STACK_SORT_KEY)).toBe('modified')
+      await page.get('[data-testid="stack-sort"]').setValue('count')
+      expect(names()).toEqual(['Anime base', 'Pony chars', 'Portrait', 'Zeta'])
+      await page.get('[data-testid="stack-only-missing"]').trigger('click')
+      expect(page.get('[data-testid="stack-only-missing"]').attributes('aria-pressed')).toBe('true')
+      expect(names()).toEqual(['Pony chars', 'Portrait'])
+      wrapper!.unmount()
+      wrapper = null
+      const again = await mountList()
+      expect((again.page.get('[data-testid="stack-sort"]').element as HTMLSelectElement).value).toBe('count')
+    })
+
+    it('is one Tab stop with arrow keys, and the filter box opens the first match with Enter', async () => {
+      const { page, router } = await mountList()
+      const rows = () => page.findAll('[data-stack-row]')
+      expect(rows().map((row) => row.attributes('tabindex'))).toEqual(['0', '-1', '-1', '-1'])
+      await page.get('[data-testid="stack-filter"]').trigger('keydown', { key: 'ArrowDown' })
+      expect(document.activeElement).toBe(rows()[0].element)
+      await rows()[0].trigger('keydown', { key: 'ArrowDown' })
+      expect(document.activeElement).toBe(rows()[1].element)
+      await rows()[1].trigger('focus')
+      expect(rows().map((row) => row.attributes('tabindex'))).toEqual(['-1', '0', '-1', '-1'])
+      await rows()[1].trigger('keydown', { key: 'End' })
+      expect(document.activeElement).toBe(rows()[3].element)
+      await rows()[3].trigger('keydown', { key: 'Home' })
+      await rows()[0].trigger('keydown', { key: 'ArrowUp' })
+      expect(document.activeElement?.id).toBe('stack-filter')
+      await page.get('[data-testid="stack-filter"]').setValue('zet')
+      await page.get('[data-testid="stack-filter"]').trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(router.currentRoute.value.query.open).toBe('e'.repeat(32))
+      await page.get('[data-testid="stack-filter"]').trigger('keydown', { key: 'Escape' })
+      expect(rows()).toHaveLength(4)
+    })
+
+    it('pins the open stack from its header, sending the pin alone, and moves it to the top of the list', async () => {
+      const { page, backend, names } = await mountList()
+      const pin = () => page.get('[data-testid="stack-pin"]')
+      expect(pin().attributes('aria-pressed')).toBe('false')
+      expect(names()[0]).toBe('Portrait')
+      await page.get('[data-testid="stack-sort"]').setValue('count')
+      expect(names()).toEqual(['Anime base', 'Pony chars', 'Portrait', 'Zeta'])
+      await pin().trigger('click')
+      await flushPromises()
+      expect(backend.posts('/update')[0]).toEqual({ revision: 3, pinned: true })
+      expect(pin().attributes('aria-pressed')).toBe('true')
+      expect(pin().text()).toBe('Pinned')
+      expect(names()).toEqual(['Portrait', 'Anime base', 'Pony chars', 'Zeta'])
+      expect(page.get(`[data-testid="stack-item-${ID}"]`).attributes('aria-label')).toBe('Portrait, 3 LoRAs, 1 missing, pinned')
+      expect(page.get(`[data-testid="stack-item-pin-${ID}"]`).attributes('aria-pressed')).toBe('true')
+      // The pin of the open stack in its list row takes the same save queue.
+      await page.get(`[data-testid="stack-item-pin-${ID}"]`).trigger('click')
+      await flushPromises()
+      expect(backend.posts('/update')[1]).toEqual({ revision: 3, pinned: false })
+      // An edit of the LoRAs sends the LoRAs alone, so a pin or tag set in another tab stays.
+      await page.get('[data-testid="stack-row-0-active"]').setValue(false)
+      await flushPromises()
+      expect(Object.keys(backend.posts('/update')[2])).toEqual(['revision', 'entries'])
+      expect(backend.posts('/update')[2].revision).toBe(3)
+      await pin().trigger('click')
+      await flushPromises()
+      expect(backend.posts('/update')[3]).toEqual({ revision: 4, pinned: true })
+    })
+
+    it('pins another stack from its list row, shows the pinned ones alone and reloads a stale row', async () => {
+      const { page, backend, names } = await mountList()
+      expect(page.find('[data-testid="stack-only-pinned"]').exists()).toBe(false)
+      const zeta = `[data-testid="stack-item-pin-${'e'.repeat(32)}"]`
+      expect(page.get(zeta).attributes('tabindex')).toBe('-1')
+      await page.get(zeta).trigger('click')
+      await flushPromises()
+      expect(backend.calls.find((call) => call.url.endsWith(`/stacks/${'e'.repeat(32)}/update`))!.body).toEqual({ revision: 1, pinned: true })
+      expect(names()).toEqual(['Zeta', 'Portrait', 'Anime base', 'Pony chars'])
+      expect(page.get('#stack-title').text()).toBe('Portrait')
+      await page.get('[data-testid="stack-only-pinned"]').trigger('click')
+      expect(page.get('[data-testid="stack-only-pinned"]').attributes('aria-pressed')).toBe('true')
+      expect(names()).toEqual(['Zeta'])
+      expect(page.get('[data-testid="stack-count"]').text()).toBe('1 of 4 stacks')
+      await page.get('[data-testid="stack-only-pinned"]').trigger('click')
+      // Another tab changed Pony chars: its row is stale, so nothing is pinned and the list loads again.
+      backend.others[1].revision = 9
+      const lists = () => backend.calls.filter((call) => call.method === 'GET' && call.url.endsWith('/api/lm/stacks')).length
+      const before = lists()
+      await page.get(`[data-testid="stack-item-pin-${'d'.repeat(32)}"]`).trigger('click')
+      await flushPromises()
+      expect(lists()).toBe(before + 1)
+      expect(useToasts().toasts.value.at(-1)).toMatchObject({ kind: 'warning', message: expect.stringContaining('changed elsewhere') })
+      expect(names()).toEqual(['Zeta', 'Portrait', 'Anime base', 'Pony chars'])
+    })
+
+    it('edits the tags of the open stack and suggests the tags of the others', async () => {
+      const backend = installBackend({ tags: ['portrait'] })
+      backend.others = [other('c', 'Anime base', 9, 50, 0, { tags: ['Anime', 'style'] }), other('d', 'Pony chars', 5, 90, 0, { tags: ['anime', 'Portrait'] })]
+      const { page } = await mountPage()
+      const tags = () => page.get('[data-testid="stack-tags"]')
+      const chips = () => tags().findAll('.lm-chip').map((chip) => chip.text())
+      expect(chips()).toEqual(['portrait'])
+      expect(tags().findAll('datalist option').map((option) => option.attributes('value'))).toEqual(['Anime', 'style'])
+      for (const control of tags().findAll('button, input')) expect(control.attributes('aria-label')?.trim()).toBeTruthy()
+      const input = () => page.get('[data-testid="stack-tag-input"]')
+      await input().setValue('  Soft   light ')
+      await input().trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(backend.posts('/update')[0]).toEqual({ revision: 3, tags: ['portrait', 'Soft light'] })
+      expect(chips()).toEqual(['portrait', 'Soft light'])
+      expect((input().element as HTMLInputElement).value).toBe('')
+      await input().setValue('PORTRAIT')
+      await input().trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(backend.posts('/update')).toHaveLength(1)
+      await input().setValue('one, two,')
+      await flushPromises()
+      expect(backend.posts('/update')[1]).toEqual({ revision: 3, tags: ['portrait', 'Soft light', 'one', 'two'] })
+      await page.get('[aria-label="Remove the tag portrait"]').trigger('click')
+      await flushPromises()
+      expect(backend.posts('/update')[2]).toEqual({ revision: 3, tags: ['Soft light', 'one', 'two'] })
+      expect(document.activeElement).toBe(input().element)
+    })
+
+    it('filters the list by tags that must all match and finds tags with the text filter', async () => {
+      const backend = installBackend({ tags: ['portrait'] })
+      backend.others = [other('c', 'Anime base', 9, 50, 0, { tags: ['Anime', 'style'] }), other('d', 'Pony chars', 5, 90, 0, { tags: ['anime', 'Portrait'] }), other('e', 'Zeta', 1, 20)]
+      const { page } = await mountPage()
+      const names = () => page.findAll('[data-testid="stack-item-name"]').map((name) => name.text())
+      const toggle = page.get('[data-testid="stack-tags-toggle"]')
+      expect(toggle.attributes('aria-expanded')).toBe('false')
+      expect(page.find('[data-testid="stack-tag-filter"]').exists()).toBe(false)
+      await toggle.trigger('click')
+      const chips = () => page.get('[data-testid="stack-tag-filter"]').findAll('button')
+      expect(chips().map((chip) => chip.text())).toEqual(['Anime2', 'portrait2', 'style1'])
+      await chips()[0].trigger('click')
+      expect(chips()[0].attributes('aria-pressed')).toBe('true')
+      expect(names()).toEqual(['Anime base', 'Pony chars'])
+      await chips()[1].trigger('click')
+      expect(names()).toEqual(['Pony chars'])
+      expect(toggle.attributes('aria-label')).toBe('Filter by tag, 2 chosen')
+      await page.get('[data-testid="stack-filter"]').setValue('zzz')
+      await page.get('[data-testid="stack-show-all"]').trigger('click')
+      expect(names()).toHaveLength(4)
+      await page.get('[data-testid="stack-filter"]').setValue('sty')
+      expect(names()).toEqual(['Anime base'])
+    })
+
+    it('orders by last use with the stacks never used at the end', async () => {
+      const backend = installBackend()
+      backend.others = [other('c', 'Anime base', 9, 50, 0, { last_used: 5 }), other('d', 'Pony chars', 5, 90, 0, { last_used: 8 }), other('e', 'Zeta', 1, 20)]
+      const { page } = await mountPage()
+      await page.get('[data-testid="stack-sort"]').setValue('used')
+      expect(page.findAll('[data-testid="stack-item-name"]').map((name) => name.text())).toEqual(['Pony chars', 'Anime base', 'Zeta', 'Portrait'])
+      expect(page.get('[data-testid="stack-used"]').text()).toBe('Not used yet')
+    })
+
+    it('shows up to three previews per stack, none of a LoRA the SFW switch hides and a mature one blurred', async () => {
+      const previews = [{ url: '/api/lm/previews?path=a.png', nsfw: 0, nsfw_level: 0 }, { url: '', nsfw: 0, nsfw_level: 0 }, { url: '/api/lm/previews?path=c.png', nsfw: 8, nsfw_level: 8 }]
+      const backend = installBackend({ previews })
+      backend.others = [other('e', 'Zeta', 0, 20)]
+      const { page } = await mountPage()
+      const images = () => page.get(`[data-testid="stack-item-${ID}"]`).findAll('img')
+      expect(page.get(`[data-testid="stack-item-${ID}"] [data-testid="stack-item-previews"]`).element.children).toHaveLength(3)
+      expect(images().map((image) => image.attributes('src'))).toEqual(['/api/lm/previews?path=a.png', '/api/lm/previews?path=c.png'])
+      expect(images().map((image) => image.attributes('loading'))).toEqual(['lazy', 'lazy'])
+      expect(images()[1].classes()).not.toContain('blur-[6px]')
+      expect(page.find(`[data-testid="stack-item-${'e'.repeat(32)}"] [data-testid="stack-item-previews"]`).exists()).toBe(false)
+      useAppSettings().settings.value = { blur_mature_content: true }
+      await flushPromises()
+      expect(images()[1].classes()).toContain('blur-[6px]')
+      expect(images()[0].classes()).not.toContain('blur-[6px]')
+      useAppSettings().settings.value = { show_only_sfw: true }
+      await flushPromises()
+      expect(images().map((image) => image.attributes('src'))).toEqual(['/api/lm/previews?path=a.png'])
+    })
+
+    it('counts a send as a use only after ComfyUI took the stack', async () => {
+      const backend = installBackend()
+      const { page } = await mountPage()
+      wrapper = page
+      expect(page.get('[data-testid="stack-used"]').text()).toBe('Not used yet')
+      await page.get('[data-testid="stack-send"]').trigger('click')
+      await vi.waitFor(() => expect(useNodePicker().pickerState.value).not.toBeNull())
+      useNodePicker().pickerState.value!.resolve(null)
+      await flushPromises()
+      expect(backend.posts('/used')).toHaveLength(0)
+      backend.sendErrors = [{ status: 500, code: 'boom' }]
+      await page.get('[data-testid="stack-send"]').trigger('click')
+      await vi.waitFor(() => expect(useNodePicker().pickerState.value).not.toBeNull())
+      useNodePicker().pickerState.value!.resolve(['7'])
+      await vi.waitFor(() => expect(backend.posts('/update-lora-code')).toHaveLength(1))
+      await flushPromises()
+      expect(backend.posts('/used')).toHaveLength(0)
+      expect(page.get('[data-testid="stack-used"]').text()).toBe('Not used yet')
+      await page.get('[data-testid="stack-send"]').trigger('click')
+      await vi.waitFor(() => expect(useNodePicker().pickerState.value).not.toBeNull())
+      useNodePicker().pickerState.value!.resolve(['7'])
+      await vi.waitFor(() => expect(backend.posts('/used')).toHaveLength(1))
+      await flushPromises()
+      expect(backend.calls.find((call) => call.url.endsWith('/used'))!.url).toMatch(new RegExp(`/api/lm/stacks/${ID}/used$`))
+      expect(page.get('[data-testid="stack-used"]').text()).toMatch(/^Used /)
+      // A use is not an edit: the next save still goes out with the revision the editor has.
+      await page.get('[data-testid="stack-row-0-active"]').setValue(false)
+      await flushPromises()
+      expect(backend.posts('/update').map((post) => post.revision)).toEqual([3])
+    })
+
+    it('opens the stack that was open last when the URL names none, and forgets it after All stacks', async () => {
+      installBackend()
+      const first = await mountPage('/stacks')
+      expect(first.page.find('[data-testid="stack-editor"]').exists()).toBe(false)
+      expect(first.page.text()).toContain('Choose a stack on the left to edit it.')
+      wrapper!.unmount()
+      await mountPage()
+      expect(window.localStorage.getItem(STACK_LAST_KEY)).toBe(ID)
+      wrapper!.unmount()
+      const again = await mountPage('/stacks')
+      expect(again.page.get('#stack-title').text()).toBe('Portrait')
+      expect(again.router.currentRoute.value.query.open).toBe(ID)
+      await again.page.get('[data-testid="stack-back"]').trigger('click')
+      await flushPromises()
+      expect(again.router.currentRoute.value.query.open).toBeUndefined()
+      expect(window.localStorage.getItem(STACK_LAST_KEY)).toBeNull()
+      expect(again.page.find('[data-testid="stack-editor"]').exists()).toBe(false)
+    })
   })
 
   it('keeps choices of words the file no longer has and says so', async () => {
@@ -391,7 +840,7 @@ describe('Preset Stacks page', () => {
     expect(useToasts().toasts.value).toContain(toast)
     toast.action!.run()
     await flushPromises()
-    expect(backend.posts('/stacks').at(-1)).toMatchObject({ id: ID, name: 'Portrait', created: 1 })
+    expect(backend.posts('/stacks').at(-1)).toMatchObject({ id: ID, name: 'Portrait', created: 1, pinned: false, tags: [], last_used: null })
     expect(useToasts().toasts.value.find((item) => item.id === toast.id)).toBeUndefined()
     expect(router.currentRoute.value.query.open).toBe(ID)
   })
@@ -418,7 +867,9 @@ describe('Preset Stacks page', () => {
     const { page } = await mountPage()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     const toast = await deleteCurrent(page)
-    expect(vi.getTimerCount()).toBeGreaterThan(0)
+    // jsdom sends the storage event of the forgotten "last opened" stack through a 0 ms timer.
+    vi.advanceTimersByTime(0)
+    expect(vi.getTimerCount()).toBe(1)
     wrapper!.unmount()
     wrapper = null
     expect(useToasts().toasts.value.find((item) => item.id === toast.id)).toBeUndefined()
@@ -428,7 +879,7 @@ describe('Preset Stacks page', () => {
   it('names a taken name at the rename field', async () => {
     const backend = installBackend()
     const { page } = await mountPage()
-    await page.get('#stack-title + span + button').trigger('click')
+    await page.get('[data-testid="stack-rename"]').trigger('click')
     await flushPromises()
     backend.failNext = { status: 409, code: 'name_taken' }
     const input = body().get('[role="dialog"] input')
@@ -457,6 +908,17 @@ describe('sendStack', () => {
     pickerState.value!.resolve(['7'])
     expect(await pending).toBe(true)
     expect(backend.posts('/update-lora-code')).toEqual([{ lora_code: '<lora:a:1:1>', mode: 'prepend', node_ids: [{ node_id: 7, graph_id: null }], client_id: 'tab-1' }])
+  })
+
+  it('stays a successful send when the use cannot be noted', async () => {
+    const backend = installBackend()
+    backend.usedFails = true
+    const pending = useSendToWorkflow().sendStack(ID, 'Portrait')
+    await vi.waitFor(() => expect(useNodePicker().pickerState.value).not.toBeNull())
+    useNodePicker().pickerState.value!.resolve(['7'])
+    expect(await pending).toBe(true)
+    expect(backend.posts('/used')).toHaveLength(1)
+    expect(useToasts().toasts.value.some((toast) => toast.kind === 'error')).toBe(false)
   })
 
   it('lists the nodes again when another tab came to the front', async () => {

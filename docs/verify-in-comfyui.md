@@ -89,9 +89,38 @@ run against a real ComfyUI frontend. Go through it once in **Nodes 2.0 (Vue)** a
 - [ ] After a ComfyUI restart: a stack with some words switched off, Load LoRA Stack without `model` and `clip`, its `LORA_STACK` into LoRA Loader + Triggers and
       into the plain LoRA Loader: both `trigger_words` hold only the switched-on words of the stack's LoRAs (the same as the stack node's own `trigger_words`), while
       the loader's own LoRAs keep their own choices. Two chained stack nodes: each keeps its own choices.
-- [ ] `/lm-ui/stacks`, a stack with a LoRA that has trigger words: the row shows **x/y words**, collapsed. Open it (also with Tab and Enter): the words show as pills,
-      groups of several words with their own switch. Switch a word and a group off: **Saving…/Saved**, the count drops, a reload keeps it. A second tab editing the
-      same stack at the same time gets the "changed elsewhere" notice. Check the row at tablet and phone width, in light and dark theme.
+- [ ] `/lm-ui/stacks`, a stack with a LoRA that has trigger words: the row shows **x/y words** and, under it, the words that are on, collapsed. Open it (also with
+      Tab and Enter): a group of several words is a line with its own switch and count, single words share a line, a word that is on has a check mark and an off
+      word a dashed outline. Switch a word and a group off: **Saving…/Saved**, the count and the line under it follow, a reload keeps it, and the words of a group
+      that is off cannot be clicked. **All on**, **All off** and **Invert** change every word; with text in **Filter words…** (shown for a LoRA with more than 8
+      words) only the words shown. Escape empties the filter, a second Escape closes the words and the focus is back on the row. A second tab editing the same
+      stack at the same time gets the "changed elsewhere" notice.
+- [ ] The bar **Trigger words output** stays at the bottom of the editor while you scroll a long stack, follows every switch (a LoRA off, a group, a word),
+      **Copy** copies the whole text and **Show all** opens it. Run a Load LoRA Stack node with that stack (after **Refresh**): its `trigger_words` is the same text.
+- [ ] With many stacks (30 or more): the list scrolls on its own next to the editor, **Filter stacks…** narrows it while typing (every typed word must be in the
+      name; the line under it says "x of y stacks"), Down moves into the list, Up/Down/Home/End move through it, Enter opens, Escape clears the filter. The order
+      (**Name**, **Last used**, **Last edited**, **Most LoRAs**) is still set after a reload, and the warning button shows only the stacks with missing LoRAs. Open `/lm-ui/stacks`
+      without `?open=`: the stack that was open last opens.
+- [ ] After a ComfyUI restart, with stacks made before this version: the page opens them unchanged (not pinned, no tags, **Not used yet**).
+- [ ] Pin a stack with the star in its list row and another with **Pin** in the editor header: both go to the top of the list in every order, the star button
+      shows only the pinned ones, and the pins are still there after a reload. Pin a stack in one tab that was edited in another: "changed elsewhere", no pin.
+      A Load LoRA Stack node that holds a stack you only pinned or tagged does not show **changed in library**.
+- [ ] Tags: add a few in the editor header (Enter or a comma; the field suggests tags of other stacks; a repeated tag in other capitals is not added; 20 at most),
+      remove one with its cross. The tag button in the list opens the tag chips with their counts; two chosen tags show only stacks that carry both, and the text
+      filter also finds a stack by a tag. With 20 or more different tags the chips scroll in their own block and the list keeps its place.
+- [ ] Last used: **Send to ComfyUI** into a node sets **Used** in the header to now; a cancelled node picker or a failed send does not. In ComfyUI, **Choose** or
+      **Refresh** in a Load LoRA Stack node does the same (Network tab: one `POST /lm/stacks/<id>/used`; opening the workflow sends none). The stack stays at its
+      revision: an editor that was open on it saves without "changed elsewhere", and the node does not show **changed in library**. Order **Last used** puts the
+      stacks never used at the end. Stop the manager's answer for that route (or use `MOOBOX_MANAGER=0`): the node still takes the stack and shows no error.
+- [ ] The list rows show up to three small previews of the stack's first switched-on LoRAs, an empty frame for a LoRA without a preview and none for an empty
+      stack. With **Blur mature content** a mature preview is blurred, with **Show only SFW** the preview of a hidden LoRA is left out. Between 900 and 1100 px
+      wide the previews are hidden; nothing overlaps at 768 and 375 px.
+- [ ] **Duplicate** copies the tags but not the pin or the last use; **Delete** then **Undo** brings back all three. Make a backup, change pins and tags,
+      restore it: they are back; restoring a backup made before this version leaves the stacks plain.
+- [ ] The LoRA rows at a wide window are one line each (handle, switch, preview, name, words, Model, CLIP, Up/Down/Remove); make the window narrower: strengths and
+      buttons move to a second line together, nothing overlaps or is cut off. At tablet width (768 px) the list shows alone, a click opens the stack and
+      **All stacks** goes back; at phone width (375 px) every button is easy to hit and nothing scrolls sideways. All of this in light and dark theme, and drag a
+      row by its handle to another place.
 - [ ] After a ComfyUI restart: Load LoRA Stack, **Refresh** (or **Choose**) that stack: the row shows **N words off**; run it and check that `trigger_words` lacks the
       switched-off words and holds all words of a LoRA you never opened. Same with `MOOBOX_MANAGER=0` (the saved copy still filters). An older workflow with a Load
       LoRA Stack node opens and runs unchanged (all words).

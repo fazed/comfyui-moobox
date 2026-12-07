@@ -1,25 +1,33 @@
 <script setup lang="ts">
 /**
- * Preset Stacks: the stored stacks on the left, the open one on the right. Every edit (strengths, the CLIP link, on /
- * off, the trigger words of a row, remove, reorder by dragging the handle or with the Up / Down buttons, adding through
- * the LoRA search) is saved
- * at once with the stack's revision (composables/useStacks.ts). Send to ComfyUI always asks for the node and the mode
- * (useSendToWorkflow.sendStack). `?open=<id>` opens a stack; the URL follows the selection.
+ * Preset Stacks: the stored stacks on the left (StackList: filter, sort, one compact row each), the open one on the
+ * right. At tablet width and below the two do not fit side by side: the list shows until a stack is open, and the
+ * editor has an "All stacks" button back to it. Every edit (strengths, the CLIP link, on / off, the trigger words of a
+ * row, remove, reorder by dragging the handle or with the Up / Down buttons, adding through the LoRA search) is saved
+ * at once with the stack's revision (composables/useStacks.ts). The bar at the bottom of the editor shows the trigger
+ * words the stack outputs. The header pins the stack and edits its tags, saved like every other edit. Send to ComfyUI
+ * always asks for the node and the mode (useSendToWorkflow.sendStack) and, once ComfyUI took it, counts as a use.
+ * `?open=<id>` opens a stack and the URL follows the selection; without it a wide screen opens the stack that was
+ * open last (remembered in this browser).
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import InputDialog from '@/components/InputDialog.vue'
-import LazyMedia from '@/components/LazyMedia.vue'
 import PageShell from '@/components/PageShell.vue'
 import SearchCombobox from '@/components/SearchCombobox.vue'
+import StackEntryRow from '@/components/StackEntryRow.vue'
+import StackList from '@/components/StackList.vue'
+import StackTagsEditor from '@/components/StackTagsEditor.vue'
+import StackWordsOutput from '@/components/StackWordsOutput.vue'
 import StateBlock from '@/components/StateBlock.vue'
 import { useRefreshHandler } from '@/composables/useRefresh'
 import { useSendToWorkflow } from '@/composables/useSendToWorkflow'
 import { useStacks } from '@/composables/useStacks'
 import { queryParam } from '@/config/navigation'
-import { withMountPrefix } from '@/utils/basePath'
-import { entryLabel, moveEntry, nameError, STACK_MAX_ENTRIES, wordCount, wordGroups } from '@/utils/stacks'
+import { formatDateTime } from '@/utils/format'
+import { entryLabel, moveEntry, nameError, STACK_LAST_KEY, STACK_MAX_ENTRIES, stackTags } from '@/utils/stacks'
+import { readStorage, writeStorage } from '@/utils/storage'
 import type { SuggestOption } from '@/utils/suggest'
 import { t } from '@/i18n'
 
@@ -43,9 +51,20 @@ const openWords = ref(new Set<string>())
 const openId = computed(() => queryParam(route.query.open))
 const full = computed(() => (current.value?.entries.length ?? 0) >= STACK_MAX_ENTRIES)
 
+const activeCount = computed(() => current.value?.entries.filter((entry) => entry.active && !entry.missing).length ?? 0)
+const knownTags = computed(() => stackTags(stacks.stacks.value).map((entry) => entry.tag))
+const missingCount = computed(() => current.value?.entries.filter((entry) => entry.missing).length ?? 0)
+
+/** The stack that was open last, when it still exists and the list and the editor fit side by side. */
+function lastOpened(): string | null {
+  const id = readStorage(STACK_LAST_KEY)
+  const narrow = window.matchMedia?.('(max-width: 900px)').matches
+  return id && !narrow && stacks.stacks.value.some((stack) => stack.id === id) ? id : null
+}
+
 onMounted(async () => {
   await stacks.loadList()
-  await stacks.select(openId.value || null)
+  await stacks.select(openId.value || lastOpened())
 })
 
 watch(openId, (id) => {
@@ -56,6 +75,7 @@ watch(openId, (id) => {
 watch(
   () => current.value?.id,
   (id) => {
+    if (id) writeStorage(STACK_LAST_KEY, id)
     if (id && id !== openId.value) open(id)
   },
 )
@@ -73,23 +93,25 @@ function open(id: string | null): void {
   void router.replace({ query: id ? { ...route.query, open: id } : {} })
 }
 
+/** Back to the list (tablet and phone): the stack is closed, so it is not opened again by itself. */
+function close(): void {
+  writeStorage(STACK_LAST_KEY, null)
+  open(null)
+}
+
 async function onDelete(): Promise<void> {
-  if (await stacks.remove()) open(null)
+  if (await stacks.remove()) close()
 }
 
 async function send(): Promise<void> {
   await stacks.settled()
-  if (current.value) await workflow.sendStack(current.value.id, current.value.name)
+  const stack = current.value
+  if (stack && (await workflow.sendStack(stack.id, stack.name))) stacks.markUsed(stack.id, Date.now() / 1000)
 }
 
 function onAdd(option: SuggestOption): void {
   addQuery.value = ''
   if ((option.kind === 'item' || option.kind === 'recent') && !full.value) void stacks.addPaths([option.item.key])
-}
-
-function onNumber(event: Event, apply: (value: number) => void): void {
-  const value = (event.target as HTMLInputElement).valueAsNumber
-  if (Number.isFinite(value)) apply(value)
 }
 
 async function move(from: number, to: number, focus?: 'up' | 'down'): Promise<void> {
@@ -119,20 +141,6 @@ function toggleWords(name: string): void {
   const next = new Set(openWords.value)
   if (!next.delete(name)) next.add(name)
   openWords.value = next
-}
-
-/** A group switched on again also switches on its only word, so a one-word pill always does what it shows. */
-function switchGroup(name: string, index: number, active: boolean): void {
-  void stacks.setWords(name, (groups) => {
-    groups[index].active = active
-    if (active && groups[index].items.length === 1) groups[index].items[0].active = true
-  })
-}
-
-function switchWord(name: string, group: number, word: number): void {
-  void stacks.setWords(name, (groups) => {
-    groups[group].items[word].active = !groups[group].items[word].active
-  })
 }
 
 function onDragStart(index: number, event: DragEvent): void {
@@ -168,34 +176,55 @@ function endDrag(): void {
       <button type="button" class="lm-btn lm-btn--primary" @click="dialog = 'create'"><AppIcon name="plus" :size="16" />{{ t('stacks.new') }}</button>
     </StateBlock>
 
-    <div v-else class="grid grid-cols-[minmax(12rem,16rem)_minmax(0,1fr)] items-start gap-5 tablet:grid-cols-1">
-      <nav :aria-label="t('stacks.list')" class="lm-panel flex flex-col gap-1 p-2" data-testid="stack-list">
-        <button
-          v-for="stack in stacks.stacks.value"
-          :key="stack.id"
-          type="button"
-          class="lm-row lm-row--nav flex min-h-control w-full cursor-pointer items-center gap-2 px-3 py-1 text-left text-sm phone:min-h-touch"
-          :class="{ 'is-selected': stack.id === current?.id }"
-          :aria-current="stack.id === current?.id ? 'true' : undefined"
-          @click="open(stack.id)"
-        >
-          <span class="min-w-0 flex-1 truncate">{{ stack.name }}</span>
-          <span v-if="stack.missing" class="lm-badge lm-badge--warning flex-none tabular-nums" :title="t('stacks.missingCount', { count: stack.missing })">
-            <AppIcon name="alert" :size="12" />{{ stack.missing }}<span class="sr-only">{{ t('stacks.missingCount', { count: stack.missing }) }}</span>
-          </span>
-          <span class="flex-none text-xs tabular-nums" :class="stack.id === current?.id ? '' : 'text-muted'">{{ stack.count }}</span>
+    <div v-else class="grid grid-cols-[minmax(13rem,18rem)_minmax(0,1fr)] items-start gap-5 narrow:gap-4 tablet:grid-cols-1">
+      <StackList
+        class="sticky top-0 max-h-[calc(100dvh-11rem)] tablet:static tablet:max-h-none"
+        :class="{ 'tablet:hidden': openId }"
+        :stacks="stacks.stacks.value"
+        :current-id="current?.id ?? null"
+        @open="open"
+        @pin="stacks.togglePin"
+      />
+
+      <div v-if="!current" class="flex min-w-0 flex-col items-start gap-3" :class="{ 'tablet:hidden': !openId }">
+        <button v-if="openId" type="button" class="lm-btn lm-btn--sm hidden tablet:inline-flex phone:min-h-touch" @click="close">
+          <AppIcon name="chevronLeft" :size="14" />{{ t('stacks.back') }}
         </button>
-      </nav>
+        <StateBlock v-if="stacks.detailLoading.value" class="self-stretch" kind="loading" compact />
+        <StateBlock v-else-if="stacks.detailError.value" class="self-stretch" kind="missing" :message="stacks.detailError.value" compact />
+        <p v-else class="lm-hint self-stretch py-6 text-center">{{ t('stacks.selectHint') }}</p>
+      </div>
 
-      <StateBlock v-if="stacks.detailLoading.value && !current" kind="loading" compact />
-      <StateBlock v-else-if="stacks.detailError.value" kind="missing" :message="stacks.detailError.value" compact />
-      <p v-else-if="!current" class="lm-hint py-6 text-center">{{ t('stacks.selectHint') }}</p>
-
-      <section v-else class="lm-panel flex min-w-0 flex-col gap-4 p-4" aria-labelledby="stack-title" data-testid="stack-editor">
-        <header class="flex flex-wrap items-center gap-2">
-          <h2 id="stack-title" class="min-w-0 flex-1 text-xl wrap-anywhere">{{ current.name }}</h2>
-          <span class="text-xs text-muted" role="status" aria-live="polite">{{ stacks.saving.value ? t('stacks.saving') : savedOnce ? t('stacks.saved') : '' }}</span>
-          <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" @click="dialog = 'rename'"><AppIcon name="pencil" :size="14" />{{ t('stacks.rename') }}</button>
+      <section v-else class="lm-panel flex min-w-0 flex-col gap-4 p-4 pb-0 phone:p-3 phone:pb-0" aria-labelledby="stack-title" data-testid="stack-editor">
+        <header class="flex flex-col gap-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" class="lm-btn lm-btn--sm hidden tablet:inline-flex phone:mr-auto phone:min-h-touch" data-testid="stack-back" @click="close">
+              <AppIcon name="chevronLeft" :size="14" />{{ t('stacks.back') }}
+            </button>
+            <h2 id="stack-title" class="min-w-0 flex-1 text-xl wrap-anywhere phone:order-last phone:basis-full">{{ current.name }}</h2>
+            <span class="text-xs text-muted" role="status" aria-live="polite">{{ stacks.saving.value ? t('stacks.saving') : savedOnce ? t('stacks.saved') : '' }}</span>
+            <button
+              type="button"
+              class="lm-btn lm-btn--ghost lm-btn--sm phone:min-h-touch"
+              :class="current.pinned ? 'text-accent' : ''"
+              :aria-pressed="current.pinned"
+              :aria-label="t('stacks.pin', { name: current.name })"
+              data-testid="stack-pin"
+              @click="stacks.mark({ pinned: !current.pinned })"
+            >
+              <AppIcon name="star" :size="14" :filled="current.pinned" />{{ current.pinned ? t('stacks.pinnedShort') : t('stacks.pinShort') }}
+            </button>
+            <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm phone:min-h-touch" data-testid="stack-rename" @click="dialog = 'rename'">
+              <AppIcon name="pencil" :size="14" />{{ t('stacks.rename') }}
+            </button>
+          </div>
+          <p class="flex flex-wrap items-center gap-x-3 text-xs text-muted tabular-nums" data-testid="stack-summary">
+            <span>{{ t('stacks.summary', { count: current.entries.length, on: activeCount }) }}</span>
+            <span v-if="missingCount" class="flex items-center gap-1 text-warning"><AppIcon name="alert" :size="12" />{{ t('stacks.missingCount', { count: missingCount }) }}</span>
+            <span>{{ t('stacks.edited', { date: formatDateTime(current.modified) }) }}</span>
+            <span data-testid="stack-used">{{ current.last_used ? t('stacks.used', { date: formatDateTime(current.last_used) }) : t('stacks.neverUsed') }}</span>
+          </p>
+          <StackTagsEditor class="mt-1" :tags="current.tags" :suggestions="knownTags" @update="stacks.mark({ tags: $event })" />
         </header>
 
         <div class="flex flex-wrap items-center gap-2">
@@ -211,216 +240,42 @@ function endDrag(): void {
         </div>
 
         <div class="flex flex-col gap-1">
-          <SearchCombobox
-            id="stack-add"
-            v-model="addQuery"
-            scope="loras"
-            :label="t('stacks.addLabel')"
-            :placeholder="t('stacks.addPlaceholder')"
-            :max-tags="0"
-            @choose="onAdd"
-          />
+          <SearchCombobox id="stack-add" v-model="addQuery" scope="loras" :label="t('stacks.addLabel')" :placeholder="t('stacks.addPlaceholder')" :max-tags="0" @choose="onAdd" />
           <p v-if="full" class="lm-hint">{{ t('stacks.full', { max: STACK_MAX_ENTRIES }) }}</p>
         </div>
 
         <p v-if="!current.entries.length" class="lm-hint">{{ t('stacks.noEntries') }}</p>
-        <ol v-else class="flex flex-col gap-2" :aria-label="t('stacks.entries', { name: current.name })" data-testid="stack-entries">
-          <li
+        <ol v-else class="@container flex flex-col gap-2" :aria-label="t('stacks.entries', { name: current.name })" data-testid="stack-entries">
+          <StackEntryRow
             v-for="(entry, index) in current.entries"
             :key="entry.name"
-            class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md hairline p-2"
-            :class="[entry.missing ? 'border-warning' : 'border-border', dropAt === index && dragFrom !== index ? 'bg-sunken' : '', !entry.active ? 'opacity-70' : '']"
-            :draggable="armed === index"
+            :entry="entry"
+            :index="index"
+            :total="current.entries.length"
+            :unlinked="stacks.unlinked.value.has(entry.name)"
+            :words-open="openWords.has(entry.name)"
+            :drop-target="dropAt === index && dragFrom !== index"
+            :armed="armed === index"
             :data-testid="`stack-row-${index}`"
             @dragstart="onDragStart(index, $event)"
-            @dragover.prevent="dropAt = index"
-            @drop.prevent="onDrop(index)"
+            @dragover="dropAt = index"
+            @drop="onDrop(index)"
             @dragend="endDrag"
-          >
-            <span
-              class="flex-none cursor-grab text-muted touch:hidden"
-              :title="t('stacks.dragHandle', { name: entryLabel(entry) })"
-              aria-hidden="true"
-              @pointerdown="armed = index"
-              @pointerup="armed = null"
-            >
-              <AppIcon name="grip" :size="16" />
-            </span>
-            <LazyMedia
-              class="size-[40px] flex-none rounded-sm bg-sunken"
-              media-class="size-full object-cover"
-              :src="entry.preview_url ? withMountPrefix(entry.preview_url) : ''"
-              :icon-size="18"
-              aria-hidden="true"
-            />
-            <div class="flex min-w-[10rem] flex-1 flex-col">
-              <span class="truncate font-medium" :title="entry.current_name ?? entry.name">{{ entryLabel(entry) }}</span>
-              <span v-if="entry.missing" class="flex items-center gap-1 text-xs text-warning" :title="t('stacks.missingHint')">
-                <AppIcon name="alert" :size="12" />{{ t('stacks.missing') }}<span class="sr-only">. {{ t('stacks.missingHint') }}</span>
-              </span>
-              <span v-else class="truncate text-xs text-muted">{{ entry.base_model || entry.name }}</span>
-            </div>
-            <button
-              v-if="entry.trigger_words.length"
-              type="button"
-              class="lm-btn lm-btn--ghost lm-btn--sm flex-none tabular-nums phone:min-h-touch"
-              :aria-expanded="openWords.has(entry.name)"
-              :aria-controls="`stack-row-${index}-words`"
-              :aria-label="t('stacks.words.toggle', { name: entryLabel(entry), ...wordCount(entry) })"
-              :data-testid="`stack-row-${index}-words-toggle`"
-              @click="toggleWords(entry.name)"
-            >
-              <AppIcon name="tag" :size="14" />{{ t('stacks.words.count', wordCount(entry)) }}
-              <AppIcon name="chevronDown" :size="14" :class="openWords.has(entry.name) ? '' : '-rotate-90'" />
-            </button>
-            <div class="flex min-w-0 flex-wrap items-center gap-1">
-              <label class="flex items-center gap-1 text-xs text-muted">
-                <span aria-hidden="true">{{ t('stacks.strength') }}</span>
-                <input
-                  class="lm-input w-[4.75rem] tabular-nums"
-                  type="number"
-                  step="0.05"
-                  :value="entry.strength"
-                  :aria-label="t('stacks.strengthOf', { name: entryLabel(entry) })"
-                  :data-testid="`stack-row-${index}-strength`"
-                  @change="onNumber($event, (value) => stacks.setStrength(entry.name, value))"
-                />
-              </label>
-              <button
-                type="button"
-                class="lm-btn lm-btn--ghost lm-btn--icon lm-btn--sm"
-                :class="stacks.unlinked.value.has(entry.name) ? 'text-muted' : 'text-accent'"
-                :aria-pressed="!stacks.unlinked.value.has(entry.name)"
-                :aria-label="t('stacks.link', { name: entryLabel(entry) })"
-                :title="t('stacks.link', { name: entryLabel(entry) })"
-                :data-testid="`stack-row-${index}-link`"
-                @click="stacks.toggleLink(entry.name)"
-              >
-                <AppIcon name="link" :size="14" />
-              </button>
-              <label class="flex items-center gap-1 text-xs text-muted">
-                <span aria-hidden="true">{{ t('stacks.clipStrength') }}</span>
-                <input
-                  class="lm-input w-[4.75rem] tabular-nums"
-                  type="number"
-                  step="0.05"
-                  :value="entry.clip_strength"
-                  :disabled="!stacks.unlinked.value.has(entry.name)"
-                  :aria-label="t('stacks.clipStrengthOf', { name: entryLabel(entry) })"
-                  :data-testid="`stack-row-${index}-clip`"
-                  @change="onNumber($event, (value) => stacks.setClipStrength(entry.name, value))"
-                />
-              </label>
-            </div>
-            <div class="flex flex-none items-center gap-1">
-              <input
-                type="checkbox"
-                role="switch"
-                class="lm-switch"
-                :checked="entry.active"
-                :aria-checked="entry.active"
-                :aria-label="t('stacks.active', { name: entryLabel(entry) })"
-                :data-testid="`stack-row-${index}-active`"
-                @change="stacks.updateEntry(entry.name, { active: ($event.target as HTMLInputElement).checked })"
-              />
-              <button
-                :id="`stack-row-${index}-up`"
-                type="button"
-                class="lm-btn lm-btn--ghost lm-btn--icon lm-btn--sm phone:min-h-touch phone:min-w-touch"
-                :disabled="index === 0"
-                :aria-label="t('stacks.moveUp', { name: entryLabel(entry) })"
-                @click="move(index, index - 1, 'up')"
-              >
-                <AppIcon name="arrowUp" :size="14" />
-              </button>
-              <button
-                :id="`stack-row-${index}-down`"
-                type="button"
-                class="lm-btn lm-btn--ghost lm-btn--icon lm-btn--sm phone:min-h-touch phone:min-w-touch"
-                :disabled="index === current.entries.length - 1"
-                :aria-label="t('stacks.moveDown', { name: entryLabel(entry) })"
-                @click="move(index, index + 1, 'down')"
-              >
-                <AppIcon name="arrowDown" :size="14" />
-              </button>
-              <button
-                :id="`stack-row-${index}-remove`"
-                type="button"
-                class="lm-btn lm-btn--ghost lm-btn--icon lm-btn--sm phone:min-h-touch phone:min-w-touch"
-                :aria-label="t('stacks.remove', { name: entryLabel(entry) })"
-                @click="removeEntry(index)"
-              >
-                <AppIcon name="close" :size="14" />
-              </button>
-            </div>
-            <div
-              v-if="entry.trigger_words.length && openWords.has(entry.name)"
-              :id="`stack-row-${index}-words`"
-              class="flex basis-full flex-col gap-2 hairline-t border-border pt-2"
-              role="group"
-              :aria-label="t('stacks.words.label', { name: entryLabel(entry) })"
-              :data-testid="`stack-row-${index}-words`"
-            >
-              <div class="flex flex-wrap items-center gap-1">
-                <template v-for="(group, g) in wordGroups(entry).groups" :key="g">
-                  <button
-                    v-if="group.items.length === 1"
-                    type="button"
-                    class="lm-chip h-[28px] px-3 text-sm phone:min-h-touch"
-                    :class="{ 'lm-chip--active': group.active && group.items[0].active }"
-                    :aria-pressed="group.active && group.items[0].active"
-                    :aria-label="t('stacks.words.word', { text: group.text })"
-                    @click="switchGroup(entry.name, g, !(group.active && group.items[0].active))"
-                  >
-                    <span class="truncate">{{ group.text }}</span>
-                  </button>
-                  <span
-                    v-else
-                    class="inline-flex max-w-full flex-wrap items-center gap-1 rounded-md hairline border-border px-1 py-[2px]"
-                    :class="group.active ? '' : 'opacity-70'"
-                    role="group"
-                    :aria-label="t('stacks.words.group', { text: group.text })"
-                  >
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      class="lm-switch"
-                      :checked="group.active"
-                      :aria-checked="group.active"
-                      :aria-label="t('stacks.words.groupSwitch', { text: group.text })"
-                      @change="switchGroup(entry.name, g, ($event.target as HTMLInputElement).checked)"
-                    />
-                    <button
-                      v-for="(word, w) in group.items"
-                      :key="w"
-                      type="button"
-                      class="lm-chip h-[28px] px-3 text-sm phone:min-h-touch"
-                      :class="{ 'lm-chip--active': group.active && word.active }"
-                      :aria-pressed="word.active"
-                      :aria-label="t('stacks.words.word', { text: word.text })"
-                      @click="switchWord(entry.name, g, w)"
-                    >
-                      <span class="truncate">{{ word.text }}</span>
-                    </button>
-                  </span>
-                </template>
-              </div>
-              <p class="lm-hint">{{ t('stacks.words.hint') }}</p>
-              <p v-if="wordGroups(entry).absent.length" class="lm-hint flex flex-wrap items-center gap-2">
-                {{ t('stacks.words.absent', { count: wordGroups(entry).absent.length }) }}
-                <button
-                  type="button"
-                  class="lm-btn lm-btn--ghost lm-btn--sm phone:min-h-touch"
-                  :aria-label="t('stacks.words.forgetLabel', { name: entryLabel(entry) })"
-                  @click="stacks.forgetAbsentWords(entry.name)"
-                >
-                  {{ t('stacks.words.forget') }}
-                </button>
-              </p>
-            </div>
-          </li>
+            @arm="armed = $event ? index : null"
+            @strength="stacks.setStrength(entry.name, $event)"
+            @clip="stacks.setClipStrength(entry.name, $event)"
+            @link="stacks.toggleLink(entry.name)"
+            @active="stacks.updateEntry(entry.name, { active: $event })"
+            @move="move(index, $event === 'up' ? index - 1 : index + 1, $event)"
+            @remove="removeEntry(index)"
+            @toggle-words="toggleWords(entry.name)"
+            @words="stacks.setWords(entry.name, $event)"
+            @forget="stacks.forgetAbsentWords(entry.name)"
+          />
         </ol>
         <p class="sr-only" aria-live="polite">{{ announcement }}</p>
+
+        <StackWordsOutput class="sticky bottom-0 z-10 -mx-4 mt-auto rounded-b-md px-4 py-3 phone:-mx-3 phone:px-3" :entries="current.entries" />
       </section>
     </div>
 

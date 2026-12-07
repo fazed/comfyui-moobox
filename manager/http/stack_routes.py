@@ -34,6 +34,10 @@ def register_stacks(routes: web.RouteTableDef, context) -> None:
     async def update(request: web.Request) -> web.Response:
         return success(stack=await service.update(request.match_info["id"], await json_body(request)))
 
+    @posts(routes, "/lm/stacks/{id}/used")
+    async def used(request: web.Request) -> web.Response:
+        return success(**await service.used(request.match_info["id"]))
+
     @posts(routes, "/lm/stacks/{id}/add")
     async def add(request: web.Request) -> web.Response:
         return success(**await service.add(request.match_info["id"], await json_body(request)))

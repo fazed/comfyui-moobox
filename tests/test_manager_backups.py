@@ -381,7 +381,7 @@ class RestoreTests(BackupCase):
         self.assertEqual(self.sql("SELECT value FROM kv WHERE key = 'first_run'"), [("done",)])
 
     async def test_stacks_are_restored_and_an_older_backup_leaves_them(self):
-        self.sql("INSERT INTO lora_stacks (id, name, key_name, created, modified, revision, entries) VALUES ('s1', 'Faces', 'faces', 1, 2, 3, '[]')")
+        self.sql("INSERT INTO lora_stacks (id, name, key_name, created, modified, revision, entries, pinned, tags, last_used) VALUES ('s1', 'Faces', 'faces', 1, 2, 3, '[]', 1, '[\"anime\"]', 9)")
         _, data = await self.export()
         Path(self.tmp, "exported.db").write_bytes(unpack(data)["state.db"])
         connection = sqlite3.connect(self.tmp / "exported.db")
@@ -389,10 +389,19 @@ class RestoreTests(BackupCase):
             self.assertEqual(connection.execute("SELECT id FROM lora_stacks").fetchall(), [("s1",)])
         finally:
             connection.close()
-        self.sql("UPDATE lora_stacks SET name = 'Hands', key_name = 'hands', revision = 4")
+        self.sql("UPDATE lora_stacks SET name = 'Hands', key_name = 'hands', revision = 4, pinned = 0, tags = '[]', last_used = NULL")
         response, body = await self.restore(data)
         self.assertEqual(response.status, 200, body)
-        self.assertEqual(self.sql("SELECT name, revision FROM lora_stacks"), [("Faces", 3)])
+        self.assertEqual(self.sql("SELECT name, revision, pinned, tags, last_used FROM lora_stacks"), [("Faces", 3, 1, '["anime"]', 9.0)])
+        # A backup made before stacks had a pin, tags and a last use: its stacks come back as plain ones.
+        plain = "CREATE TABLE lora_stacks (id TEXT PRIMARY KEY, name TEXT NOT NULL, key_name TEXT NOT NULL UNIQUE, created REAL NOT NULL, modified REAL NOT NULL, revision INTEGER NOT NULL, entries TEXT NOT NULL);"
+        state = state_db(self.tmp / "plain.db", plain + " CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT);", [("INSERT INTO lora_stacks VALUES ('s2', 'Old', 'old', 1, 2, 5, '[]')", ())])
+        data_plain, _ = await self.archive_with(state=state)
+        response, body = await self.restore(data_plain)
+        self.assertEqual(response.status, 200, body)
+        self.assertEqual(self.sql("SELECT name, revision, pinned, tags, last_used FROM lora_stacks"), [("Old", 5, 0, "[]", None)])
+        response, body = await self.restore(data)
+        self.assertEqual(response.status, 200, body)
         state = state_db(self.tmp / "old.db", "CREATE TABLE usage (library TEXT, sha256 TEXT, count INTEGER); CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT);", [])
         data, _ = await self.archive_with(state=state)
         response, body = await self.restore(data)

@@ -82,6 +82,8 @@ These come from bugs we already had. Check them before you start and again befor
 - Append new widgets at the end and never reorder `widgets_values`; keep widget names stable. When a change makes old values mean something else, ship the conversion in `migrate_workflow.py` with the change.
 - State that must survive a reload belongs in a widget value. Say in the README what does not survive (for example Image Compare results).
 - Saved entries that can pile up (such as trigger groups that are no longer present) need a way to forget them.
+- A Load LoRA Stack node reports **changed in library** when the `revision` of its stack differs from its copy. Raise the revision only for what the node
+  runs from (LoRAs, strengths, word choices) and the name; a pin, tags or the time of the last use keep it, and the page sends only the fields that changed.
 - `LORA_STACK` is MooBox-internal: rows are `(name, model strength, clip strength, selection)` (`logic.stack_rows`), where `selection` is the entry's trigger
   word choices in the loader's shape or `None` for all words. It lives in memory only; other packs' nodes, which unpack three values, cannot read it.
 
