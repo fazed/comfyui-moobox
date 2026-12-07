@@ -8,17 +8,27 @@
  * setting of Settings > Content; the open library or recipes page reloads.
  * Hidden on phones, where the bottom navigation takes the edge (the phone
  * toolbar keeps its own screen-reader count).
+ * Inside ComfyUI's MooBox LM panel (embed mode) it ends with a link that opens
+ * the current page in a browser tab of its own.
  */
 import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import AppIcon from './AppIcon.vue'
 import { useAppSettings } from '@/composables/useAppSettings'
 import { useDownloadQueue } from '@/composables/useDownloadQueue'
 import { useToasts } from '@/composables/useFeedback'
 import { pageStatus } from '@/composables/usePageStatus'
 import { useRefresh } from '@/composables/useRefresh'
+import { isEmbedded } from '@/utils/embed'
 import { formatSpeed, progressPercent } from '@/utils/format'
 import { t } from '@/i18n'
 
 const refresh = useRefresh()
+// Embed mode: the address of the current page, which the frame's own address never shows.
+const embedded = isEmbedded()
+const route = useRoute()
+const router = useRouter()
+const standaloneHref = computed(() => router.resolve(route.fullPath).href)
 const { queue, stats, worker, active, paused } = useDownloadQueue(5000)
 const { settings, load: loadSettings, save: saveSettings } = useAppSettings()
 const toasts = useToasts()
@@ -91,5 +101,15 @@ const downloadText = computed(() => {
       :title="downloadText"
       data-testid="status-downloads"
     >{{ downloadText }}</RouterLink>
+    <!-- Inside ComfyUI's MooBox LM panel: the current page in a browser tab of its own (phones have it in the More sheet). -->
+    <a
+      v-if="embedded"
+      :href="standaloneHref"
+      target="_blank"
+      rel="noopener"
+      class="flex flex-none items-center gap-1 text-muted no-underline hover:text-fg"
+      :title="t('embed.openInTabHint')"
+      data-testid="status-open-tab"
+    ><AppIcon name="external" :size="12" />{{ t('embed.openInTab') }}</a>
   </footer>
 </template>

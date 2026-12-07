@@ -1,1 +1,0 @@
-import{ag as r,X as s}from"./index-B6xLcDiw.js";const a=r({});let t=null;function l(){t=null}function o(){function i(){return t??(t=s.priorityTags().then(n=>{a.value=n}).catch(()=>{t=null})),t}return{tags:a,load:i}}export{l as i,o as u};

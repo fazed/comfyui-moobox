@@ -36,7 +36,7 @@ the [MooBox LM web UI](https://github.com/fazed/comfyui-moobox/wiki/MooBox-LM-We
    ```
 
 2. Restart ComfyUI. You do not need to install anything else.
-3. Click the **MooBox LM** button (the box logo) in ComfyUI's top bar. MooBox LM opens in a new browser tab.
+3. Click the **MooBox LM** button (the box logo) in ComfyUI's top bar. MooBox LM opens on top of the canvas.
 4. The first time, MooBox LM shows the folders it found and asks where to keep model information. Press **Start scan**, then
    open **Settings** to add your Civitai API key and any extra folders.
 
@@ -57,6 +57,26 @@ copies the old settings and usage counts once on its first start and leaves the 
 
 Open MooBox LM with its button in ComfyUI's top bar, or go to your ComfyUI address followed by `/lm-ui/`, for example
 `http://127.0.0.1:8188/lm-ui/`. The [wiki](https://github.com/fazed/comfyui-moobox/wiki/MooBox-LM-Web-UI) lists every page and its address.
+
+You do not need a second browser tab. MooBox LM shows inside ComfyUI in two ways, and the arrow next to the top bar button lets you
+pick one of them or a browser tab each time:
+
+- **Overlay**: the top bar button opens the whole of MooBox LM on top of the canvas. Close it with its close button, a click next to
+  it, or the button again. Escape closes it too while the overlay itself has the focus; inside MooBox LM, Escape belongs to its own
+  dialogs. Opening a workflow from MooBox LM closes the overlay so you see the workflow.
+- **Sidebar panel**: the **MooBox LM** tab in ComfyUI's sidebar shows the compact layout next to the canvas, so you see a
+  **Send to ComfyUI** arrive. Drag the edge of the sidebar to make it wider.
+
+Both open on the page you last had open in that browser tab. **Open in a browser tab** (in the status bar, or under **More** in the
+compact layout) opens the current page in a tab of its own.
+
+The top bar button itself opens the overlay. Choose what it does under
+**Settings > MooBox > MooBox LM > The MooBox LM button opens**: **Overlay**, **Sidebar** or **New tab** (a browser tab, as before). The
+arrow next to the button always offers all three and marks the one the button uses. The commands **Toggle MooBox LM overlay** and
+**Open MooBox LM in a new browser tab** can be given a key in ComfyUI's keybinding settings.
+
+If the panel stays empty behind a reverse proxy, the proxy forbids pages in a frame (`X-Frame-Options: DENY` or a
+`frame-ancestors 'none'` policy). Allow the same origin there, or use the **New tab** setting.
 
 ## The nodes
 

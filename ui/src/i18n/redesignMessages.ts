@@ -38,6 +38,8 @@ export const redesignMessages = {
   'rail.more': 'More',
   'rail.searchHint': 'Search all libraries (/ or Ctrl+K)',
   'rail.downloadsPaused': 'Downloads (paused)',
+  'embed.openInTab': 'Open in a browser tab',
+  'embed.openInTabHint': 'Open this page in a browser tab of its own',
   'status.label': 'Status',
   'status.downloading': '{count} downloading ({percent}%)',
   'status.downloadsPaused': 'Downloads paused',

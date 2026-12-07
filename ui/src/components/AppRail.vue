@@ -10,9 +10,12 @@
  *
  * Phones get a bottom bar with the four libraries and a "More" button that
  * opens the remaining entries (and the appearance options) in a bottom sheet.
+ *
+ * Inside ComfyUI's MooBox LM panel (embed mode) the sheet ends with a link that opens the current page in a browser
+ * tab of its own; wider layouts have that link in the status bar.
  */
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useEventListener, useMediaQuery } from '@vueuse/core'
 import AppIcon from './AppIcon.vue'
 import AppearancePopover from './AppearancePopover.vue'
@@ -31,6 +34,7 @@ import { useLikelyCountsTriggers, useUpdateNotifications, useUpdatesSummary } fr
 import { NAV_TABS, RAIL_PAGES, RAIL_TOOLS, enabledFeatureTabs, isNavActive } from '@/config/navigation'
 import { SHORTCUTS } from '@/config/shortcuts'
 import { shouldHandleShortcut } from '@/utils/browse'
+import { isEmbedded } from '@/utils/embed'
 import { rekaLayerOpen } from '@/utils/dismiss'
 import { likelySplitText } from '@/utils/updates'
 import { t, type MessageKey } from '@/i18n'
@@ -53,6 +57,10 @@ interface RailEntry {
 }
 
 const route = useRoute()
+// Embed mode: the address of the current page without the embed flag, for the "open in a browser tab" link.
+const embedded = isEmbedded()
+const router = useRouter()
+const standaloneHref = computed(() => router.resolve(route.fullPath).href)
 const isPhone = useMediaQuery('(max-width: 720px)')
 const searchOpen = ref(false)
 // The palette mounts on its first open and stays mounted (keeps its text and close animation).
@@ -324,6 +332,9 @@ useEventListener(document, 'keydown', (event: KeyboardEvent) => {
       >
         <AppIcon :name="entry.icon" :size="18" />{{ dialogLabel(entry.id, entry.label) }}
       </button>
+      <a v-if="embedded" :href="standaloneHref" target="_blank" rel="noopener" :class="moreRow" data-testid="more-open-tab" @click="moreOpen = false">
+        <AppIcon name="external" :size="18" />{{ t('embed.openInTab') }}
+      </a>
     </div>
     <div class="hairline-t border-border pt-4 pb-2">
       <h3 class="lm-overline mb-3">{{ t('rail.appearance') }}</h3>

@@ -10,3 +10,46 @@
 }
 .mb-launcher .mb-logo { width: 16px; height: 16px; }
 .mb-launcher { display: flex; align-items: center; justify-content: center; gap: 6px; }
+/* The arrow of the options button next to the MooBox LM button, a mask like the logo. */
+.mb-chevron {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  background-color: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+/* The classic menu styles only its direct child buttons (.comfy-menu > button), so the nested buttons copy that look. */
+.mb-launcher-group { display: flex; align-items: stretch; width: 100%; gap: 2px; margin-top: 2px; }
+.mb-launcher-group > .mb-launcher {
+  color: var(--input-text);
+  background-color: var(--comfy-input-bg);
+  border: 3px solid var(--border-color);
+  border-radius: 8px;
+  font-size: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mb-launcher-group > .mb-launcher:hover { filter: brightness(1.25); }
+.mb-launcher-group > button.mb-launcher:not(.mb-launcher-options) { flex: 1; }
+.mb-launcher-options { padding-inline: 4px; }
+/* In the action bar ComfyUI renders the two registered buttons next to each other in a container of their own; joined into one button group in the
+   look of the other action bar buttons (secondary background, 32px, rounded-lg). */
+:has(> button[aria-label="MooBox LM"] + button[aria-label="MooBox LM: more ways to open"]) {
+  gap: 0;
+  height: 32px;
+  overflow: hidden;
+  border-radius: 8px;
+  color: var(--base-foreground);
+  background: var(--secondary-background);
+}
+:has(> button[aria-label="MooBox LM"] + button[aria-label="MooBox LM: more ways to open"]) > button {
+  height: 32px;
+  border-radius: 0;
+  color: inherit;
+  background: transparent;
+}
+:has(> button[aria-label="MooBox LM"] + button[aria-label="MooBox LM: more ways to open"]) > button:hover { background: var(--secondary-background-hover); }
+button[aria-label="MooBox LM: more ways to open"]:not(.mb-launcher) { border-left: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+.mb-launcher-menu { width: 240px; }
+.mb-menu-note { margin-left: auto; color: var(--mb-muted); font-size: 11px; }
