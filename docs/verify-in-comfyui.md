@@ -69,6 +69,7 @@ run against a real ComfyUI frontend. Go through it once in **Nodes 2.0 (Vue)** a
 - [ ] Diagnostics page (rail): the report loads; Rebuild cache finishes; the support bundle downloads and holds no key, proxy or user folder name.
 - [ ] Settings > Backups: Download now gives a zip; restore it again: settings stay, a pre-restore snapshot appears in the list.
 - [ ] Settings > Metadata storage: switch to central on a small test library, run the move, check the mirror folder, move back.
+- [ ] With central metadata storage on: the picker thumbnails of Load Checkpoint, Load Combined, LoRA Loader + Triggers and Load LoRA Stack show the same previews as the manager (hover too), in Nodes 2.0 and the classic view.
 - [ ] With aria2c installed and `download_backend: aria2`: a small download runs through aria2c (label on the row); with a wrong `aria2c_path` the fallback notice shows and the built-in engine is used.
 - [ ] With a local OpenAI-compatible server (for example Ollama): Test and load models, Enrich metadata on one model, and one assistant chat with a confirmed change.
 

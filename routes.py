@@ -21,6 +21,7 @@ from .image_metadata import export_previews
 from .jobs import install as install_jobs
 from .loaders import anima_model, model_path
 from .logic import header_words, lora_family, preview_file
+from .manager import preview_of
 from .manager.comfy import install_in_comfy
 from .manager.core.netfetch import MAX_REDIRECTS, check_addresses
 from .manager.core.sidecar import DetailError
@@ -33,8 +34,12 @@ install_in_comfy()
 MAX_TAGS_BYTES = 64 * 1024 * 1024
 
 
+def preview_for(path: str) -> str | None:
+    return preview_of(path) or preview_file(path, os.path.isfile)
+
+
 def preview_path(name: str) -> str | None:
-    return preview_file(resolve_lora(name), os.path.isfile)
+    return preview_for(resolve_lora(name))
 
 
 def embedded_words(name: str) -> list[str]:
@@ -103,7 +108,7 @@ async def preview(request: web.Request) -> web.Response:
 @PromptServer.instance.routes.get("/moobox-model/preview")
 async def model_preview(request: web.Request) -> web.Response:
     try:
-        path = await asyncio.to_thread(lambda: preview_file(model_path(request.query.get("folder", ""), request.query.get("name", "")), os.path.isfile))
+        path = await asyncio.to_thread(lambda: preview_for(model_path(request.query.get("folder", ""), request.query.get("name", ""))))
     except (ValueError, FileNotFoundError) as error:
         raise web.HTTPBadRequest(text=str(error)) from error
     if path is None:
