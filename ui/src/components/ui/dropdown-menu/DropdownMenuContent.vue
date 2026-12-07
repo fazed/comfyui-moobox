@@ -20,7 +20,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
       v-bind="{ ...$attrs, ...forwarded }"
       :class="
         cn(
-          'z-80 flex max-h-[var(--reka-dropdown-menu-content-available-height)] min-w-[12rem] flex-col overflow-y-auto rounded-lg hairline border-border-strong bg-elevated p-1 text-fg shadow-lg outline-none data-[state=open]:animate-fade-in',
+          'z-84 flex max-h-[var(--reka-dropdown-menu-content-available-height)] min-w-[12rem] flex-col overflow-y-auto rounded-lg hairline border-border-strong bg-elevated p-1 text-fg shadow-lg outline-none data-[state=open]:animate-fade-in',
           props.class,
         )
       "
