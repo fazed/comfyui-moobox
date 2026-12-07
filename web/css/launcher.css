@@ -21,14 +21,23 @@
 }
 .mb-launcher-group { display: inline-flex; align-items: stretch; gap: 2px; }
 .mb-launcher-options { padding-inline: 4px; }
-/* In the action bar ComfyUI renders the two registered buttons next to each other in a container of their own; joined into one button group. */
+/* In the action bar ComfyUI renders the two registered buttons next to each other in a container of their own; joined into one button group in the
+   look of the other action bar buttons (secondary background, 32px, rounded-lg). */
 :has(> button[aria-label="MooBox LM"] + button[aria-label="MooBox LM: more ways to open"]) {
   gap: 0;
+  height: 32px;
   overflow: hidden;
-  border-radius: 9999px;
-  background: color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 8px;
+  color: var(--base-foreground);
+  background: var(--secondary-background);
 }
-:has(> button[aria-label="MooBox LM"] + button[aria-label="MooBox LM: more ways to open"]) > button { border-radius: 0; }
-button[aria-label="MooBox LM: more ways to open"]:not(.mb-launcher) { border-left: 1px solid color-mix(in srgb, currentColor 22%, transparent); }
+:has(> button[aria-label="MooBox LM"] + button[aria-label="MooBox LM: more ways to open"]) > button {
+  height: 32px;
+  border-radius: 0;
+  color: inherit;
+  background: transparent;
+}
+:has(> button[aria-label="MooBox LM"] + button[aria-label="MooBox LM: more ways to open"]) > button:hover { background: var(--secondary-background-hover); }
+button[aria-label="MooBox LM: more ways to open"]:not(.mb-launcher) { border-left: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
 .mb-launcher-menu { width: 240px; }
 .mb-menu-note { margin-left: auto; color: var(--mb-muted); font-size: 11px; }
