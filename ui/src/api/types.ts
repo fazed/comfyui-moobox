@@ -1063,4 +1063,7 @@ export interface WorkflowRegistry {
   nodes: Record<string, import('@/utils/workflow').RegistryNode>
   node_count?: number
   tab_count?: number
+  /** The tab the nodes come from (the last focused one); sent back with a stack so another tab is not written to. */
+  client_id?: string
+  workflow_name?: string
 }

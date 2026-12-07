@@ -4,7 +4,9 @@
  * trap, inert background and focus return come from the primitive. Each staged
  * LoRA has a strength field, its trigger words as toggles and a remove button;
  * the live preview shows the exact code that Append / Replace send in one
- * `sendCode` call (Copy copies it). A side sheet, a bottom sheet on phones.
+ * `sendCode` call (Copy copies it). "Save as preset stack" opens the shared
+ * stack picker with the tray's LoRAs and strengths. A side sheet, a bottom
+ * sheet on phones.
  */
 import { computed } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
@@ -14,7 +16,9 @@ import { useAppSettings } from '@/composables/useAppSettings'
 import { copyText, useToasts } from '@/composables/useFeedback'
 import { buildTrayCode, useSendTray } from '@/composables/useSendTray'
 import { useSendToWorkflow } from '@/composables/useSendToWorkflow'
-import type { SendMode } from '@/utils/workflow'
+import { useStackPicker } from '@/composables/useStacks'
+import { stackEntryOf } from '@/utils/stacks'
+import { loraStrengths, type SendMode } from '@/utils/workflow'
 import { t } from '@/i18n'
 
 const emit = defineEmits<{ close: [] }>()
@@ -35,6 +39,16 @@ async function copyCode(): Promise<void> {
 
 function send(mode: SendMode): void {
   void workflow.sendCode(code.value, mode, () => void copyCode())
+}
+
+/** The tray's LoRAs at their tray strength; the CLIP strength comes from the usage tips when there is one, as the syntax sends it. */
+function saveAsStack(): void {
+  const entries = tray.entries.value
+  useStackPicker().open({
+    filePaths: entries.map((entry) => entry.item.file_path),
+    entries: entries.map((entry) => stackEntryOf(entry.item, entry.strength, loraStrengths(entry.item.usage_tips).clipStrength ?? entry.strength)),
+    fromTray: true,
+  })
 }
 
 function onStrength(path: string, event: Event): void {
@@ -125,6 +139,9 @@ function onStrength(path: string, event: Event): void {
           <span class="flex-1" aria-hidden="true"></span>
           <button type="button" class="lm-btn lm-btn--ghost lm-btn--icon phone:min-h-touch phone:min-w-touch" :aria-label="t('workflow.copySyntax')" :title="t('workflow.copySyntax')" @click="copyCode">
             <AppIcon name="copy" :size="16" />
+          </button>
+          <button type="button" class="lm-btn lm-btn--ghost phone:min-h-touch" data-testid="send-tray-stack" @click="saveAsStack">
+            <AppIcon name="stack" :size="16" />{{ t('stacks.traySave') }}
           </button>
           <button type="button" class="lm-btn lm-btn--ghost phone:min-h-touch" @click="tray.clear()">{{ t('tray.clear') }}</button>
         </div>

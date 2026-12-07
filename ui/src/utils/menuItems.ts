@@ -118,8 +118,8 @@ export function enrichMenuItem(item: ModelItem): ActionMenuItem {
 }
 
 /**
- * One model: Open, a "Send to ComfyUI" submenu with Append / Replace and
- * "Add to send tray" (when sending is possible), Copy LoRA syntax (LoRAs), Favorite, View local
+ * One model: Open, a "Send to ComfyUI" submenu with Append / Replace,
+ * "Add to send tray" and "Add to preset stack…" (when sending is possible), Copy LoRA syntax (LoRAs), Favorite, View local
  * versions, Check for updates and View on Civitai (with a model id), then the model actions under a
  * "Manage" caption.
  */
@@ -140,6 +140,7 @@ export function itemMenu(item: ModelItem, ctx: ItemMenuContext): ActionMenuItem[
       disabled: missing,
     })
     entries.push({ action: 'tray', label: t('tray.add'), icon: 'inbox', disabled: missing })
+    entries.push({ action: 'stack', label: t('stacks.menuAdd'), icon: 'stack' })
   }
   if (ctx.sendModel) entries.push({ action: 'send', label: t('card.sendToComfy'), icon: 'send', disabled: missing })
   if (ctx.isLora) entries.push({ action: 'copySyntax', label: t('detail.copySyntax'), icon: 'copy' })
@@ -205,6 +206,7 @@ export function selectionMenu(count: number, ctx: { canSend: boolean; refreshFla
   if (ctx.canSend) {
     entries.push({ action: 'send', label: t('selection.send'), icon: 'send' })
     entries.push({ action: 'tray', label: t('tray.add'), icon: 'inbox' })
+    entries.push({ action: 'stack', label: t('stacks.menuAdd'), icon: 'stack' })
     entries.push({ action: 'copySyntax', label: t('selection.copySyntax'), icon: 'copy' })
   }
   entries.push({ action: 'copyNames', label: t('selection.copyNames'), icon: 'copy' })
@@ -278,6 +280,8 @@ export interface ItemMenuDeps {
   open: (item: ModelItem) => void
   send: (item: ModelItem, replace: boolean) => void
   tray: (item: ModelItem) => void
+  /** Opens the "Add to preset stack" picker. */
+  stack?: (item: ModelItem) => void
   copySyntax: (item: ModelItem) => void
   toggleFavorite: (item: ModelItem) => void
   /** Shows only the local versions of the item's Civitai model in the library. */
@@ -308,6 +312,7 @@ export function runItemMenuAction(action: string, item: ModelItem, deps: ItemMen
   if (action === 'open') deps.open(item)
   else if (action === 'send' || action === 'replace') deps.send(item, action === 'replace')
   else if (action === 'tray') deps.tray(item)
+  else if (action === 'stack') deps.stack?.(item)
   else if (action === 'copySyntax') deps.copySyntax(item)
   else if (action === 'openComfy') deps.workflow?.open(item)
   else if (action === 'updateComfy') deps.workflow?.update(item)
@@ -334,6 +339,7 @@ export interface SelectionMenuDeps {
   template: (items: ModelItem[]) => void
   send: (items: ModelItem[]) => void
   tray: (items: ModelItem[]) => void
+  stack?: (items: ModelItem[]) => void
   copySyntax: (items: ModelItem[]) => void
   copyNames: (items: ModelItem[]) => void
   /** Leaves the models out of (or back in) "fetch all from Civitai". */

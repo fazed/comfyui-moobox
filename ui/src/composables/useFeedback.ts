@@ -79,7 +79,7 @@ export function useToasts() {
     kind: ToastKind = 'info',
     timeoutMs = kind === 'error' || kind === 'warning' ? 7000 : 3500,
     action?: ToastAction,
-  ): void {
+  ): number {
     const id = toastId++
     // Five are kept: the oldest one goes (with its timer) when a sixth arrives.
     toasts.value.slice(0, -4).forEach((toast) => dismiss(toast.id))
@@ -87,6 +87,7 @@ export function useToasts() {
     history.value = [{ id, kind, message, at: Date.now() }, ...history.value.slice(0, HISTORY_SIZE - 1)]
     timers.set(id, { remaining: timeoutMs, started: 0 })
     if (!held) arm(id)
+    return id
   }
   function hold(): void {
     if (held) return

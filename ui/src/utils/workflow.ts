@@ -11,6 +11,8 @@
 import type { ModelItem } from '@/api/types'
 
 export type SendMode = 'append' | 'replace'
+/** A preset stack can also go before the node's LoRAs. */
+export type StackSendMode = SendMode | 'prepend'
 
 export interface UsageStrengths {
   strength: number
@@ -170,8 +172,10 @@ export function resolveNodeReference(key: string, nodes: Record<string, Registry
 
 export interface UpdateLoraCodeBody {
   lora_code: string
-  mode: SendMode
+  mode: StackSendMode
   node_ids: NodeReference[]
+  /** The registry tab the nodes were picked in; the manager answers 409 `tab_changed` when another tab is in front now. */
+  client_id?: string
 }
 
 export type UpdateNodeWidgetBody =
@@ -180,11 +184,14 @@ export type UpdateNodeWidgetBody =
 
 export function buildUpdateLoraCodeBody(
   loraCode: string,
-  mode: SendMode,
+  mode: StackSendMode,
   nodeKeys: readonly string[],
   nodes: Record<string, RegistryNode>,
+  clientId?: string,
 ): UpdateLoraCodeBody {
-  return { lora_code: loraCode, mode, node_ids: nodeKeys.map((key) => resolveNodeReference(key, nodes)) }
+  const body: UpdateLoraCodeBody = { lora_code: loraCode, mode, node_ids: nodeKeys.map((key) => resolveNodeReference(key, nodes)) }
+  if (clientId) body.client_id = clientId
+  return body
 }
 
 /** Label for the node picker: `#12 Lora Loader (Subgraph name)`. */
