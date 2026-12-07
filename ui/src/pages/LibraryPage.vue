@@ -74,6 +74,8 @@ import { useSendToWorkflow } from '@/composables/useSendToWorkflow'
 import { useWildcardLibrary } from '@/composables/useWildcardLibrary'
 import { useWorkflowLibrary } from '@/composables/useWorkflowLibrary'
 import { useSendTray } from '@/composables/useSendTray'
+import { useStackPicker } from '@/composables/useStacks'
+import { stackEntryOf } from '@/utils/stacks'
 import { useModelActions, type VersionFileTarget } from '@/composables/useModelActions'
 import { useModelTools } from '@/composables/useModelTools'
 import type { ScanScope, TemplateScope } from '@/api/endpoints'
@@ -194,6 +196,8 @@ function onImportChosen(): void {
   void wildcardLib.importFiles(files)
 }
 const tray = useSendTray()
+const stackPicker = useStackPicker()
+const addToStack = (items: ModelItem[]) => stackPicker.open({ filePaths: items.map((item) => item.file_path), entries: items.map((item) => stackEntryOf(item)) })
 
 const list = useInfiniteList<ModelItem>(
   (page, signal) => api.list({ page, pageSize: PAGE_SIZE, ...listQuery() }, signal),
@@ -1072,6 +1076,7 @@ const itemMenuDeps: ItemMenuDeps = {
   open: (item) => (openItem.value = item),
   send: sendToComfy,
   tray: (item) => void tray.add([item]),
+  stack: (item) => addToStack([item]),
   copySyntax,
   toggleFavorite: (item) => void toggleFavorite(item),
   localVersions: showLocalVersions,
@@ -1102,6 +1107,7 @@ const bulk: SelectionMenuDeps = {
   rating: (items) => (ratingTargets.value = items),
   send: (items) => void workflow.sendLoras(items, 'append'),
   tray: (items) => void tray.add(items),
+  stack: addToStack,
   copySyntax: (items) => void copySelectedSyntax(items),
   copyNames: () => void copySelectedNames(),
   skipRefresh: (items) => setRefreshFlag(items, true),

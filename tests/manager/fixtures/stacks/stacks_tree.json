@@ -1,0 +1,33 @@
+{
+  "_source": "Synthetic: no stack exists outside the tests, so nothing here is copied from disk.",
+  "_how": "Built like tests/manager/fixtures/recipes/recipes_tree.json by recipes_support.RecipeCase: `loras` below {L} (`size` zero bytes, or the UTF-8 JSON text of `json`); no checkpoints and no recipes. `invalid_creates` are POST /api/lm/stacks bodies with the status and code they must answer; NaN and infinity cannot be written in JSON and are sent by the test itself.",
+  "loras": [
+    {"path": "film_grain.safetensors", "size": 1000},
+    {"path": "film_grain.webp", "size": 10},
+    {"path": "film_grain.metadata.json", "json": {"model_name": "Film Grain", "base_model": "SDXL 1.0", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "civitai": {"trainedWords": [" grain ", "film look, 35mm", ""]}}},
+    {"path": "styles/detail_tweaker.safetensors", "size": 1000},
+    {"path": "styles/detail_tweaker.metadata.json", "json": {"model_name": "Detail Tweaker", "base_model": "Illustrious", "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},
+    {"path": "styles/ink_wash.safetensors", "size": 1000},
+    {"path": "styles/ink_wash.metadata.json", "json": {"model_name": "Ink Wash", "base_model": "SDXL 1.0", "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}}
+  ],
+  "checkpoints": [],
+  "recipes": [],
+  "invalid_creates": [
+    {"name": "empty name", "body": {"name": "  "}, "status": 400, "code": "invalid_parameter"},
+    {"name": "name of 101 characters", "body": {"name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}, "status": 400, "code": "invalid_parameter"},
+    {"name": "entries is not a list", "body": {"name": "A", "entries": {}}, "status": 400, "code": "invalid_parameter"},
+    {"name": "entry without a name", "body": {"name": "A", "entries": [{"sha256": ""}]}, "status": 400, "code": "invalid_parameter"},
+    {"name": "short sha256", "body": {"name": "A", "entries": [{"name": "a.safetensors", "sha256": "abc"}]}, "status": 400, "code": "invalid_parameter"},
+    {"name": "strength as text", "body": {"name": "A", "entries": [{"name": "a.safetensors", "strength": "1"}]}, "status": 400, "code": "invalid_parameter"},
+    {"name": "strength as a boolean", "body": {"name": "A", "entries": [{"name": "a.safetensors", "clip_strength": true}]}, "status": 400, "code": "invalid_parameter"},
+    {"name": "active as a number", "body": {"name": "A", "entries": [{"name": "a.safetensors", "active": 1}]}, "status": 400, "code": "invalid_parameter"},
+    {"name": "the same name twice", "body": {"name": "A", "entries": [{"name": "a.safetensors"}, {"name": "A.safetensors"}]}, "status": 400, "code": "duplicate_entry"},
+    {"name": "the same sha256 twice", "body": {"name": "A", "entries": [{"name": "a.safetensors", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, {"name": "b.safetensors", "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]}, "status": 400, "code": "duplicate_entry"},
+    {"name": "id that is not a token", "body": {"name": "A", "id": "../x"}, "status": 400, "code": "invalid_parameter"},
+    {"name": "selection without groups", "body": {"name": "A", "entries": [{"name": "a.safetensors", "selection": {}}]}, "status": 400, "code": "invalid_parameter"},
+    {"name": "selection group without text", "body": {"name": "A", "entries": [{"name": "a.safetensors", "selection": {"groups": [{"active": true}]}}]}, "status": 400, "code": "invalid_parameter"},
+    {"name": "selection group active as text", "body": {"name": "A", "entries": [{"name": "a.safetensors", "selection": {"groups": [{"text": "a", "active": "yes"}]}}]}, "status": 400, "code": "invalid_parameter"},
+    {"name": "selection item that is not an object", "body": {"name": "A", "entries": [{"name": "a.safetensors", "selection": {"groups": [{"text": "a", "items": ["a"]}]}}]}, "status": 400, "code": "invalid_parameter"},
+    {"name": "selection word weight as text", "body": {"name": "A", "entries": [{"name": "a.safetensors", "selection": {"groups": [{"text": "a", "items": [{"text": "a", "strength": "2"}]}]}}]}, "status": 400, "code": "invalid_parameter"}
+  ]
+}

@@ -50,10 +50,10 @@ describe('icon rail', () => {
     expect(current.map((entry) => entry.attributes('aria-label'))).toEqual(['Checkpoints'])
   })
 
-  it('lists the libraries, Updates, Downloads, Statistics, Assistant, Search, Appearance, Settings, Diagnostics, Help and Activity', async () => {
+  it('lists the libraries, Preset Stacks, Updates, Downloads, Statistics, Assistant, Search, Appearance, Settings, Diagnostics, Help and Activity', async () => {
     const { rail } = await mountRail('/loras')
     const hrefs = rail.findAll('a').map((link) => link.attributes('href'))
-    expect(hrefs).toEqual(['/loras', '/loras', '/checkpoints', '/embeddings', '/recipes', '/updates', '/downloads', '/stats', '/assistant', '/settings', '/doctor'])
+    expect(hrefs).toEqual(['/loras', '/loras', '/checkpoints', '/embeddings', '/recipes', '/stacks', '/updates', '/downloads', '/stats', '/assistant', '/settings', '/doctor'])
     const labels = rail.findAll('button').map((button) => button.attributes('aria-label'))
     expect(labels).toEqual(['Send tray (empty)', 'Search all libraries', 'Appearance', 'Help', 'Activity'])
     // Decision D3: no rail entries for pages the UI does not have.

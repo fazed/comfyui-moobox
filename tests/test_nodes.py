@@ -87,10 +87,12 @@ class LoaderTests(unittest.TestCase):
             Model=types.SimpleNamespace(Input=lambda name, **kw: name, Output=lambda *a, **kw: None),
             Clip=types.SimpleNamespace(Input=lambda name, **kw: name, Output=lambda *a, **kw: None),
             String=types.SimpleNamespace(Input=lambda name, **kw: name, Output=lambda *a, **kw: None),
-            Combo=types.SimpleNamespace(Input=lambda name, **kw: name))
+            Combo=types.SimpleNamespace(Input=lambda name, **kw: name),
+            Custom=lambda io_type: types.SimpleNamespace(Input=lambda name, **kw: (io_type, name, kw["optional"])))
         with patch.object(pack, "io", fake):
             pack.MooBoxLoraLoader.define_schema()
-        self.assertEqual(captured["inputs"], ["model", "loras", "clip", "family"])
+        # lora_stack is a socket after every widget, so saved widgets_values keep their meaning.
+        self.assertEqual(captured["inputs"], ["model", "loras", "clip", "family", ("LORA_STACK", "lora_stack", True)])
         with self.assertRaises(TypeError):
             pack.MooBoxLoraLoader.execute("model", "[]", loader="ComfyUI")
 
@@ -152,6 +154,29 @@ class LoaderTests(unittest.TestCase):
         self.assertIs(pack.MooBoxLoraLoader.validate_inputs("[]"), True)
         self.assertIn("'missing'", pack.MooBoxLoraLoader.validate_inputs(json.dumps(entries), family="Any"))
 
+    def test_incoming_lora_stack_is_applied_before_the_list(self):
+        self.setup_files()
+        (Path(self.folder) / "beta.metadata.json").write_text(json.dumps({"civitai": {"trainedWords": ["b"]}}))
+        entries = [{"name": "alpha", "strength": 0.8, "words": ["a"]}]
+        with patch.object(paths, "get_filename_list", return_value=["alpha.safetensors", "sub/beta.safetensors"]),                 patch.object(paths, "get_full_path_or_raise", side_effect=lambda kind, name: str(Path(self.folder) / name.split("/")[-1])):
+            output = pack.MooBoxLoraLoader.execute("model", json.dumps(entries), clip="clip", lora_stack=[("sub/beta.safetensors", 0.5, 0.25, None)])
+        self.assertEqual(native.LoraLoader.return_value.load_lora.call_args_list, [(("model", "clip", "sub/beta.safetensors", 0.5, 0.25),), (("patched_model", "patched_clip", "alpha.safetensors", 0.8, 0.8),)])
+        self.assertEqual(output.result[2:], ("b,, a", "<lora:beta:0.5:0.25> <lora:alpha:0.8>"))
+
+    def test_empty_or_missing_lora_stack_keeps_the_old_result(self):
+        self.setup_files()
+        entries = json.dumps([{"name": "alpha", "words": ["a"]}])
+        expected = self.run_words(json.loads(entries)).result
+        for value in (None, []):
+            with patch.object(paths, "get_full_path_or_raise", side_effect=lambda kind, name: str(Path(self.folder) / name)):
+                self.assertEqual(pack.MooBoxLoraLoader.execute("model", entries, lora_stack=value).result, expected)
+
+    def test_a_missing_file_in_the_incoming_stack_fails_with_its_name(self):
+        # Linked inputs are not known during validation, so the run reports it.
+        with self.assertRaisesRegex(ValueError, "'gone.safetensors' not found"):
+            pack.MooBoxLoraLoader.execute("model", "[]", lora_stack=[("gone.safetensors", 1.0, 1.0, None)])
+        native.LoraLoader.return_value.load_lora.assert_not_called()
+
     def test_empty_connected_source_does_not_reuse_stale_manual_source(self):
         result = pack.MooBoxTriggerWords.execute('{"source":"old","groups":[]}', trigger_words="")
         self.assertEqual(result.result, ("",))
@@ -171,7 +196,7 @@ class LoraTriggersTests(unittest.TestCase):
 
     def test_loads_like_the_loader_and_outputs_the_words_of_each_lora(self):
         entries = [{"name": "alpha", "strength": 0.8, "clipStrength": 0.5, "words": ["a, b", "c"]}, {"name": "beta", "words": ["c"]}]
-        output = self.run_triggers(entries, clip="clip", family="SDXL")
+        output = self.run_triggers(entries, clip="clip", family="SDXL", default_active=True)
         self.assertEqual(native.LoraLoader.return_value.load_lora.call_args_list, [(("model", "clip", "alpha.safetensors", 0.8, 0.5),), (("patched_model", "patched_clip", "beta.safetensors", 1.0, 1.0),)])
         self.assertEqual(output.result, ("patched_model", "patched_clip", "a, b, c, c", "<lora:alpha:0.8:0.5> <lora:beta:1>"))
         self.assertEqual(output.ui, {"file_words": []})
@@ -182,7 +207,7 @@ class LoraTriggersTests(unittest.TestCase):
             {"text": "c", "active": False, "strength": 1, "items": [{"text": "c", "active": True}]},
         ]}
         entries = [{"name": "alpha", "words": ["a, b", "c", "d"], "selection": selection}, {"name": "beta", "active": False, "words": ["z"]}]
-        output = self.run_triggers(entries)
+        output = self.run_triggers(entries, default_active=True)
         self.assertEqual(output.result[2:], ("b, d", "<lora:alpha:1>"))
         native.LoraLoader.return_value.load_lora.assert_called_once()
 
@@ -198,7 +223,7 @@ class LoraTriggersTests(unittest.TestCase):
             {"text": "e", "active": True, "strength": 1, "items": [{"text": "e", "active": False}]},
         ]}
         entries = [{"name": "alpha", "words": ["a, b", "c", "d", "e"], "selection": selection}, {"name": "gone", "active": False, "words": ["z"]}, {"name": "beta", "words": ["c"]}]
-        self.assertEqual(self.run_triggers(entries).result[2], "((a:0.7), b:1.2), d, c")
+        self.assertEqual(self.run_triggers(entries, default_active=True).result[2], "((a:0.7), b:1.2), d, c")
         self.assertEqual(self.run_triggers(entries, default_active=False).result[2], "((a:0.7), b:1.2)")
         weighted = {"groups": [{"text": "a", "active": True, "strength": 1, "items": [{"text": "a", "active": True, "strength": 0.123456789}]}]}
         self.assertEqual(self.run_triggers([{"name": "alpha", "words": ["a"], "selection": weighted}]).result[2], "(a:0.123457)")
@@ -206,7 +231,7 @@ class LoraTriggersTests(unittest.TestCase):
     def test_default_active_decides_groups_without_a_saved_choice(self):
         selection = {"groups": [{"text": "a", "active": True, "strength": 1, "items": [{"text": "a", "active": True}]}]}
         entries = [{"name": "alpha", "words": ["a", "b"], "selection": selection}, {"name": "beta", "words": ["c"]}]
-        self.assertEqual(self.run_triggers(entries).result[2], "a, b, c")
+        self.assertEqual(self.run_triggers(entries).result[2], "a")
         self.assertEqual(self.run_triggers(entries, default_active=True).result[2], "a, b, c")
         self.assertEqual(self.run_triggers(entries, default_active=False).result[2], "a")
         self.assertEqual(self.run_triggers([{"name": "beta", "words": ["c"]}], default_active=False).result[2:], ("", "<lora:beta:1>"))
@@ -214,9 +239,44 @@ class LoraTriggersTests(unittest.TestCase):
     def test_words_read_from_the_file_are_reported_to_the_editor(self):
         (self.folder / "alpha.metadata.json").write_text(json.dumps({"civitai": {"trainedWords": ["side", "two"]}}))
         selection = {"groups": [{"text": "two", "active": False, "strength": 1, "items": []}]}
-        output = self.run_triggers([{"name": "alpha", "words": [], "selection": selection}, {"name": "beta"}])
+        output = self.run_triggers([{"name": "alpha", "words": [], "selection": selection}, {"name": "beta"}], default_active=True)
         self.assertEqual(output.result[2], "side")
         self.assertEqual(output.ui, {"file_words": [["alpha", ["side", "two"]]]})
+
+    def test_incoming_lora_stack_comes_first_with_all_its_words(self):
+        (self.folder / "beta.metadata.json").write_text(json.dumps({"civitai": {"trainedWords": ["b1", "b2"]}}))
+        output = self.run_triggers([{"name": "alpha", "words": ["a"]}, {"name": "beta", "words": []}], lora_stack=[("beta", 0.5, 0.5, None)], default_active=False)
+        self.assertEqual(native.LoraLoader.return_value.load_lora.call_args_list[0], (("model", None, "beta.safetensors", 0.5, 0.5),))
+        self.assertEqual(output.result[2:], ("b1, b2", "<lora:beta:0.5> <lora:alpha:1> <lora:beta:1>"))
+        # Only entries of the node's own list get words reported to its editor.
+        self.assertEqual(output.ui, {"file_words": [["beta", ["b1", "b2"]]]})
+        self.assertEqual(self.run_triggers([{"name": "alpha", "words": ["a"]}], lora_stack=None, default_active=True).result[2:], ("a", "<lora:alpha:1>"))
+
+    def test_incoming_lora_stack_uses_the_selection_of_the_stack(self):
+        (self.folder / "beta.metadata.json").write_text(json.dumps({"civitai": {"trainedWords": ["b1", "b2, b3", "b4"]}}))
+        stack_selection = {"groups": [
+            {"text": "b1", "active": False, "strength": 1, "items": []},
+            {"text": "b2, b3", "active": True, "strength": 1, "items": [{"text": "b2", "active": False}]},
+        ]}
+        own_selection = {"groups": [{"text": "b1", "active": True, "strength": 1, "items": []}]}
+        entries = [{"name": "alpha", "words": ["a"]}, {"name": "beta", "selection": own_selection}]
+        # The stack's groups it does not know (b4) start on; the node's own entries follow their own selection and default_active.
+        output = self.run_triggers(entries, lora_stack=[("beta", 0.5, 0.5, stack_selection)], default_active=False)
+        self.assertEqual(output.result[2], "b3, b4, b1")
+        self.assertEqual(output.ui, {"file_words": [["beta", ["b1", "b2, b3", "b4"]]]})
+        self.assertEqual(self.run_triggers(entries, lora_stack=[("beta", 0.5, 0.5, stack_selection)], default_active=True).result[2], "b3, b4, a, b1, b2, b3, b4")
+
+    def test_stack_node_output_feeds_the_selection_into_both_loaders(self):
+        (self.folder / "beta.metadata.json").write_text(json.dumps({"civitai": {"trainedWords": ["b1", "b2"]}}))
+        (self.folder / "alpha.metadata.json").write_text(json.dumps({"civitai": {"trainedWords": ["a1", "a2"]}}))
+        first = json.dumps({"loras": [{"name": "beta", "selection": {"groups": [{"text": "b1", "active": False, "strength": 1, "items": []}]}}, {"name": "gone", "active": False}]})
+        second = json.dumps({"loras": [{"name": "alpha", "selection": {"groups": [{"text": "a2", "active": False, "strength": 1, "items": []}]}}]})
+        with patch.object(paths, "get_filename_list", return_value=["alpha.safetensors", "beta.safetensors"]), patch.object(paths, "get_full_path_or_raise", side_effect=lambda kind, name: str(self.folder / name)):
+            chained = pack.MooBoxLoraStackLoader.execute(second, lora_stack=pack.MooBoxLoraStackLoader.execute(first).result[2]).result[2]
+            loader = pack.MooBoxLoraLoader.execute("model", "[]", lora_stack=chained)
+        self.assertEqual([row[0] for row in chained], ["beta.safetensors", "alpha.safetensors"])
+        self.assertEqual(loader.result[2], "b2,, a1")
+        self.assertEqual(self.run_triggers([], lora_stack=chained).result[2], "b2, a1")
 
     def test_empty_list_missing_files_and_traversal(self):
         self.assertEqual(pack.MooBoxLoraTriggers.execute("model", "[]").result, ("model", None, "", ""))
@@ -232,15 +292,105 @@ class LoraTriggersTests(unittest.TestCase):
     def test_schema_matches_the_loader_plus_default_active(self):
         captured = {}
         named = types.SimpleNamespace(Input=lambda name, **kw: (name, kw), Output=lambda *a, **kw: a[0] if a else None)
-        fake = types.SimpleNamespace(Schema=lambda **kwargs: captured.update(kwargs) or kwargs, Model=named, Clip=named, String=named, Combo=named, Boolean=named)
+        fake = types.SimpleNamespace(Schema=lambda **kwargs: captured.update(kwargs) or kwargs, Model=named, Clip=named, String=named, Combo=named, Boolean=named, Custom=lambda io_type: named)
         with patch.object(pack, "io", fake):
             pack.MooBoxLoraTriggers.define_schema()
         self.assertEqual((captured["node_id"], captured["category"]), ("MooBoxLoraTriggers", "MooBox/LoRA"))
-        self.assertEqual([name for name, _ in captured["inputs"]], ["model", "loras", "clip", "family", "default_active"])
+        self.assertEqual([name for name, _ in captured["inputs"]], ["model", "loras", "clip", "family", "default_active", "lora_stack"])
+        self.assertTrue(dict(captured["inputs"])["lora_stack"]["optional"])
         settings = dict(captured["inputs"])
         self.assertEqual(settings["loras"]["extra_dict"], {"widgetType": "MOOBOX_LORATRIGGERS"})
-        self.assertEqual((settings["default_active"]["default"], settings["default_active"]["optional"], settings["family"]["socketless"]), (True, True, True))
+        self.assertEqual((settings["default_active"]["default"], settings["default_active"]["optional"], settings["family"]["socketless"]), (False, True, True))
         self.assertEqual(captured["outputs"], ["MODEL", "CLIP", "trigger_words", "loaded_loras"])
+
+
+class LoraStackLoaderTests(unittest.TestCase):
+    def setUp(self):
+        native.LoraLoader.reset_mock()
+        native.LoraLoader.return_value.load_lora = Mock(return_value=("patched_model", "patched_clip"))
+        directory = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(directory.cleanup)
+        self.folder = Path(directory.name)
+
+    @staticmethod
+    def snapshot(*loras):
+        return json.dumps({"id": "f" * 32, "name": "Portrait", "revision": 3, "loras": list(loras)})
+
+    def run_stack(self, stack, **inputs):
+        with patch.object(paths, "get_filename_list", return_value=["sub/alpha.safetensors", "beta.safetensors"]), patch.object(paths, "get_full_path_or_raise", side_effect=lambda kind, name: str(self.folder / name)):
+            return pack.MooBoxLoraStackLoader.execute(stack, **inputs)
+
+    def test_applies_active_entries_from_the_snapshot(self):
+        (self.folder / "sub").mkdir()
+        (self.folder / "sub" / "alpha.metadata.json").write_text(json.dumps({"civitai": {"trainedWords": ["a1"]}}))
+        stack = self.snapshot({"name": "sub/alpha.safetensors", "strength": 0.8, "clipStrength": 0.5, "active": True}, {"name": "beta", "strength": 1, "clipStrength": 1, "active": False})
+        output = self.run_stack(stack, model="model", clip="clip")
+        native.LoraLoader.return_value.load_lora.assert_called_once_with("model", "clip", "sub/alpha.safetensors", 0.8, 0.5)
+        self.assertEqual(output.result, ("patched_model", "patched_clip", [("sub/alpha.safetensors", 0.8, 0.5, None)], "a1", "<lora:alpha:0.8:0.5>"))
+
+    def test_trigger_words_follow_the_selection_of_each_entry(self):
+        (self.folder / "beta.metadata.json").write_text(json.dumps({"civitai": {"trainedWords": ["b1", "b2, b3", "b4"]}}))
+        (self.folder / "sub").mkdir()
+        (self.folder / "sub" / "alpha.metadata.json").write_text(json.dumps({"civitai": {"trainedWords": ["a1", "b4"]}}))
+        selection = {"groups": [
+            {"text": "b1", "active": False, "strength": 1, "items": [{"text": "b1", "active": True}]},
+            {"text": "b2, b3", "active": True, "strength": 1, "items": [{"text": "b2", "active": False}, {"text": "b3", "active": True}]},
+            {"text": "no longer in the file", "active": True, "strength": 1, "items": []},
+        ]}
+        output = self.run_stack(self.snapshot({"name": "beta", "selection": selection}, {"name": "sub/alpha.safetensors"}))
+        self.assertEqual(output.result[3], "b3,, b4,, a1")
+        self.assertEqual(output.result[2], [("beta.safetensors", 1.0, 1.0, selection), ("sub/alpha.safetensors", 1.0, 1.0, None)])
+        # A switched-off entry outputs no words, with or without a selection.
+        off = self.run_stack(self.snapshot({"name": "beta", "active": False, "selection": selection}, {"name": "sub/alpha.safetensors"}))
+        self.assertEqual(off.result[3], "a1,, b4")
+
+    def test_trigger_words_are_read_from_the_sidecar_the_manager_points_to(self):
+        central = self.folder / "central"
+        central.mkdir()
+        (central / "beta.metadata.json").write_text(json.dumps({"civitai": {"trainedWords": ["central"]}}))
+        with patch.object(pack, "sidecar_of", return_value=str(central / "beta.metadata.json")):
+            self.assertEqual(self.run_stack(self.snapshot({"name": "beta"})).result[3], "central")
+        (self.folder / "beta.metadata.json").write_text(json.dumps({"civitai": {"trainedWords": ["beside"]}}))
+        self.assertEqual(self.run_stack(self.snapshot({"name": "beta"})).result[3], "beside")
+
+    def test_without_model_and_clip_nothing_is_loaded(self):
+        output = self.run_stack(self.snapshot({"name": "beta", "strength": 0.4}))
+        native.LoraLoader.return_value.load_lora.assert_not_called()
+        self.assertEqual(output.result, (None, None, [("beta.safetensors", 0.4, 0.4, None)], "", "<lora:beta:0.4>"))
+
+    def test_incoming_stack_comes_first_and_is_not_applied(self):
+        output = self.run_stack(self.snapshot({"name": "beta", "strength": 1, "clipStrength": 0.2}), model="model", lora_stack=[("other.safetensors", 0.5, 0.5, None)])
+        native.LoraLoader.return_value.load_lora.assert_called_once_with("model", None, "beta.safetensors", 1.0, 0.2)
+        self.assertEqual(output.result[2], [("other.safetensors", 0.5, 0.5, None), ("beta.safetensors", 1.0, 0.2, None)])
+
+    def test_empty_stack_passes_through(self):
+        output = self.run_stack(pack.EMPTY_STACK, model="model", clip="clip", lora_stack=[("x", 1.0, 1.0, None)])
+        native.LoraLoader.return_value.load_lora.assert_not_called()
+        self.assertEqual(output.result, ("model", "clip", [("x", 1.0, 1.0, None)], "", ""))
+
+    def test_validation_reports_missing_active_files_only(self):
+        stack = self.snapshot({"name": "beta"}, {"name": "missing"}, {"name": "gone", "active": False})
+        with patch.object(paths, "get_filename_list", return_value=["beta.safetensors"]):
+            message = pack.MooBoxLoraStackLoader.validate_inputs(stack, model=None)
+            self.assertIn("'missing'", message)
+            self.assertNotIn("gone", message)
+            self.assertIs(pack.MooBoxLoraStackLoader.validate_inputs(pack.EMPTY_STACK), True)
+        with self.assertRaises(ValueError):
+            self.run_stack(stack, model="model")
+        native.LoraLoader.return_value.load_lora.assert_not_called()
+
+    def test_schema(self):
+        captured = {}
+        named = types.SimpleNamespace(Input=lambda name, **kw: (name, kw), Output=lambda *a, **kw: a[0] if a else None)
+        fake = types.SimpleNamespace(Schema=lambda **kwargs: captured.update(kwargs) or kwargs, Model=named, Clip=named, String=named, Custom=lambda io_type: named)
+        with patch.object(pack, "io", fake):
+            pack.MooBoxLoraStackLoader.define_schema()
+        self.assertEqual((captured["node_id"], captured["display_name"], captured["category"]), ("MooBoxLoraStackLoader", "Load LoRA Stack (MooBox)", "MooBox/LoRA"))
+        self.assertEqual([name for name, _ in captured["inputs"]], ["model", "clip", "stack", "lora_stack"])
+        settings = dict(captured["inputs"])
+        self.assertEqual((settings["stack"]["extra_dict"], settings["stack"]["socketless"]), ({"widgetType": "MOOBOX_LORASTACK"}, True))
+        self.assertTrue(settings["model"]["optional"] and settings["clip"]["optional"] and settings["lora_stack"]["optional"])
+        self.assertEqual(captured["outputs"], ["MODEL", "CLIP", "LORA_STACK", "trigger_words", "loaded_loras"])
 
 
 if __name__ == "__main__":

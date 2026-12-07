@@ -13,7 +13,7 @@ import { useToasts } from './useFeedback'
 import { loraStrengths } from '@/utils/workflow'
 import { t } from '@/i18n'
 
-export type TrayItem = Pick<ModelItem, 'file_path' | 'file_name' | 'model_name' | 'folder' | 'usage_tips' | 'civitai'>
+export type TrayItem = Pick<ModelItem, 'file_path' | 'file_name' | 'model_name' | 'folder' | 'usage_tips' | 'civitai' | 'sha256'>
 
 export interface TrayEntry {
   item: TrayItem

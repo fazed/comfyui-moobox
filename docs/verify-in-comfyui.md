@@ -100,8 +100,37 @@ in a script is not seen until then. Not checked: Send from the sidebar panel its
 - [ ] Diagnostics page (rail): the report loads; Rebuild cache finishes; the support bundle downloads and holds no key, proxy or user folder name.
 - [ ] Settings > Backups: Download now gives a zip; restore it again: settings stay, a pre-restore snapshot appears in the list.
 - [ ] Settings > Metadata storage: switch to central on a small test library, run the move, check the mirror folder, move back.
+- [ ] With central metadata storage on: the picker thumbnails of Load Checkpoint, Load Combined, LoRA Loader + Triggers and Load LoRA Stack show the same previews as the manager (hover too), in Nodes 2.0 and the classic view.
 - [ ] With aria2c installed and `download_backend: aria2`: a small download runs through aria2c (label on the row); with a wrong `aria2c_path` the fallback notice shows and the built-in engine is used.
 - [ ] With a local OpenAI-compatible server (for example Ollama): Test and load models, Enrich metadata on one model, and one assistant chat with a confirmed change.
+
+## 8. Preset Stacks
+
+- [ ] `/lm-ui/stacks`: make a stack with three LoRAs (one switched off) and one whose file you renamed away; the list shows it as missing.
+- [ ] Send a stack to a LoRA Loader and to a LoRA Loader + Triggers with **Append**, **Prepend** and **Overwrite**: the order matches the mode, a LoRA already in
+      the list keeps its place and words and takes the stack's strengths, new LoRAs get their trigger words, and one Ctrl+Z undoes each send.
+- [ ] Quick Pick on both loaders has a **Preset Stacks** tab: the list loads only when the tab opens (Network tab: one `/lm/stacks`, no repeats while it stays open),
+      search filters it, a click shows the modes and **Apply**; **Overwrite** shows **Replaces the list**. After Apply the dialog closes and the loader's status line
+      names the skipped LoRAs (off, missing). Same in light and dark theme.
+- [ ] Remove a loader while its Quick Pick is open on the Preset Stacks tab: the dialog disappears and nothing stays behind on the page.
+- [ ] Load LoRA Stack: **Choose** a stack, run; edit the stack in `/lm-ui/`, reload the workflow: **changed in library**; **Refresh** takes the new version, Ctrl+Z restores the old.
+- [ ] Load LoRA Stack without `model` and `clip`, its `LORA_STACK` into the `lora_stack` input of a loader: the run applies the stack's LoRAs before the loader's own
+      (`loaded_loras` shows that order), their words are in `trigger_words`, and Save Image Advanced lists each LoRA once. With `model` and `clip` also connected the
+      LoRAs are applied twice (as documented).
+- [ ] After a ComfyUI restart: a stack with some words switched off, Load LoRA Stack without `model` and `clip`, its `LORA_STACK` into LoRA Loader + Triggers and
+      into the plain LoRA Loader: both `trigger_words` hold only the switched-on words of the stack's LoRAs (the same as the stack node's own `trigger_words`), while
+      the loader's own LoRAs keep their own choices. Two chained stack nodes: each keeps its own choices.
+- [ ] `/lm-ui/stacks`, a stack with a LoRA that has trigger words: the row shows **x/y words**, collapsed. Open it (also with Tab and Enter): the words show as pills,
+      groups of several words with their own switch. Switch a word and a group off: **Saving…/Saved**, the count drops, a reload keeps it. A second tab editing the
+      same stack at the same time gets the "changed elsewhere" notice. Check the row at tablet and phone width, in light and dark theme.
+- [ ] After a ComfyUI restart: Load LoRA Stack, **Refresh** (or **Choose**) that stack: the row shows **N words off**; run it and check that `trigger_words` lacks the
+      switched-off words and holds all words of a LoRA you never opened. Same with `MOOBOX_MANAGER=0` (the saved copy still filters). An older workflow with a Load
+      LoRA Stack node opens and runs unchanged (all words).
+- [ ] After a ComfyUI restart, with central metadata storage on: a LoRA Loader + Triggers or Load LoRA Stack with a LoRA whose sidecar sits only in the central
+      folder outputs its trigger words.
+- [ ] An older workflow with LoRA Loaders opens unchanged; the new `lora_stack` socket is empty and the saved lists and **family** are intact.
+- [ ] With `MOOBOX_MANAGER=0`: no Quick Pick (so no Preset Stacks tab), Load LoRA Stack shows its saved copy and still runs, a loader with `lora_stack` still applies it,
+      and the browser makes no `/lm/` request.
 
 ## Known limits to expect
 

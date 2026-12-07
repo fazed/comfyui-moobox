@@ -3,6 +3,7 @@ import { api } from "../../scripts/api.js";
 import { release } from "./autocomplete.js";
 import { managerAvailable, managerFound, registerLoraHandler } from "./bridge.js";
 import { glyph } from "./icons.js";
+import { STACK_MODES, skippedNote, stackRows } from "./stackstate.js";
 import { activeWords, addLora, addWords, allWords, blockGroups, blurred, filterCount, filterLabel, folderRows, hidden, indexItems, infoTabs, levelOf, libraryRows, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, nsfwLevels, nsfwPolicy, parentFolder, pickerRows, pickLora, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, sfwIndex, splitWords, triggerOutput } from "./state.js";
 import "./styles.js";
 
@@ -444,10 +445,13 @@ async function comfyName(sent, signal) {
 }
 
 const RECENT_KEY = "moobox.quickPick.recent";
+const STACKS = "Preset Stacks";
 const HINTS = {
   LoRAs: "Up/Down Navigate · Left/Right Folder · Enter Open/Apply · Shift+Enter Keep open · Esc Close",
   Recipes: "Up/Down Navigate · Enter Append · Shift+Enter Keep open · Esc Close",
+  [STACKS]: "Up/Down Navigate · Enter Apply · Esc Close",
 };
+const TAB_TITLES = { LoRAs: "Quick Pick · LoRA", Recipes: "Quick Pick · Recipe", [STACKS]: "Quick Pick · Preset Stack" };
 // One Quick Pick at a time, appended to the body; it closes on Escape, its close button, the backdrop, an add or node removal.
 let quickPick;
 
@@ -472,7 +476,7 @@ function openQuickPick(node, widget, anchor) {
   closePopover();
   quickPick?.close();
   let tab = "LoRAs", view = "folders", folder = "", filtered = false, recentOnly = false, closed = false;
-  let found = [], recipes = [], recent = readRecent(), library, libraryError = false, listError = false, loading = false;
+  let found = [], recipes = [], stacks = [], stackMode = "append", recent = readRecent(), library, libraryError = false, listError = false, loading = false;
   let rows = [], rowElements = [], highlighted = 0, activeFilters = 0, timer, search, loads, detail, adding;
   const backdrop = element("div", "mb-popup mb-quick-backdrop");
   const dialog = element("div", "mb-quick");
@@ -534,11 +538,12 @@ function openQuickPick(node, widget, anchor) {
   const browsing = () => tab === "LoRAs" && view === "folders" && !recentOnly && !query();
   const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
-  // With show_only_sfw the hidden LoRAs leave the search, the recent list and the folders; the stack keeps them.
+  // With show_only_sfw the hidden LoRAs leave the search, the recent list and the folders; the list keeps them.
   const tree = () => library && (content("loras").policy.hide ? sfwIndex(library) : library);
   const shown = (row) => !hidden(content("loras").policy, levelOf(content("loras").levels, row.path).nsfw);
   const currentRows = () => {
     if (tab === "Recipes") return recipes;
+    if (tab === STACKS) return stacks.filter((row) => row.name.toLowerCase().includes(query().toLowerCase()));
     if (recentOnly) return recent.filter((row) => shown(row) && `${row.title} ${row.path}`.toLowerCase().includes(query().toLowerCase()));
     if (browsing()) return (library && folderRows(tree(), folder)) || [];
     return found.filter(shown);
@@ -546,6 +551,7 @@ function openQuickPick(node, widget, anchor) {
 
   const summary = () => {
     if (tab === "Recipes") return loading ? "Loading…" : listError ? "Recipes unavailable" : plural(rows.length, "recipe");
+    if (tab === STACKS) return loading ? "Loading…" : listError ? "Preset Stacks unavailable" : plural(rows.length, "Preset Stack");
     if (recentOnly) return plural(rows.length, "recently added LoRA");
     if (browsing()) return libraryError ? "Folder view unavailable" : !library ? "Loading folders…"
       : `${plural(rows.reduce((sum, row) => sum + (row.type === "folder" ? row.count : 1), 0), "LoRA")} in this folder`;
@@ -589,6 +595,27 @@ function openQuickPick(node, widget, anchor) {
     }
   };
 
+  // The Preset Stack's syntax goes through the same merge as Send to ComfyUI; a stack with nothing to apply leaves the list alone.
+  const applyStack = async (row) => {
+    if (adding) return;
+    adding = new AbortController();
+    const { signal } = adding;
+    status.textContent = `Applying ${row.name}…`;
+    try {
+      const data = await json(`/lm/stacks/${encodeURIComponent(row.id)}/syntax`, { signal });
+      if (signal.aborted) return;
+      const note = skippedNote(data.skipped);
+      if (!data.code) { status.textContent = `Nothing to apply. ${note}`; return; }
+      widget.applyCode(data.code, stackMode, note);
+      close();
+      anchor.focus();
+    } catch (error) {
+      if (!signal.aborted) status.textContent = `Could not apply ${row.name}: ${error.message}`;
+    } finally {
+      if (adding?.signal === signal) adding = undefined;
+    }
+  };
+
   const openFolder = (path, from = "") => {
     folder = path;
     highlighted = Math.max(0, (folderRows(tree(), path) || []).findIndex((row) => row.type === "folder" && row.path === from));
@@ -598,6 +625,7 @@ function openQuickPick(node, widget, anchor) {
 
   const activate = (row, keepOpen) => {
     if (row.type === "folder") openFolder(row.path);
+    else if (row.type === "stack") applyStack(row);
     else if (row.type === "recipe") {
       const entries = recipeEntries(row);
       if (entries.length) add(entries, row.title, keepOpen);
@@ -626,6 +654,10 @@ function openQuickPick(node, widget, anchor) {
       thumb.classList.toggle("mb-mature", blurred(content("loras").policy, row.level));
       thumb.src = row.preview;
       choice.append(thumb, element("span", "mb-quick-name", row.title), element("span", "mb-quick-path", recipeMeta(row)));
+    } else if (row.type === "stack") {
+      choice.setAttribute("aria-label", `Preset Stack ${row.name}, ${row.detail}`);
+      choice.append(element("span", "mb-quick-name", row.name), element("span", "mb-quick-path", row.detail));
+      if (row.missing) choice.append(element("span", "mb-badge mb-quick-badge mb-quick-warning", "missing"));
     } else {
       choice.setAttribute("aria-label", `Add ${row.path}`);
       choice.title = row.path;
@@ -633,12 +665,14 @@ function openQuickPick(node, widget, anchor) {
       if (row.badge) choice.append(element("span", "mb-badge mb-quick-badge", row.badge));
     }
     choice.addEventListener("pointermove", () => highlight(index));
-    choice.addEventListener("click", (event) => activate(row, event.shiftKey));
+    // A Preset Stack is applied from its preview, after choosing the mode.
+    choice.addEventListener("click", (event) => (row.type === "stack" ? highlight(index) : activate(row, event.shiftKey)));
     return choice;
   };
 
   const emptyText = () => {
     if (tab === "Recipes") return loading ? "Loading…" : listError ? "Recipes unavailable" : query() ? "No recipes match this search." : "No recipes yet.";
+    if (tab === STACKS) return loading ? "Loading…" : listError ? "Preset Stacks unavailable" : query() ? "No Preset Stacks match this search." : "No Preset Stacks yet. Make one in MooBox LM.";
     if (recentOnly) return "No recently added LoRAs yet. Add one from Quick Pick to build the list.";
     if (browsing()) return libraryError ? "Folder view unavailable. Use the Flat view." : !library ? "Loading folders…" : "This folder is empty.";
     return loading ? "Searching…" : listError ? "Search unavailable" : "No matching LoRAs";
@@ -675,12 +709,38 @@ function openQuickPick(node, widget, anchor) {
       element("span", "mb-muted", "The recipe is only read; its checkpoint and prompt are not applied."));
   };
 
+  const stackPreview = (row) => {
+    const modes = element("div", "mb-joined");
+    modes.setAttribute("role", "group");
+    modes.setAttribute("aria-label", "Apply mode");
+    const help = element("span", "mb-muted");
+    const warning = element("span", "mb-badge mb-quick-warning", "Replaces the list");
+    const setMode = (mode) => {
+      stackMode = mode;
+      for (const choice of modes.children) choice.setAttribute("aria-pressed", String(choice.dataset.mode === mode));
+      help.textContent = `${STACK_MODES.find((item) => item.mode === mode).help} LoRAs already in the list are updated in place.`;
+      warning.hidden = mode !== "replace";
+    };
+    for (const { mode, label } of STACK_MODES) {
+      const choice = button(label, `${label} mode`, () => setMode(mode));
+      choice.dataset.mode = mode;
+      modes.append(choice);
+    }
+    setMode(stackMode);
+    const apply = element("div", "mb-quick-actions");
+    apply.append(button("Apply", `Apply ${row.name}`, () => activate(row)));
+    preview.append(element("span", "mb-name", row.name), element("span", "mb-muted", row.detail));
+    if (row.missing) preview.append(element("span", "mb-badge mb-quick-warning", `${plural(row.missing, "LoRA")} missing, skipped`));
+    preview.append(infoSection("Mode", modes, warning, help), apply);
+  };
+
   const renderPreview = () => {
     detail?.abort();
     const row = rows[highlighted];
     preview.replaceChildren();
-    if (!row) preview.append(element("span", "mb-muted", tab === "Recipes" ? "Select a recipe to see its LoRAs." : "Select a LoRA to see its details."));
+    if (!row) preview.append(element("span", "mb-muted", tab === "Recipes" ? "Select a recipe to see its LoRAs." : tab === STACKS ? "Select a Preset Stack to apply it." : "Select a LoRA to see its details."));
     else if (row.type === "folder") preview.append(element("span", "mb-name", row.name), element("span", "mb-muted", `${plural(row.count, "LoRA")}. Enter or Right opens the folder.`));
+    else if (row.type === "stack") stackPreview(row);
     else if (row.type === "recipe") recipePreview(row);
     else {
       detail = new AbortController();
@@ -726,22 +786,24 @@ function openQuickPick(node, widget, anchor) {
     search?.abort();
     search = new AbortController();
     const { signal } = search;
-    const recipeTab = tab === "Recipes";
+    const current = tab;
     const text = encodeURIComponent(query());
     loading = true;
     listError = false;
     renderList();
     try {
-      const data = await json(recipeTab
-        ? `/lm/recipes?page=1&page_size=30&sort_by=date&search=${text}`
+      // The Preset Stacks are listed once per opening of their tab and searched in the list.
+      const data = await json(current === "Recipes" ? `/lm/recipes?page=1&page_size=30&sort_by=date&search=${text}`
+        : current === STACKS ? "/lm/stacks"
         : `/lm/loras/relative-paths?search=${text}&limit=60&match_model_name=true&include_model_name=true${filtered ? "&use_active_filters=true" : ""}`, { signal });
       if (signal.aborted) return;
-      if (recipeTab) recipes = recipeRows(data.items);
+      if (current === "Recipes") recipes = recipeRows(data.items);
+      else if (current === STACKS) stacks = stackRows(data.stacks).map((row) => ({ type: "stack", ...row }));
       else found = libraryRows(data.items);
     } catch {
       if (signal.aborted) return;
       listError = true;
-      if (recipeTab) recipes = []; else found = [];
+      if (current === "Recipes") recipes = []; else if (current === STACKS) stacks = []; else found = [];
     }
     loading = false;
     highlighted = 0;
@@ -772,12 +834,12 @@ function openQuickPick(node, widget, anchor) {
 
   const setTab = (name) => {
     tab = name;
-    title.textContent = name === "Recipes" ? "Quick Pick · Recipe" : "Quick Pick · LoRA";
+    title.textContent = TAB_TITLES[name];
     dialog.setAttribute("aria-label", title.textContent);
     for (const choice of tabs.children) choice.setAttribute("aria-selected", String(choice.textContent === name));
-    options.hidden = name === "Recipes";
-    input.placeholder = name === "Recipes" ? "Search recipes, tags, LoRA names…" : "Search file or model name…";
-    input.setAttribute("aria-label", name === "Recipes" ? "Search recipes" : "Search LoRAs");
+    options.hidden = name !== "LoRAs";
+    input.placeholder = name === "Recipes" ? "Search recipes, tags, LoRA names…" : name === STACKS ? "Search Preset Stacks…" : "Search file or model name…";
+    input.setAttribute("aria-label", name === "Recipes" ? "Search recipes" : name === STACKS ? "Search Preset Stacks" : "Search LoRAs");
     hints.textContent = HINTS[name];
     input.value = "";
     highlighted = 0;
@@ -793,6 +855,7 @@ function openQuickPick(node, widget, anchor) {
 
   input.addEventListener("input", () => {
     clearTimeout(timer);
+    if (tab === STACKS) { highlighted = 0; renderList(); return; }
     search?.abort();
     timer = setTimeout(loadSearch, 180);
   });
@@ -994,7 +1057,7 @@ function loaderWidget(node, name, triggers = false) {
 
   const render = (entries) => {
     const scroll = list.scrollTop;
-    const defaultActive = node.widgets?.find((item) => item.name === "default_active")?.value ?? true;
+    const defaultActive = node.widgets?.find((item) => item.name === "default_active")?.value ?? false;
     hidePreview();
     rendering = true;
     list.replaceChildren();
@@ -1006,7 +1069,7 @@ function loaderWidget(node, name, triggers = false) {
     }, "ghost"));
     if (!entries.length) {
       const empty = element("div", "mb-empty");
-      empty.append(element("strong", "", "Build your LoRA stack"), element("span", "", triggers
+      empty.append(element("strong", "", "Build your LoRA list"), element("span", "", triggers
         ? "Search above and choose a result to add your first LoRA. Its trigger words show up on its card."
         : "Search above and choose a result to add your first LoRA."));
       list.append(empty);
@@ -1218,6 +1281,14 @@ function loaderWidget(node, name, triggers = false) {
     return removed?.apply(this, arguments);
   };
   widget.refreshSearch = () => { clearTimeout(timer); runSearch(); };
+  // Send to ComfyUI and Preset Stacks from Quick Pick: one undoable change, then the new entries get ComfyUI's file name and their words.
+  widget.applyCode = (code, mode, note = "") => {
+    const before = JSON.parse(widget.value);
+    const after = mergeLoraCode(before, code, mode);
+    change(node, widget, after);
+    status.textContent = note;
+    widget.completeSent(after.filter((entry) => !before.some((saved) => saved.name === entry.name)).map((entry) => entry.name));
+  };
   widget.refreshWords = () => render(JSON.parse(widget.value));
   // Sent LoRAs are added at once under MooBox's name; this swaps in ComfyUI's file name and reads their trigger words.
   widget.completeSent = async (sentNames) => {
@@ -1332,14 +1403,10 @@ function triggerWidget(node, name) {
   return result;
 }
 
-// MooBox LM's Send to ComfyUI: append switches a listed LoRA on with the sent strengths, replace keeps only the sent ones.
+// MooBox LM's Send to ComfyUI: append and prepend switch a listed LoRA on with the sent strengths, replace keeps only the sent ones.
 for (const comfyClass of [LOADER, COMBINED]) registerLoraHandler(comfyClass, {
   applyLoraCode(node, code, mode) {
-    const widget = node.widgets.find((item) => item.name === "loras");
-    const before = JSON.parse(widget.value);
-    const after = mergeLoraCode(before, code, mode);
-    change(node, widget, after);
-    widget.completeSent(after.filter((entry) => !before.some((saved) => saved.name === entry.name)).map((entry) => entry.name));
+    node.widgets.find((item) => item.name === "loras").applyCode(code, mode);
   },
 });
 

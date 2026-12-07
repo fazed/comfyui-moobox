@@ -254,14 +254,33 @@ test('append switches a saved LoRA on with the sent strength instead of adding i
   assert.equal(entries[0].active, false);
 });
 
+test('prepend puts new LoRAs first in code order and updates saved ones in place with their words and choices', () => {
+  const selection = { source: 'inked', groups: [{ text: 'inked', active: false, items: [] }] };
+  const entries = [
+    { name: 'a/ink.safetensors', strength: 0.3, clipStrength: 0.3, linked: true, active: false, words: ['inked'], selection },
+    { name: 'b.safetensors', strength: 1, clipStrength: 1, linked: true, active: true, words: [] },
+  ];
+  const result = mergeLoraCode(entries, '<lora:one:0.5> <lora:ink:0.7:0.6> <lora:two:1> <lora:one:0.2>', 'prepend');
+  assert.deepEqual(result.map((entry) => entry.name), ['one', 'two', 'a/ink.safetensors', 'b.safetensors']);
+  assert.equal(result[0].strength, 0.2);
+  assert.deepEqual(result[2], { name: 'a/ink.safetensors', strength: 0.7, clipStrength: 0.6, linked: false, active: true, words: ['inked'], selection });
+  assert.deepEqual(mergeLoraCode(entries, '<lora:ink:1>', 'prepend').map((entry) => entry.name), ['a/ink.safetensors', 'b.safetensors']);
+});
+
+test('an unknown mode merges like append', () => {
+  const entries = [{ name: 'b.safetensors', strength: 1, clipStrength: 1, linked: true, active: true, words: [] }];
+  assert.deepEqual(mergeLoraCode(entries, '<lora:new:1> <lora:b:0.5>', 'sideways'), mergeLoraCode(entries, '<lora:new:1> <lora:b:0.5>', 'append'));
+});
+
 test('replace keeps only sent LoRAs in sent order and reuses their saved entries', () => {
   const entries = [
-    { name: 'a/ink.safetensors', strength: 0.3, clipStrength: 0.3, linked: true, active: false, words: ['inked'] },
+    { name: 'a/ink.safetensors', strength: 0.3, clipStrength: 0.3, linked: true, active: false, words: ['inked'], selection: { source: 'inked', groups: [] } },
     { name: 'b.safetensors', strength: 1, clipStrength: 1, linked: true, active: true, words: [] },
   ];
   const result = mergeLoraCode(entries, '<lora:new:0.5> <lora:a/ink:0.9>', 'replace');
   assert.deepEqual(result.map((entry) => [entry.name, entry.active, entry.strength]), [['new', true, 0.5], ['a/ink.safetensors', true, 0.9]]);
   assert.deepEqual(result[1].words, ['inked']);
+  assert.equal(result[1].selection, entries[0].selection);
   assert.deepEqual(mergeLoraCode(entries, '', 'replace'), []);
   assert.equal(mergeLoraCode(entries, 'no tags', 'append').length, 2);
 });
@@ -280,10 +299,10 @@ test('only active entries and active node modes produce live trigger previews', 
 
 test('a LoRA selection lists its words as groups, keeps saved choices and starts new groups as the default says', () => {
   const entry = { name: 'a', words: [' alpha, beta ', 'gamma', 'gamma', ''], selection: { groups: [{ text: 'gamma', active: false, strength: 1, items: [{ text: 'gamma', active: true }] }] } };
-  const on = loraSelection(entry);
+  const on = loraSelection(entry, true);
   assert.deepEqual(on.groups.map((group) => [group.text, group.active, group.present, group.items.map((item) => item.text)]), [['alpha, beta', true, true, ['alpha', 'beta']], ['gamma', false, true, ['gamma']]]);
   assert.deepEqual(Object.keys(on), ['groups']);
-  assert.deepEqual(loraSelection(entry, false).groups.map((group) => group.active), [false, false]);
+  assert.deepEqual(loraSelection(entry).groups.map((group) => group.active), [false, false]);
   assert.equal(entry.selection.groups.length, 1);
   assert.deepEqual(loraSelection({ name: 'bare' }), { groups: [] });
   assert.deepEqual(loraSelection({ name: 'gone', words: [], selection: { groups: [{ text: 'old', active: true, items: [] }] } }).groups.map((group) => [group.text, group.present]), [['old', false]]);
@@ -311,8 +330,8 @@ test('the trigger output matches what the node outputs: off LoRAs, groups and wo
     { text: 'e', active: true, strength: 1, items: [{ text: 'e', active: false }] },
   ] };
   const entries = [{ name: 'one', words: ['a, b', 'c', 'd', 'e'], selection }, { name: 'off', active: false, words: ['z'] }, { name: 'two', words: ['c'] }, { name: 'bare' }];
-  assert.deepEqual(triggerOutput(entries), { text: '((a:0.7), b:1.2), d, c', loras: 3, words: 4 });
-  assert.deepEqual(triggerOutput(entries, false), { text: '((a:0.7), b:1.2)', loras: 3, words: 2 });
+  assert.deepEqual(triggerOutput(entries, true), { text: '((a:0.7), b:1.2), d, c', loras: 3, words: 4 });
+  assert.deepEqual(triggerOutput(entries), { text: '((a:0.7), b:1.2)', loras: 3, words: 2 });
   assert.deepEqual(triggerOutput([]), { text: '', loras: 0, words: 0 });
   const weight = (strength) => triggerOutput([{ name: 'w', words: ['a'], selection: { groups: [{ text: 'a', active: true, strength: 1, items: [{ text: 'a', active: true, strength }] }] } }]).text;
   assert.deepEqual([weight(1), weight('1'), weight(0.123456789), weight(2)], ['a', 'a', '(a:0.123457)', '(a:2)']);

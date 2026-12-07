@@ -28,8 +28,9 @@ from .core.usage import UsageService
 from .core.service import LibraryService
 from .core.sync import SyncService
 from .core.settings import SettingsStore
-from .core.sidecar import PACK_DIR
+from .core.sidecar import PACK_DIR, companion_dirs, preview_names, sidecar_source
 from .core.sidecar_migration import SidecarService
+from .core.stacks import StackService
 from .core.wildcards import WildcardService
 from .core.workflows import WorkflowService
 from .http.routes import Context, register
@@ -67,7 +68,7 @@ def make_context(user_dir: str, folders: Callable[[str], list[str]], standalone:
     agent = AgentService(library, detail, sync, Tools(library, detail, fileops, sync, downloads, recipes, updates, doctor))
     return Context(settings, themes, os.path.join(PACK_DIR, "ui", "dist"), library, detail, fileops, sync, downloads, recipes, analysis, updates, usage, examples, example_downloads, secondary, bridge=Bridge(bridge_transport),
                    workflows=WorkflowService(library, fileops, sync, downloads), wildcards=WildcardService(library, fileops, detail.temp_path),
-                   sidecars=sidecars, backups=backups, doctor=doctor, agent=agent)
+                   sidecars=sidecars, backups=backups, doctor=doctor, agent=agent, stacks=StackService(library, lambda: fileops.clock()))
 
 
 def clear_folder(folder: str) -> None:
@@ -135,6 +136,24 @@ _installed: Context | None = None
 def active_wildcards() -> Mapping[str, list[str]] | None:
     """Effective key -> values of the active wildcard packs (values read when asked for); None when the manager is not installed. Blocking."""
     return _installed.wildcards.active_table_sync() if _installed else None
+
+
+def preview_of(model_path: str) -> str | None:
+    """The preview file of a model where the manager keeps it (its central folder in centralized mode, else next to the model); None without the manager or a preview. Blocking."""
+    if _installed is None:
+        return None
+    library = _installed.library
+    layout = library.layout(library.settings.current())
+    stem = os.path.splitext(os.path.basename(model_path))[0]
+    return next((path for directory in companion_dirs(model_path, layout) for path in (os.path.join(directory, name) for name in preview_names(stem)) if os.path.isfile(path)), None)
+
+
+def sidecar_of(model_path: str) -> str | None:
+    """Where the manager reads the sidecar of a model (its central folder in centralized mode, else next to the model); None without the manager. Blocking."""
+    if _installed is None:
+        return None
+    library = _installed.library
+    return sidecar_source(model_path, library.layout(library.settings.current()))
 
 
 def wildcards_revision() -> int | None:

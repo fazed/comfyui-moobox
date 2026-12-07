@@ -515,3 +515,9 @@ test('usageBody reads the active LoRAs of both MooBox LoRA nodes', () => {
   const body = bridgestate.usageBody('run', { 1: { class_type: 'MooBoxLoraLoader', inputs: { loras } }, 2: { class_type: 'MooBoxLoraTriggers', inputs: { loras: JSON.stringify([{ name: 'words.safetensors', words: ['a'] }]) } }, 3: { class_type: 'MooBoxLoraTriggers', inputs: { loras: 'not json' } } });
   assert.deepEqual(body.loras, ['on.safetensors', 'words.safetensors']);
 });
+
+test('usageBody reads the switched-on LoRAs of a Load LoRA Stack snapshot', () => {
+  const stack = JSON.stringify({ id: 'x', name: 'S', revision: 1, loras: [{ name: 'on.safetensors', active: true }, { name: 'off.safetensors', active: false }] });
+  const body = bridgestate.usageBody('run', { 1: { class_type: 'MooBoxLoraStackLoader', inputs: { stack } }, 2: { class_type: 'MooBoxLoraStackLoader', inputs: { stack: '{"loras":5}' } } });
+  assert.deepEqual(body.loras, ['on.safetensors']);
+});

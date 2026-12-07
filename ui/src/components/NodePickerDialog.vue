@@ -2,13 +2,17 @@
 /**
  * Target-node picker for "Send to ComfyUI" when the workflow has several LoRA
  * nodes. On the Reka UI Dialog, so it also opens above the details flyout;
- * Escape and an outside click cancel the pick.
+ * Escape and an outside click cancel the pick. A preset stack send (`stack`)
+ * adds the workflow and tab it targets and the Append / Prepend / Overwrite
+ * choice, written back into `stack.mode`.
  */
 import { computed, ref, watch } from 'vue'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { useNodePicker } from '@/composables/useSendToWorkflow'
-import { nodeLabel } from '@/utils/workflow'
+import { nodeLabel, type StackSendMode } from '@/utils/workflow'
 import { t } from '@/i18n'
+
+const STACK_MODES: StackSendMode[] = ['append', 'prepend', 'replace']
 
 const { pickerState } = useNodePicker()
 const checked = ref<string[]>([])
@@ -47,6 +51,22 @@ function answer(keys: string[] | null): void {
           </h2>
         </DialogTitle>
         <p class="px-5 pt-4 pb-3 text-sm text-muted">{{ t(pickerState.labels?.hint ?? 'workflow.pickHint') }}</p>
+        <div v-if="pickerState.stack" class="flex flex-col gap-3 px-5 pb-4" data-testid="stack-send-options">
+          <p class="text-sm">
+            <span class="block font-medium wrap-anywhere">{{ t('stacks.sendTarget', { workflow: pickerState.stack.workflowName }) }}</span>
+            <span class="text-muted">{{ pickerState.stack.tabCount > 1 ? t('stacks.sendTab', { count: pickerState.stack.tabCount }) : t('stacks.sendTabOne') }}</span>
+          </p>
+          <fieldset class="flex flex-col gap-2">
+            <legend class="lm-label mb-1">{{ t('stacks.sendMode.legend') }}</legend>
+            <div class="lm-seg self-start">
+              <label v-for="mode in STACK_MODES" :key="mode">
+                <input v-model="pickerState.stack.mode" type="radio" class="peer sr-only" name="stack-send-mode" :value="mode" />
+                <span class="lm-seg__opt">{{ t(`stacks.sendMode.${mode}`) }}</span>
+              </label>
+            </div>
+            <p v-if="pickerState.stack.mode === 'replace'" class="text-sm text-warning" data-testid="stack-send-warning">{{ t('stacks.sendMode.replaceWarning') }}</p>
+          </fieldset>
+        </div>
         <fieldset class="flex min-h-0 flex-col gap-1 overflow-y-auto px-5 pb-4">
           <legend class="sr-only">{{ t('workflow.pickLegend') }}</legend>
           <label v-for="entry in entries" :key="entry.key" class="lm-check lm-row px-2 py-1 text-sm">

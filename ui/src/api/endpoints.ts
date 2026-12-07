@@ -797,6 +797,7 @@ export const settingsApi = {
 
 // Recipes live in ./recipes (phase B2a); re-exported for existing imports.
 export { recipesApi, type RecipeListQuery } from './recipes'
+export { stacksApi } from './stacks'
 
 export const themesApi = {
   list: () => request<{ themes: unknown[]; directory?: string }>('ui/themes'),

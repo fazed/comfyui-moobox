@@ -7,7 +7,8 @@
 import { ref } from 'vue'
 import { ApiError } from '@/api/http'
 import { createModelApi, workflowApi } from '@/api/endpoints'
-import type { LibraryPrefix, ModelItem } from '@/api/types'
+import { errorCode, stacksApi } from '@/api/stacks'
+import type { LibraryPrefix, ModelItem, WorkflowRegistry } from '@/api/types'
 import { useAppSettings } from './useAppSettings'
 import { copyText, useToasts } from './useFeedback'
 import {
@@ -21,7 +22,9 @@ import {
   type RegistryNode,
   type SendExclusions,
   type SendMode,
+  type StackSendMode,
 } from '@/utils/workflow'
+import { syntaxSkippedText } from '@/utils/stacks'
 import { modelSendTarget, pickRelativePath } from '@/utils/modelSend'
 import { t, type MessageKey } from '@/i18n'
 
@@ -31,23 +34,32 @@ export interface NodePickerLabels {
   hint: MessageKey
 }
 
+/** A preset stack send: the dialog adds the mode choice (written back into `mode`) and names the ComfyUI tab. */
+export interface StackPickOptions {
+  mode: StackSendMode
+  workflowName: string
+  tabCount: number
+}
+
 export interface NodePickerRequest {
   nodes: Record<string, RegistryNode>
   mode: SendMode
   labels?: NodePickerLabels
+  stack?: StackPickOptions
   resolve: (keys: string[] | null) => void
 }
 
 const pickerState = ref<NodePickerRequest | null>(null)
 
 export function useNodePicker() {
-  function pick(nodes: Record<string, RegistryNode>, mode: SendMode, labels?: NodePickerLabels): Promise<string[] | null> {
+  function pick(nodes: Record<string, RegistryNode>, mode: SendMode, labels?: NodePickerLabels, stack?: StackPickOptions): Promise<string[] | null> {
     pickerState.value?.resolve(null)
     return new Promise((resolve) => {
       pickerState.value = {
         nodes,
         mode,
         labels,
+        stack,
         resolve: (keys) => {
           pickerState.value = null
           resolve(keys)
@@ -89,9 +101,10 @@ export function useSendToWorkflow() {
   }
 
   /** The nodes of the open ComfyUI workflows; a failure (standalone mode, nothing open, unreachable) goes to `warn`. */
-  async function readRegistry(warn: (message: string) => void, noNodes: string): Promise<Record<string, RegistryNode> | null> {
+  async function readRegistry(warn: (message: string) => void, noNodes: string): Promise<WorkflowRegistry | null> {
     try {
-      return (await workflowApi.registry()).nodes ?? {}
+      const registry = await workflowApi.registry()
+      return { ...registry, nodes: registry.nodes ?? {} }
     } catch (error) {
       const reason = error instanceof ApiError ? (error.payload as { error?: string } | null)?.error : undefined
       if (reason === 'Standalone Mode Active') warn(t('workflow.standalone'))
@@ -106,10 +119,10 @@ export function useSendToWorkflow() {
   /** Sends a ready LoRA code to the chosen node(s); `copyFallback` is offered when that is impossible. */
   async function sendCode(code: string, mode: SendMode, copyFallback: () => void): Promise<boolean> {
     const warnWithCopy = (message: string) => toasts.warning(message, { label: t('workflow.copySyntax'), run: copyFallback })
-    const nodes = await readRegistry(warnWithCopy, t('workflow.noNodes'))
-    if (!nodes) return false
+    const registry = await readRegistry(warnWithCopy, t('workflow.noNodes'))
+    if (!registry) return false
 
-    const targets = loraTargetNodes(nodes, exclusions())
+    const targets = loraTargetNodes(registry.nodes, exclusions())
     const keys = Object.keys(targets)
     if (!keys.length) {
       warnWithCopy(t('workflow.noNodes'))
@@ -160,10 +173,10 @@ export function useSendToWorkflow() {
     const warnWithCopy = (message: string) =>
       toasts.warning(message, { label: t('common.copy'), run: () => void copyText(value).then((ok) => (ok ? toasts.success(t('common.copied')) : toasts.error(t('common.copyFailed')))) })
     const noNodes = target.kind === 'text' ? t('send.model.noPromptNodes') : t('send.model.noWidgetNodes', { widget: target.widget })
-    const nodes = await readRegistry(warnWithCopy, noNodes)
-    if (!nodes) return false
+    const registry = await readRegistry(warnWithCopy, noNodes)
+    if (!registry) return false
 
-    const targets = target.kind === 'text' ? textTargetNodes(nodes, exclusions()) : widgetTargetNodes(nodes, target.widget, exclusions())
+    const targets = target.kind === 'text' ? textTargetNodes(registry.nodes, exclusions()) : widgetTargetNodes(registry.nodes, target.widget, exclusions())
     const keys = Object.keys(targets)
     if (!keys.length) {
       warnWithCopy(noNodes)
@@ -183,5 +196,55 @@ export function useSendToWorkflow() {
     }
   }
 
-  return { sendLora, sendLoras, sendModelFile, copyLora, syntaxFor, sendCode }
+  /**
+   * A preset stack: its syntax (switched-off and missing LoRAs are left out and named), then the node picker, always,
+   * since Overwrite replaces what the node holds. The picker adds Append / Prepend / Overwrite and names the tab; the
+   * send carries that tab's client_id, and a 409 `tab_changed` (another tab came to the front) lists the nodes again.
+   */
+  async function sendStack(stackId: string, stackName: string): Promise<boolean> {
+    await load()
+    let syntax
+    try {
+      syntax = await stacksApi.syntax(stackId)
+    } catch (error) {
+      toasts.error(t('workflow.sendFailed', { error: (error as Error).message }))
+      return false
+    }
+    const skipped = syntaxSkippedText(syntax.skipped)
+    if (!syntax.code) {
+      toasts.warning(t('stacks.nothingToSend'))
+      return false
+    }
+    if (skipped) toasts.warning(skipped)
+    const code = syntax.code
+    const warnWithCopy = (message: string) =>
+      toasts.warning(message, { label: t('stacks.copySyntax'), run: () => void copyText(code).then((ok) => (ok ? toasts.success(t('stacks.syntaxCopied')) : toasts.error(t('common.copyFailed')))) })
+    const options: StackPickOptions = { mode: 'append', workflowName: '', tabCount: 1 }
+    for (;;) {
+      const registry = await readRegistry(warnWithCopy, t('workflow.noNodes'))
+      if (!registry) return false
+      const targets = loraTargetNodes(registry.nodes, exclusions())
+      if (!Object.keys(targets).length) {
+        warnWithCopy(t('workflow.noNodes'))
+        return false
+      }
+      options.workflowName = registry.workflow_name || t('stacks.unnamedWorkflow')
+      options.tabCount = registry.tab_count ?? 1
+      const chosen = await pick(targets, 'append', { title: t('stacks.sendPickTitle', { name: stackName }), hint: 'stacks.sendPickHint' }, options)
+      if (!chosen?.length) return false
+      try {
+        await workflowApi.updateLoraCode(buildUpdateLoraCodeBody(code, options.mode, chosen, targets, registry.client_id))
+        toasts.success(t(`stacks.sent.${options.mode}`))
+        return true
+      } catch (error) {
+        if (errorCode(error) !== 'tab_changed') {
+          toasts.error(t('workflow.sendFailed', { error: (error as Error).message }))
+          return false
+        }
+        toasts.warning(t('stacks.tabChanged'))
+      }
+    }
+  }
+
+  return { sendLora, sendLoras, sendModelFile, copyLora, syntaxFor, sendCode, sendStack }
 }

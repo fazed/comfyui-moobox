@@ -85,6 +85,8 @@
 .mb-quick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
 .mb-quick-path { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mb-muted); font-size: 11px; }
 .mb-quick-badge { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+.mb-quick-warning { align-self: flex-start; color: var(--mb-bad); background: color-mix(in srgb, var(--mb-bad) 14%, transparent); }
+.mb-quick-row > .mb-quick-warning { align-self: center; }
 .mb-quick-lora { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
 .mb-quick-lora:not([data-status="ready"]) .mb-name { color: var(--mb-muted); text-decoration: line-through; }
 .mb-quick-actions { display: flex; flex-wrap: wrap; gap: 6px; }

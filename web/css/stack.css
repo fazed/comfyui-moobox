@@ -1,0 +1,14 @@
+.mb-stack { gap: 8px; padding: 8px; }
+.mb-stack-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; flex-shrink: 0; }
+.mb-stack-head > .mb-identity { flex: 1 1 140px; }
+.mb-stack-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.mb-stack-tools { display: flex; align-items: center; gap: 4px; }
+.mb-stack-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-bottom: 6px; }
+.mb-stack-strength { color: var(--mb-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mb-stack-off { color: var(--mb-muted); background: var(--mb-track); }
+.mb-stack-missing { color: var(--mb-bad); background: color-mix(in srgb, var(--mb-bad) 14%, transparent); }
+.mb-stack-choices { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.mb-stack-choice { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; width: 100%; padding: 6px 8px; text-align: left; }
+.mb-stack-choice > .mb-result-name, .mb-stack-choice > .mb-result-folder { grid-column: 1; }
+.mb-stack-choice > .mb-badge { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+.mb-stack-choice[aria-selected="true"] > .mb-result-name { color: var(--mb-accent); }

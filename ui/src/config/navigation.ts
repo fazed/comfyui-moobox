@@ -29,8 +29,12 @@ export function enabledFeatureTabs(settings: SettingsMap | null): NavTab[] {
   return FEATURE_TABS.filter((tab) => isLibraryEnabled(LIBRARIES[tab.to.slice(1) as keyof typeof LIBRARIES], settings))
 }
 
-/** Pages under the libraries in the rail (Updates and Downloads carry live badges; the Assistant is the AI chat). */
+/**
+ * Pages under the libraries in the rail (Preset Stacks right after Recipes, Updates and Downloads carry live badges;
+ * the Assistant is the AI chat). On phones they sit in the More sheet.
+ */
 export const RAIL_PAGES: NavTab[] = [
+  { to: '/stacks', label: 'nav.stacks', icon: 'stack' },
   { to: '/updates', label: 'topbar.updates', icon: 'update' },
   { to: '/downloads', label: 'nav.downloads', icon: 'download' },
   { to: '/stats', label: 'nav.stats', icon: 'chart' },

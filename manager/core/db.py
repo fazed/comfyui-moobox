@@ -139,6 +139,7 @@ CREATE TABLE IF NOT EXISTS wc_values (
     PRIMARY KEY (model_id, source_key, position));
 CREATE TABLE IF NOT EXISTS wc_activation (path_key TEXT PRIMARY KEY, active INTEGER NOT NULL, namespace TEXT NOT NULL, aliases TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS wc_activation_active ON wc_activation (active);
+CREATE TABLE IF NOT EXISTS lora_stacks (id TEXT PRIMARY KEY, name TEXT NOT NULL, key_name TEXT NOT NULL UNIQUE, created REAL NOT NULL, modified REAL NOT NULL, revision INTEGER NOT NULL, entries TEXT NOT NULL);
 INSERT OR IGNORE INTO kv (key, value) VALUES ('wildcards_revision', '0');
 """
 

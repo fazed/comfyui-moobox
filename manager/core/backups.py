@@ -33,7 +33,7 @@ log = logging.getLogger(__name__)
 APP = "moobox-lm"
 MANIFEST_VERSION = 1
 STATE_TABLES = ("hashes", "usage", "usage_days", "usage_runs", "dl_history", "dl_versions", "ignored_models", "ignored_versions", "update_flags",
-                "oplog", "recipe_opened", "wc_activation", "kv")
+                "oplog", "recipe_opened", "wc_activation", "lora_stacks", "kv")
 # The sidecar files stay where the current mode put them.
 KEPT_SETTINGS = ("sidecar_storage_mode", "sidecar_storage_path")
 FILE_NAME = re.compile(r"^moobox-lm-backup-\d{8}-\d{6}-(auto|manual|pre-restore)\.zip$")

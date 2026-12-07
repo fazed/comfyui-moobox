@@ -129,10 +129,10 @@ def targets_of(value, required: bool) -> list[dict] | None:
     return targets if targets or required else None
 
 
-def mode_of(body: dict) -> str:
+def mode_of(body: dict, modes: tuple[str, ...]) -> str:
     mode = body.get("mode", "append")
-    if mode not in ("append", "replace"):
-        raise invalid("mode must be append or replace.")
+    if mode not in modes:
+        raise invalid(f"mode must be {', '.join(modes[:-1])} or {modes[-1]}.")
     return mode
 
 
@@ -341,10 +341,13 @@ class Bridge:
         code = body.get("lora_code")
         if not text(code, 1, MAX_CODE) or not LORA_TAG.search(code):
             raise invalid(f"lora_code must be 1 to {MAX_CODE} characters holding at least one <lora:NAME> tag.")
-        mode = mode_of(body)
+        mode = mode_of(body, ("append", "prepend", "replace"))
+        tab = self.target()
+        # A client_id names the tab the UI chose its nodes in; node ids of another tab would hit the wrong nodes.
+        if "client_id" in body and tab is not None and body["client_id"] != tab.client_id:
+            raise DetailError("tab_changed", "The ComfyUI tab changed since the nodes were listed. Pick the nodes again.", 409)
         targets = targets_of(body.get("node_ids"), required=False)
         if targets is None:
-            tab = self.target()
             nodes = tab.nodes.values() if tab is not None else []
             targets = [{"node_id": node["id"], "graph_id": node["graph_id"]} for node in nodes
                        if node["capabilities"]["supports_lora"] and node["mode"] == 0 and not excluded(node, exclusions)]
@@ -366,7 +369,7 @@ class Bridge:
         if "action" in body:
             if body["action"] != "inject_text":
                 raise invalid("action must be inject_text.")
-            data = {"action": "inject_text", "value": value, "mode": mode_of(body)}
+            data = {"action": "inject_text", "value": value, "mode": mode_of(body, ("append", "replace"))}
 
             def accepts(node):
                 capabilities = node["capabilities"]

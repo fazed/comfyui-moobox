@@ -60,6 +60,7 @@ describe('itemMenu', () => {
       'open',
       'sendMenu',
       'tray',
+      'stack',
       'copySyntax',
       'favorite',
       'localVersions',
@@ -119,7 +120,7 @@ describe('pageMenu', () => {
 
 describe('selectionMenu', () => {
   it('mirrors the selection bar (send only where sending is possible), delete last and dangerous', () => {
-    expect(actionsOf(selectionMenu(3, { canSend: true }))).toEqual(['move', 'tags', 'favorite', 'baseModel', 'rating', 'template', 'send', 'tray', 'copySyntax', 'copyNames', 'delete'])
+    expect(actionsOf(selectionMenu(3, { canSend: true }))).toEqual(['move', 'tags', 'favorite', 'baseModel', 'rating', 'template', 'send', 'tray', 'stack', 'copySyntax', 'copyNames', 'delete'])
     const entries = selectionMenu(3, { canSend: false })
     expect(actionsOf(entries)).toEqual(['move', 'tags', 'favorite', 'baseModel', 'rating', 'template', 'copyNames', 'delete'])
     expect(entries.at(-1)).toMatchObject({ danger: true, divider: true })
@@ -177,6 +178,7 @@ function itemDeps(): ItemMenuDeps {
     open: vi.fn(),
     send: vi.fn(),
     tray: vi.fn(),
+    stack: vi.fn(),
     copySyntax: vi.fn(),
     toggleFavorite: vi.fn(),
     localVersions: vi.fn(),
@@ -220,6 +222,7 @@ describe('runItemMenuAction', () => {
     runItemMenuAction('send', target, deps)
     runItemMenuAction('replace', target, deps)
     runItemMenuAction('tray', target, deps)
+    runItemMenuAction('stack', target, deps)
     runItemMenuAction('copySyntax', target, deps)
     runItemMenuAction('favorite', target, deps)
     runItemMenuAction('refresh', target, deps)
@@ -227,6 +230,7 @@ describe('runItemMenuAction', () => {
     expect(deps.send).toHaveBeenNthCalledWith(1, target, false)
     expect(deps.send).toHaveBeenNthCalledWith(2, target, true)
     expect(deps.tray).toHaveBeenCalledWith(target)
+    expect(deps.stack).toHaveBeenCalledWith(target)
     expect(deps.copySyntax).toHaveBeenCalledWith(target)
     expect(deps.toggleFavorite).toHaveBeenCalledWith(target)
     expect(deps.tools.refreshFromCivitai).toHaveBeenCalledWith(target)
@@ -263,6 +267,7 @@ describe('runSelectionMenuAction', () => {
       template: vi.fn(),
       send: vi.fn(),
       tray: vi.fn(),
+      stack: vi.fn(),
       copySyntax: vi.fn(),
       copyNames: vi.fn(),
       skipRefresh: vi.fn(),
@@ -274,7 +279,7 @@ describe('runSelectionMenuAction', () => {
   it('hands the selected items to the matching bulk handler', () => {
     const handlers = deps()
     const items = [item(), item({ file_path: 'D:/loras/b.safetensors', file_name: 'b' })]
-    for (const action of ['move', 'tags', 'favorite', 'baseModel', 'rating', 'template', 'send', 'tray', 'copySyntax', 'copyNames', 'skipRefresh', 'resumeRefresh', 'delete']) runSelectionMenuAction(action, items, handlers)
+    for (const action of ['move', 'tags', 'favorite', 'baseModel', 'rating', 'template', 'send', 'tray', 'stack', 'copySyntax', 'copyNames', 'skipRefresh', 'resumeRefresh', 'delete']) runSelectionMenuAction(action, items, handlers)
     for (const fn of Object.values(handlers)) expect(fn).toHaveBeenCalledWith(items)
   })
 

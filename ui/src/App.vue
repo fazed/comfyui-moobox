@@ -16,6 +16,7 @@ import { useRefreshHost } from '@/composables/useRefresh'
 import { rematchSummary } from '@/composables/useRematch'
 import { useReplaceChoice } from '@/composables/useReplaceChoice'
 import { useNodePicker } from '@/composables/useSendToWorkflow'
+import { useStackPicker } from '@/composables/useStacks'
 import { t } from '@/i18n'
 
 useTheme()
@@ -34,6 +35,8 @@ const WelcomePanel = defineAsyncComponent(() => import('@/components/WelcomePane
 const ReplaceChoiceDialog = defineAsyncComponent(() => import('@/components/ReplaceChoiceDialog.vue'))
 const NodePickerDialog = defineAsyncComponent(() => import('@/components/NodePickerDialog.vue'))
 const RematchSummaryDialog = defineAsyncComponent(() => import('@/components/RematchSummaryDialog.vue'))
+const StackPickerDialog = defineAsyncComponent(() => import('@/components/StackPickerDialog.vue'))
+const stackRequest = useStackPicker().pickerState
 const replaceRequest = useReplaceChoice().pending
 const directoryRequest = useDirectoryPicker().pickerState
 // The node picker stays mounted after its first use, so its close animation still plays.
@@ -91,5 +94,6 @@ watch(
   <DirectoryPickerDialog v-if="directoryRequest" />
   <ReplaceChoiceDialog v-if="replaceRequest" />
   <NodePickerDialog v-if="nodePickerUsed" />
+  <StackPickerDialog v-if="stackRequest" />
   <RematchSummaryDialog v-if="rematchSummary" :summary="rematchSummary" />
 </template>
