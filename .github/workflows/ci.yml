@@ -27,6 +27,16 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun test ./tests/
 
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      # requires-python starts at 3.10; the test jobs run a newer Python that accepts newer syntax.
+      - run: python -m compileall -q -x "node_modules|ui/" .
+
   python:
     name: python (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

@@ -44,7 +44,8 @@ def facets(connection: sqlite3.Connection, library: str, params: ListParams, nam
     if "letter" in names:
         where, args = _where(library, params, settings, frozenset({"letter"}))
         column = "m.letter_file" if settings.get("model_name_display") == "file_name" else "m.letter_model"
-        counts = {row["letter"]: row["n"] for row in connection.execute(f"SELECT {column} AS letter, COUNT(*) AS n {counting(params, frozenset({"letter"}))} WHERE {where} GROUP BY {column}", args)}
+        counted = counting(params, frozenset({"letter"}))
+        counts = {row["letter"]: row["n"] for row in connection.execute(f"SELECT {column} AS letter, COUNT(*) AS n {counted} WHERE {where} GROUP BY {column}", args)}
         answer["facets"]["letter"] = {letter: counts.get(letter, 0) for letter in LETTERS}
     if "health" in names:
         where, args = _where(library, params, settings, frozenset({"health"}))
