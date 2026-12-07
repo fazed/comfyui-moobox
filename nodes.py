@@ -90,8 +90,7 @@ def load_loras(model, clip, entries: list[dict]):
 
 FAMILY_TOOLTIP = "Only show LoRAs of this model family in the search, read from the file header. SDXL also covers Illustrious, NoobAI, Pony and SD 1.5. Unknown lists files that match no family. Search filter only; added LoRAs are kept."
 FAMILIES = ["Any", "SDXL", "Anima", "Krea 2", "MOSS", "Unknown"]
-LORA_STACK_TOOLTIP = "LoRAs of a stack node, such as Load LoRA Stack without model and clip. They are applied here before the list of this node."
-TRIGGERS_STACK_TOOLTIP = LORA_STACK_TOOLTIP + " Their trigger words cannot be chosen here: all words of these LoRAs are output. Load LoRA Stack outputs only the words switched on in the stack."
+LORA_STACK_TOOLTIP = "LoRAs of a stack node, such as Load LoRA Stack without model and clip. They are applied here before the list of this node; their trigger words follow the word choices of the stack."
 
 
 class MooBoxLoraLoader(io.ComfyNode):
@@ -117,8 +116,9 @@ class MooBoxLoraLoader(io.ComfyNode):
 
     @classmethod
     def execute(cls, model, loras, clip=None, family="Any", lora_stack=None):
-        model, clip, loaded, words = load_loras(model, clip, lora_stack_entries(lora_stack) + read_state(loras))
-        message = merge_words([found for _, found in words])
+        stacked = lora_stack_entries(lora_stack)
+        model, clip, loaded, words = load_loras(model, clip, stacked + read_state(loras))
+        message = merge_words([stack_words(entry, found) if index < len(stacked) else found for index, (entry, found) in enumerate(words)])
         return io.NodeOutput(model, clip, message, loaded, ui={"trigger_words": [message]})
 
 
@@ -136,7 +136,7 @@ class MooBoxLoraTriggers(io.ComfyNode):
                 io.Clip.Input("clip", optional=True),
                 io.Combo.Input("family", options=FAMILIES, default="Any", optional=True, socketless=True, tooltip=FAMILY_TOOLTIP),
                 io.Boolean.Input("default_active", default=False, optional=True, tooltip="Initial state of new word groups. Existing selections are kept."),
-                io.Custom("LORA_STACK").Input("lora_stack", optional=True, tooltip=TRIGGERS_STACK_TOOLTIP),
+                io.Custom("LORA_STACK").Input("lora_stack", optional=True, tooltip=LORA_STACK_TOOLTIP),
             ],
             outputs=[io.Model.Output("MODEL"), io.Clip.Output("CLIP"), io.String.Output("trigger_words"), io.String.Output("loaded_loras")],
         )
@@ -149,8 +149,8 @@ class MooBoxLoraTriggers(io.ComfyNode):
     def execute(cls, model, loras, clip=None, family="Any", default_active=False, lora_stack=None):
         stacked = lora_stack_entries(lora_stack)
         model, clip, loaded, words = load_loras(model, clip, stacked + read_state(loras))
-        # LoRAs of the incoming stack have no word selection in this node, so all their words are output.
-        parts = [filter_words(merge_words([found]), entry.get("selection", {"groups": []}), default_active or index < len(stacked)) for index, (entry, found) in enumerate(words)]
+        # LoRAs of the incoming stack use the stack's selection, where groups it does not know start on.
+        parts = [filter_words(merge_words([found]), entry.get("selection") or {"groups": []}, default_active or index < len(stacked)) for index, (entry, found) in enumerate(words)]
         # The editor stores words read from the file on entries that came without any, so their pills show up.
         read = [[entry["name"], found] for entry, found in words[len(stacked):] if found and not entry.get("words")]
         return io.NodeOutput(model, clip, ", ".join(part for part in parts if part), loaded, ui={"file_words": read})

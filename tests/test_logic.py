@@ -57,18 +57,20 @@ class LoraTextTests(unittest.TestCase):
 
 class StackTests(unittest.TestCase):
     def test_snapshot_entries_rows_and_chaining(self):
-        snapshot = json.dumps({"id": "x", "name": "S", "revision": 2, "loras": [{"name": "a.safetensors", "strength": 0.8, "clipStrength": 0.5}, {"name": "b", "strength": 0.3}, {"name": "off", "active": False}]})
+        selection = {"groups": [{"text": "x", "active": False, "strength": 1, "items": []}]}
+        snapshot = json.dumps({"id": "x", "name": "S", "revision": 2, "loras": [{"name": "a.safetensors", "strength": 0.8, "clipStrength": 0.5, "selection": selection}, {"name": "b", "strength": 0.3}, {"name": "off", "active": False}]})
         entries = stack_entries(snapshot)
         self.assertEqual(len(entries), 3)
-        self.assertEqual(stack_rows(entries), [("a.safetensors", 0.8, 0.5), ("b", 0.3, 0.3)])
-        self.assertEqual(chain_stack([("first", 1.0, 1.0)], stack_rows(entries[:1])), [("first", 1.0, 1.0), ("a.safetensors", 0.8, 0.5)])
+        self.assertEqual(stack_rows(entries), [("a.safetensors", 0.8, 0.5, selection), ("b", 0.3, 0.3, None)])
+        self.assertEqual(chain_stack([("first", 1.0, 1.0, None)], stack_rows(entries[:1])), [("first", 1.0, 1.0, None), ("a.safetensors", 0.8, 0.5, selection)])
         self.assertEqual(chain_stack(None, []), [])
         for value in ('{"id":"","name":"","revision":0,"loras":[]}', "[]", '{"loras":"x"}', {}):
             self.assertEqual(stack_entries(value), [])
 
     def test_lora_stack_rows_become_loader_entries(self):
-        rows = [("a.safetensors", 0.8, 0.5), ("sub/b", 1.0, 1.0)]
-        self.assertEqual(lora_stack_entries(rows), [{"name": "a.safetensors", "strength": 0.8, "clipStrength": 0.5}, {"name": "sub/b", "strength": 1.0, "clipStrength": 1.0}])
+        selection = {"groups": []}
+        rows = [("a.safetensors", 0.8, 0.5, selection), ("sub/b", 1.0, 1.0, None)]
+        self.assertEqual(lora_stack_entries(rows), [{"name": "a.safetensors", "strength": 0.8, "clipStrength": 0.5, "selection": selection}, {"name": "sub/b", "strength": 1.0, "clipStrength": 1.0, "selection": None}])
         self.assertEqual(stack_rows(lora_stack_entries(rows)), rows)
         self.assertEqual(lora_stack_entries(None), [])
 

@@ -86,6 +86,9 @@ run against a real ComfyUI frontend. Go through it once in **Nodes 2.0 (Vue)** a
 - [ ] Load LoRA Stack without `model` and `clip`, its `LORA_STACK` into the `lora_stack` input of a loader: the run applies the stack's LoRAs before the loader's own
       (`loaded_loras` shows that order), their words are in `trigger_words`, and Save Image Advanced lists each LoRA once. With `model` and `clip` also connected the
       LoRAs are applied twice (as documented).
+- [ ] After a ComfyUI restart: a stack with some words switched off, Load LoRA Stack without `model` and `clip`, its `LORA_STACK` into LoRA Loader + Triggers and
+      into the plain LoRA Loader: both `trigger_words` hold only the switched-on words of the stack's LoRAs (the same as the stack node's own `trigger_words`), while
+      the loader's own LoRAs keep their own choices. Two chained stack nodes: each keeps its own choices.
 - [ ] `/lm-ui/stacks`, a stack with a LoRA that has trigger words: the row shows **x/y words**, collapsed. Open it (also with Tab and Enter): the words show as pills,
       groups of several words with their own switch. Switch a word and a group off: **Saving…/Saved**, the count drops, a reload keeps it. A second tab editing the
       same stack at the same time gets the "changed elsewhere" notice. Check the row at tablet and phone width, in light and dark theme.

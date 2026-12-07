@@ -289,24 +289,24 @@ def stack_words(entry: dict, words: list[str]) -> list[str]:
     return filter_groups(merge_words([words]), entry["selection"], True) if entry.get("selection") is not None else words
 
 
-def stack_rows(entries: list[dict]) -> list[tuple[str, float, float]]:
-    """LORA_STACK rows (name, model strength, clip strength) of the active entries, as other packs stack them."""
+def stack_rows(entries: list[dict]) -> list[tuple[str, float, float, dict | None]]:
+    """LORA_STACK rows (name, model strength, clip strength, word selection or None) of the active entries; MooBox nodes only pass them between each other."""
     rows = []
     for entry in entries:
         if entry.get("active", True):
             strength = float(entry.get("strength", 1))
-            rows.append((entry["name"], strength, float(entry.get("clipStrength", strength))))
+            rows.append((entry["name"], strength, float(entry.get("clipStrength", strength)), entry.get("selection")))
     return rows
 
 
-def chain_stack(incoming, rows: list[tuple[str, float, float]]) -> list[tuple[str, float, float]]:
+def chain_stack(incoming, rows: list[tuple[str, float, float, dict | None]]) -> list[tuple[str, float, float, dict | None]]:
     """An incoming LORA_STACK first, then the rows of this node."""
     return [*(incoming or []), *rows]
 
 
 def lora_stack_entries(lora_stack) -> list[dict]:
-    """Loader entries of the LORA_STACK rows (name, model strength, clip strength) connected to a loader."""
-    return [{"name": name, "strength": strength, "clipStrength": clip_strength} for name, strength, clip_strength in lora_stack or []]
+    """Loader entries of the LORA_STACK rows connected to a loader."""
+    return [{"name": name, "strength": strength, "clipStrength": clip_strength, "selection": selection} for name, strength, clip_strength, selection in lora_stack or []]
 
 
 def format_strength(value: float) -> str:

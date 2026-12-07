@@ -33,11 +33,12 @@ overview and the table of inputs and outputs.
   Trigger Words node. Save Image Advanced and the usage count of MooBox LM read this node like the loader.
 - **`lora_stack` on both loaders**: LoRA Loader and LoRA Loader + Triggers take an optional `LORA_STACK`
   input (the last socket). Its LoRAs are applied first, with the strengths of the stack, then the node's own
-  list; they count in `loaded_loras` and `trigger_words`. LoRA Loader + Triggers is **not a good fit** for a
-  stack: `LORA_STACK` carries only name and strengths, so it outputs all file words of the stack's LoRAs and
-  you cannot switch single words on or off there. The word choices of a Preset Stack apply in the Load LoRA
-  Stack node only: use its `trigger_words` (and the plain LoRA Loader for the stack), or filter them further
-  with Trigger Words. A missing file is reported when the prompt runs, since a
+  list; they count in `loaded_loras` and `trigger_words`. The stack's LoRAs bring their word choices from
+  the Preset Stack, so both loaders output the same words for them as the Load LoRA Stack node (a LoRA
+  without choices gives all its words, groups the choices do not know start on). **Known limit:** these
+  choices cannot be changed in the loader, and there is no per-workflow override. Change them on the Preset
+  Stacks page and press **Refresh** in the stack node, use a copy of the stack, or filter the words with
+  Trigger Words. The node's own LoRAs keep their own choices (and `default_active`). A missing file is reported when the prompt runs, since a
   connected input is not known during validation. It is a socket, not a widget, so saved `widgets_values`
   keep their meaning and no conversion is needed. A Load LoRA Stack node with `model` and `clip` connected
   already applies its LoRAs; if its `LORA_STACK` also goes into a loader, those LoRAs are applied **twice**.
@@ -51,7 +52,8 @@ overview and the table of inputs and outputs.
   you press **Refresh from MooBox LM** (undo restores the old copy). **Edit** opens the stack in MooBox LM
   in a new tab. LoRAs that are off are not applied and not passed on. `model` and `clip` are optional:
   without them nothing is loaded and the node only passes on `LORA_STACK` and the trigger words.
-  `LORA_STACK` is a list of `(name, model strength, clip strength)` for nodes of other packs; a connected
+  `LORA_STACK` is a list of `(name, model strength, clip strength, word choices)` for the MooBox nodes;
+  nodes of other packs that take three values per row cannot use it. A connected
   `lora_stack` comes first and is passed on, not applied. `trigger_words` holds the words switched on for
   each LoRA on the Preset Stacks page of MooBox LM (open a row's **words** to switch groups and single
   words); a LoRA without choices outputs all words of its file, and words added to the file later start on.
