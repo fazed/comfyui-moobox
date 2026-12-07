@@ -13,7 +13,7 @@ run against a real ComfyUI frontend. Go through it once in **Nodes 2.0 (Vue)** a
 ## 1. The web app (`/lm-ui/`)
 
 - [ ] `http://127.0.0.1:8188/lm-ui/` loads, also via the MooBox LM button in the top bar and behind your usual URL/proxy. Browser console: no errors.
-- [ ] The MooBox LM button (box logo, tooltip "MooBox LM") sits in the top action bar with the new menu and in the floating menu with `Comfy.UseNewMenu` = Disabled; the logo follows the light and dark theme, a click opens the overlay (section 1a), and with `MOOBOX_MANAGER=0` there is no button, no MooBox LM sidebar tab, no MooBox LM setting and no MooBox LM command.
+- [ ] The MooBox LM button (box logo, tooltip "MooBox LM") sits in the top action bar with the new menu and in the floating menu with `Comfy.UseNewMenu` = Disabled; the logo follows the light and dark theme, a click opens the overlay (section 1a), an arrow button sits next to it, and with `MOOBOX_MANAGER=0` there is no button, no arrow, no MooBox LM sidebar tab, no MooBox LM setting and no MooBox LM command.
 - [ ] Libraries: LoRAs, Checkpoints, Embeddings list with previews; open a detail drawer; edit a note; change a preview.
 - [ ] A scan of the real library finishes; the numbers match your folders. Folders from ComfyUI's `extra_model_paths.yaml` are listed.
 - [ ] About shows the credit line and MIT.
@@ -36,8 +36,13 @@ Only checked against a stand-in page so far (the real `web/` files and the built
 - [ ] **Send to ComfyUI** from the panel and from the overlay reaches this tab's loader, with a second ComfyUI tab open too.
 - [ ] Workflows library, **Open in ComfyUI** from the overlay: the workflow opens and the overlay closes.
 - [ ] **Open in a browser tab** (status bar; **More** in the compact layout) opens the current page in a new tab without `embed=1`.
-- [ ] Settings > MooBox > MooBox LM > **The MooBox LM button opens** = **New tab**: the button opens `/lm-ui/` in a new tab again. Does the setting show up
-      at all? (It is registered after the manager probe, like the button.)
+- [ ] The arrow next to the button (does the `mb-chevron` icon show, in both themes?) opens a menu right below it with **Overlay on the canvas**,
+      **Sidebar panel** and **New browser tab**; each one works, and the one the button uses says "default". The menu closes on a choice, Escape, a click
+      elsewhere and the arrow again. If it opens at the right edge instead of below the arrow, ComfyUI does not pass the click to `onClick`: note it.
+- [ ] Settings > MooBox > MooBox LM > **The MooBox LM button opens**: with **Sidebar** the button toggles the MooBox LM sidebar tab, with **New tab** it opens
+      `/lm-ui/` in a new tab again, and the "default" mark in the menu follows. Does the setting show up at all? (It is registered after the manager probe,
+      like the button.)
+- [ ] The classic menu has the same arrow next to its MooBox LM button, with the same menu.
 - [ ] The commands **Toggle MooBox LM overlay** and **Open MooBox LM in a new browser tab** are in the keybinding settings and work with a key.
 - [ ] Nodes 2.0 and the classic view, the light theme, the classic menu (`Comfy.UseNewMenu` = Disabled), Comfy Desktop, and your usual reverse proxy.
 - [ ] Keyboard: with the focus inside the panel, ComfyUI's shortcuts (queue, undo) do nothing; a click on the canvas gives them back.

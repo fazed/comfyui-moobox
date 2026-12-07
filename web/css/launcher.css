@@ -10,3 +10,16 @@
 }
 .mb-launcher .mb-logo { width: 16px; height: 16px; }
 .mb-launcher { display: flex; align-items: center; justify-content: center; gap: 6px; }
+/* The arrow of the options button next to the MooBox LM button, a mask like the logo. */
+.mb-chevron {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  background-color: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.mb-launcher-group { display: inline-flex; align-items: stretch; gap: 2px; }
+.mb-launcher-options { padding-inline: 4px; }
+.mb-launcher-menu { width: 240px; }
+.mb-menu-note { margin-left: auto; color: var(--mb-muted); font-size: 11px; }

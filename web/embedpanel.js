@@ -7,11 +7,6 @@ import { glyph } from "./icons.js";
 
 const TITLE = "MooBox LM";
 
-export const BUTTON_MODES = ["Overlay", "New tab"];
-
-// Anything but an explicit "New tab" opens the overlay, also while the setting was not read yet.
-export const opensOverlay = (mode) => mode !== "New tab";
-
 // moduleUrl is import.meta.url of a script in this folder, which ComfyUI serves two levels below its root; the relative
 // path keeps a reverse-proxy prefix. ?embed=1 switches the app to embed mode.
 export const embedUrl = (moduleUrl) => new URL("../../lm-ui/?embed=1", moduleUrl).href;

@@ -1,27 +1,53 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { managerAvailable } from "./bridge.js";
-import { BUTTON_MODES, closeOverlay, embedUrl, mountPanel, opensOverlay, toggleOverlay } from "./embedpanel.js";
+import { closeOverlay, embedUrl, mountPanel, toggleOverlay } from "./embedpanel.js";
+import { BUTTON_MODES, buttonMode, toggleMenu } from "./launchermenu.js";
 import { managerAppUrl } from "./modernui.js";
 import "./styles.js";
 
 const TITLE = "MooBox LM";
+const OPTIONS = "MooBox LM: more ways to open";
 const TAB = "moobox-lm";
 const BUTTON_SETTING = "MooBox.Manager.Button";
 const OPEN_WORKFLOW = "moobox_lm.open_workflow";
+
 const openTab = () => window.open(managerAppUrl(import.meta.url), "_blank", "noopener");
 
 // A workflow the manager opens in this tab lands on the canvas behind the overlay, so the overlay makes way for it. The
 // listener exists only while the overlay is open.
-function toggle() {
+function toggleOverlayHere() {
   const opened = toggleOverlay(embedUrl(import.meta.url), () => api.removeEventListener(OPEN_WORKFLOW, closeOverlay));
   if (opened) api.addEventListener(OPEN_WORKFLOW, closeOverlay);
 }
 
-const openManager = () => (opensOverlay(app.ui.settings.getSettingValue(BUTTON_SETTING)) ? toggle() : openTab());
+// The sidebar panel sits behind an open overlay, so the overlay closes first.
+function toggleSidebar() {
+  closeOverlay();
+  app.extensionManager.sidebarTab?.toggleSidebarTab?.(TAB);
+}
 
-// The classic menu (Comfy.UseNewMenu = Disabled) hides the action bar, so it gets a plain button of its own.
-function classicButton() {
+// One way to open the manager per value of the button setting, in the order of BUTTON_MODES.
+const WAYS = {
+  Overlay: { label: "Overlay on the canvas", run: toggleOverlayHere },
+  Sidebar: { label: "Sidebar panel", run: toggleSidebar },
+  "New tab": { label: "New browser tab", run: openTab },
+};
+const defaultMode = () => buttonMode(app.ui.settings.getSettingValue(BUTTON_SETTING));
+const openManager = () => WAYS[defaultMode()].run();
+
+// ComfyUI passes the click to an action bar button; without it the menu hangs below the action bar.
+function showOptions(event) {
+  const pressed = event?.currentTarget ?? event?.target;
+  const anchor = pressed?.getBoundingClientRect ? pressed : document.querySelector(".actionbar-container");
+  const current = defaultMode();
+  toggleMenu(anchor ?? null, BUTTON_MODES.map((mode) => ({ ...WAYS[mode], note: mode === current ? "default" : "" })));
+}
+
+// The classic menu (Comfy.UseNewMenu = Disabled) hides the action bar, so it gets plain buttons of its own.
+function classicButtons() {
+  const group = document.createElement("span");
+  group.className = "mb-launcher-group";
   const button = document.createElement("button");
   button.type = "button";
   button.className = "mb-launcher";
@@ -30,7 +56,18 @@ function classicButton() {
   icon.className = "mb-logo";
   button.append(icon, TITLE);
   button.addEventListener("click", openManager);
-  return button;
+  const options = document.createElement("button");
+  options.type = "button";
+  options.className = "mb-launcher mb-launcher-options";
+  options.title = OPTIONS;
+  options.setAttribute("aria-label", OPTIONS);
+  options.setAttribute("aria-haspopup", "menu");
+  const chevron = document.createElement("i");
+  chevron.className = "mb-chevron";
+  options.append(chevron);
+  options.addEventListener("click", showOptions);
+  group.append(button, options);
+  return group;
 }
 
 // The sidebar panel holds one frame; ComfyUI calls destroy when the panel closes.
@@ -43,19 +80,22 @@ app.registerExtension({
   setup() {
     void managerAvailable().then((found) => {
       if (!found) return;
-      app.ui.menuContainer.append(classicButton());
+      app.ui.menuContainer.append(classicButtons());
       app.registerExtension({
         name: "MooBox.Launcher.Button",
         settings: [{
           id: BUTTON_SETTING, category: ["MooBox", "MooBox LM", "Top bar button"], name: "The MooBox LM button opens",
-          tooltip: "Overlay shows the manager on top of the canvas; New tab opens it in a browser tab of its own.",
+          tooltip: "Overlay shows the manager on top of the canvas, Sidebar shows it next to the canvas and New tab opens it in a browser tab of its own. The arrow next to the button always offers all three.",
           type: "combo", options: BUTTON_MODES, defaultValue: BUTTON_MODES[0],
         }],
         commands: [
-          { id: "MooBox.Manager.ToggleOverlay", label: "Toggle MooBox LM overlay", function: toggle },
+          { id: "MooBox.Manager.ToggleOverlay", label: "Toggle MooBox LM overlay", function: toggleOverlayHere },
           { id: "MooBox.Manager.OpenTab", label: "Open MooBox LM in a new browser tab", function: openTab },
         ],
-        actionBarButtons: [{ icon: "mb-logo", tooltip: TITLE, onClick: openManager }],
+        actionBarButtons: [
+          { icon: "mb-logo", tooltip: TITLE, onClick: openManager },
+          { icon: "mb-chevron", tooltip: OPTIONS, onClick: showOptions },
+        ],
       });
       app.extensionManager.registerSidebarTab({
         id: TAB, icon: "mb-logo", title: TITLE, tooltip: "MooBox LM model library", type: "custom",
