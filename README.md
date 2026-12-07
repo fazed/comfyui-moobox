@@ -73,7 +73,7 @@ MooBox also adds eight schedulers to the scheduler list of ComfyUI's samplers (w
 | [**LoRA Loader (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/LoRA-Loader) | `MooBoxLoraLoader` | Loads any number of LoRAs and passes on their trigger words. |
 | [**Trigger Words (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Trigger-Words) | `MooBoxTriggerWords` | Click trigger words on or off and give them a weight. |
 | [**LoRA Loader + Triggers (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/LoRA-Loader-Triggers) | `MooBoxLoraTriggers` | The loader and the trigger words in one node. |
-| **Load LoRA Stack (MooBox)** | `MooBoxLoraStackLoader` | Loads a Preset Stack from MooBox LM. The node keeps its own copy in the workflow, so it also runs without the manager. |
+| [**Load LoRA Stack (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Load-LoRA-Stack) | `MooBoxLoraStackLoader` | Loads a Preset Stack from MooBox LM. The node keeps its own copy in the workflow, so it also runs without the manager. |
 | [**Image Compare (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Image-Compare) | `MooBoxImageCompare` | Compares two pictures side by side, with a slider, blended, as a difference or blinking. |
 
 **MooBox/Prompt**
