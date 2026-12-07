@@ -380,6 +380,25 @@ class RestoreTests(BackupCase):
         self.assertEqual(self.sql("SELECT value FROM kv WHERE key = 'dl_paused'"), [("1",)])
         self.assertEqual(self.sql("SELECT value FROM kv WHERE key = 'first_run'"), [("done",)])
 
+    async def test_stacks_are_restored_and_an_older_backup_leaves_them(self):
+        self.sql("INSERT INTO lora_stacks (id, name, key_name, created, modified, revision, entries) VALUES ('s1', 'Faces', 'faces', 1, 2, 3, '[]')")
+        _, data = await self.export()
+        Path(self.tmp, "exported.db").write_bytes(unpack(data)["state.db"])
+        connection = sqlite3.connect(self.tmp / "exported.db")
+        try:
+            self.assertEqual(connection.execute("SELECT id FROM lora_stacks").fetchall(), [("s1",)])
+        finally:
+            connection.close()
+        self.sql("UPDATE lora_stacks SET name = 'Hands', key_name = 'hands', revision = 4")
+        response, body = await self.restore(data)
+        self.assertEqual(response.status, 200, body)
+        self.assertEqual(self.sql("SELECT name, revision FROM lora_stacks"), [("Faces", 3)])
+        state = state_db(self.tmp / "old.db", "CREATE TABLE usage (library TEXT, sha256 TEXT, count INTEGER); CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT);", [])
+        data, _ = await self.archive_with(state=state)
+        response, body = await self.restore(data)
+        self.assertEqual(response.status, 200, body)
+        self.assertEqual(self.sql("SELECT name, revision FROM lora_stacks"), [("Faces", 3)])
+
     async def test_restored_history_rows_name_no_files(self):
         victim = self.tmp / "victim.safetensors"
         victim.write_bytes(b"model")

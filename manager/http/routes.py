@@ -25,6 +25,7 @@ from ..core.examples import ExampleService, check_root
 from ..core.fileops import FileOps
 from ..core.service import LibraryService
 from ..core.sidecar_migration import SidecarService
+from ..core.stacks import StackService
 from ..core.sync import SyncService
 from ..core.settings import SettingsError, SettingsStore, public_view
 from ..core.ui_files import BUILD_HINT, THEME_FILE, inject_base, inside, list_themes
@@ -44,6 +45,7 @@ from .hostcheck import checked
 from .recipe_routes import register_recipes
 from .recipe_secondary_routes import register_recipe_secondary
 from .sidecar_routes import register_sidecars
+from .stack_routes import register_stacks
 from .stats_routes import register_stats
 from .update_routes import register_updates
 from .directory_routes import register_directories
@@ -84,6 +86,7 @@ class Context:
     backups: BackupService
     doctor: DoctorService
     agent: AgentService
+    stacks: StackService
     background: asyncio.Task | None = None
 
 
@@ -154,6 +157,7 @@ def register(target: web.RouteTableDef, context: Context) -> None:
     register_bridge(routes, context)
     register_workflows(routes, context)
     register_wildcards(routes, context)
+    register_stacks(routes, context)
     register_sidecars(routes, context)
     register_backups(routes, context)
     register_doctor(routes, context)

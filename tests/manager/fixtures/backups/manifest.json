@@ -41,6 +41,7 @@
     "oplog",
     "recipe_opened",
     "wc_activation",
+    "lora_stacks",
     "kv"
   ],
   "never_in_state_db": [

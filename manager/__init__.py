@@ -30,6 +30,7 @@ from .core.sync import SyncService
 from .core.settings import SettingsStore
 from .core.sidecar import PACK_DIR
 from .core.sidecar_migration import SidecarService
+from .core.stacks import StackService
 from .core.wildcards import WildcardService
 from .core.workflows import WorkflowService
 from .http.routes import Context, register
@@ -67,7 +68,7 @@ def make_context(user_dir: str, folders: Callable[[str], list[str]], standalone:
     agent = AgentService(library, detail, sync, Tools(library, detail, fileops, sync, downloads, recipes, updates, doctor))
     return Context(settings, themes, os.path.join(PACK_DIR, "ui", "dist"), library, detail, fileops, sync, downloads, recipes, analysis, updates, usage, examples, example_downloads, secondary, bridge=Bridge(bridge_transport),
                    workflows=WorkflowService(library, fileops, sync, downloads), wildcards=WildcardService(library, fileops, detail.temp_path),
-                   sidecars=sidecars, backups=backups, doctor=doctor, agent=agent)
+                   sidecars=sidecars, backups=backups, doctor=doctor, agent=agent, stacks=StackService(library, lambda: fileops.clock()))
 
 
 def clear_folder(folder: str) -> None:

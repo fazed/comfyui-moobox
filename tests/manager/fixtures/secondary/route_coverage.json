@@ -220,6 +220,14 @@
     {"method": "POST", "path": "agent/chat/stop", "state": "built", "client": "ui"},
     {"method": "POST", "path": "agent/chat/reset", "state": "built", "client": "ui"},
     {"method": "GET", "path": "agent/tools", "state": "built", "client": "ui"},
+    {"method": "GET", "path": "stacks", "state": "built", "client": "none"},
+    {"method": "POST", "path": "stacks", "state": "built", "client": "none"},
+    {"method": "GET", "path": "stacks/{id}", "state": "built", "client": "none"},
+    {"method": "GET", "path": "stacks/{id}/syntax", "state": "built", "client": "none"},
+    {"method": "POST", "path": "stacks/{id}/update", "state": "built", "client": "none"},
+    {"method": "POST", "path": "stacks/{id}/add", "state": "built", "client": "none"},
+    {"method": "POST", "path": "stacks/{id}/duplicate", "state": "built", "client": "none"},
+    {"method": "POST", "path": "stacks/{id}/delete", "state": "built", "client": "none"},
     {"method": "GET", "path": "check-updates", "state": "never", "client": "ui"}
   ]
 }
