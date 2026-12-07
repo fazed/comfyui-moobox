@@ -28,7 +28,7 @@ from .core.usage import UsageService
 from .core.service import LibraryService
 from .core.sync import SyncService
 from .core.settings import SettingsStore
-from .core.sidecar import PACK_DIR
+from .core.sidecar import PACK_DIR, companion_dirs, preview_names
 from .core.sidecar_migration import SidecarService
 from .core.wildcards import WildcardService
 from .core.workflows import WorkflowService
@@ -135,6 +135,16 @@ _installed: Context | None = None
 def active_wildcards() -> Mapping[str, list[str]] | None:
     """Effective key -> values of the active wildcard packs (values read when asked for); None when the manager is not installed. Blocking."""
     return _installed.wildcards.active_table_sync() if _installed else None
+
+
+def preview_of(model_path: str) -> str | None:
+    """The preview file of a model where the manager keeps it (its central folder in centralized mode, else next to the model); None without the manager or a preview. Blocking."""
+    if _installed is None:
+        return None
+    library = _installed.library
+    layout = library.layout(library.settings.current())
+    stem = os.path.splitext(os.path.basename(model_path))[0]
+    return next((path for directory in companion_dirs(model_path, layout) for path in (os.path.join(directory, name) for name in preview_names(stem)) if os.path.isfile(path)), None)
 
 
 def wildcards_revision() -> int | None:
