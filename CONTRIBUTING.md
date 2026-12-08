@@ -70,6 +70,7 @@ interpreter that has `aiohttp`, such as ComfyUI's own `.venv`.
 - No internet access. The only exception is the tag download the user starts themselves.
 - Do not touch ComfyUI itself or other node packs. Use their public nodes and APIs.
 - Test frontend changes in both Nodes 2.0 (Vue) and the classic view.
+- Keep personal details out of docs, tests, comments, commit messages and release notes: no real model, LoRA or folder names, user names, host names or paths from your own setup. Say "a model whose only preview is a video", not its file name; use made-up names such as `a.safetensors` in tests.
 - Keep changes small and focused: one behavior change per commit, with a short, direct commit title (`Fix ...`, `Add ...`).
 
 ## Layers in the web app
