@@ -76,7 +76,7 @@ export function useActivity() {
   const refresh = useRefresh()
   const { active, waiting, paused } = useDownloadQueue()
   const examples = useExampleDownload()
-  const { history } = useToasts()
+  const { history, unread, markRead, act } = useToasts()
 
   const entries = computed<ActivityEntry[]>(() => {
     const out: ActivityEntry[] = []
@@ -113,5 +113,5 @@ export function useActivity() {
   /** Work in progress (the rail shows the count on its Activity button). */
   const running = computed(() => entries.value.filter((entry) => entry.status === 'running' || entry.status === 'paused').length)
 
-  return { entries, running, history, loadExamples: examples.init }
+  return { entries, running, history, unread, markRead, act, loadExamples: examples.init }
 }

@@ -93,7 +93,7 @@ export function useModelActions(api: ModelApi, hooks: ModelActionHooks) {
   }
 
   function undoAction(batchIds: string[]) {
-    return batchIds.length ? { label: t('actions.undo'), run: () => void undo(batchIds) } : undefined
+    return batchIds.length ? { label: t('actions.undo'), run: () => void undo(batchIds), until: Date.now() + UNDO_TOAST_MS } : undefined
   }
 
   async function deleteItems(items: ModelItem[]): Promise<boolean> {

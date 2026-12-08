@@ -165,6 +165,23 @@ describe('rail dialogs', () => {
     expect(body().get('[role="dialog"]').text()).toContain('Moved 3 models')
     expect(rail.text()).not.toMatch(/Support MooBox LM|Classic UI/)
   })
+
+  it('Activity shows a dot for errors and warnings until its dialog is opened', async () => {
+    const toasts = useToasts()
+    toasts.markRead()
+    const { rail } = await mountRail('/loras')
+    toasts.success('Moved 3 models')
+    await flushPromises()
+    expect(rail.find('[data-testid="rail-unread"]').exists()).toBe(false)
+    toasts.error('Could not move a.safetensors')
+    toasts.warning('1 model was skipped')
+    await flushPromises()
+    expect(rail.find('[data-testid="rail-unread"]').exists()).toBe(true)
+    await rail.get('button[aria-label="Activity (2 unread)"]').trigger('click')
+    await flushPromises()
+    expect(rail.find('[data-testid="rail-unread"]').exists()).toBe(false)
+    expect(toasts.unread.value).toBe(0)
+  })
 })
 
 describe('global search dialog', () => {

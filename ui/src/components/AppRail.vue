@@ -127,10 +127,13 @@ const pages = computed<RailEntry[]>(() =>
 )
 const tools = computed<RailEntry[]>(() => RAIL_TOOLS.map((tool) => ({ ...tool, label: t(tool.label) })))
 
-// The Activity button counts the work in progress (scan, downloads, example images, bulk jobs).
+// The Activity button counts the work in progress (scan, downloads, example images, bulk jobs) and shows a dot for
+// errors and warnings that came in since the dialog was last open.
 const activity = useActivity()
 function dialogLabel(id: 'help' | 'notifications', label: MessageKey): string {
-  return id === 'notifications' && activity.running.value ? t('rail.notificationsRunning', { count: activity.running.value }) : t(label)
+  if (id !== 'notifications') return t(label)
+  if (activity.unread.value) return t('rail.notificationsUnread', { count: activity.unread.value })
+  return activity.running.value ? t('rail.notificationsRunning', { count: activity.running.value }) : t(label)
 }
 const moreEntries = computed<RailEntry[]>(() => RAIL_MORE.map((entry) => ({ ...entry, label: t(entry.label) })))
 const morePages = computed(() => [...featureLibraries.value, ...pages.value, ...moreEntries.value, ...tools.value])
@@ -303,6 +306,12 @@ useEventListener(document, 'keydown', (event: KeyboardEvent) => {
           >
             <AppIcon :name="entry.icon" :size="20" />
             <span v-if="entry.id === 'notifications' && activity.running.value" :class="badgeClass" aria-hidden="true">{{ activity.running.value }}</span>
+            <span
+              v-if="entry.id === 'notifications' && activity.unread.value"
+              class="pointer-events-none absolute -right-[0.125rem] -bottom-[0.125rem] size-[0.625rem] rounded-pill bg-danger ring-2 ring-rail"
+              aria-hidden="true"
+              data-testid="rail-unread"
+            ></span>
           </button>
         </TooltipTrigger>
         <TooltipContent side="right">{{ dialogLabel(entry.id, entry.label) }}</TooltipContent>

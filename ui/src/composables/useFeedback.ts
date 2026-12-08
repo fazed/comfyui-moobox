@@ -9,6 +9,8 @@ export type ToastKind = 'info' | 'success' | 'warning' | 'error'
 export interface ToastAction {
   label: string
   run: () => void
+  /** Time (ms) after which the action no longer works (the undo window); it is then single use and hidden in the Activity dialog. */
+  until?: number
 }
 
 export interface Toast {
@@ -29,11 +31,14 @@ export interface ToastRecord {
   message: string
   count: number
   at: number
+  action?: ToastAction
 }
 
-/** This session's toasts, newest first (the Notifications dialog lists them; memory only). */
+/** This session's toasts, newest first (the Activity dialog lists them; memory only). */
 const history = ref<ToastRecord[]>([])
 const HISTORY_SIZE = 50
+/** Errors and warnings since the Activity dialog was last open (the dot on its rail button). */
+const unread = ref(0)
 
 /**
  * Auto-dismiss timers. While the toast host is hovered or holds focus
@@ -98,11 +103,22 @@ export function useToasts() {
     // Five are kept: when a sixth arrives the oldest one without an action goes, so plain messages do not push out an Undo.
     if (toasts.value.length >= 5) dismiss((toasts.value.find((toast) => !toast.action) ?? toasts.value[0]).id)
     toasts.value = [...toasts.value, { id, kind, message, count: 1, action }]
-    history.value = [{ id, kind, message, count: 1, at: Date.now() }, ...history.value.slice(0, HISTORY_SIZE - 1)]
-    if (kind === 'error' || kind === 'warning') return id
+    history.value = [{ id, kind, message, count: 1, at: Date.now(), action }, ...history.value.slice(0, HISTORY_SIZE - 1)]
+    if (kind === 'error' || kind === 'warning') {
+      unread.value += 1
+      return id
+    }
     timers.set(id, { remaining: timeoutMs, started: 0 })
     if (!held) arm(id)
     return id
+  }
+  /** Runs the action of a message, from its toast or from the Activity dialog; an Undo is gone from both afterwards. */
+  function act(id: number): void {
+    const action = history.value.find((record) => record.id === id)?.action
+    if (!action) return
+    if (action.until) history.value = history.value.map((record) => (record.id === id ? { ...record, action: undefined } : record))
+    dismiss(id)
+    action.run()
   }
   function hold(): void {
     if (held) return
@@ -122,7 +138,10 @@ export function useToasts() {
   return {
     toasts,
     history,
+    unread,
+    markRead: () => (unread.value = 0),
     dismiss,
+    act,
     push,
     hold,
     release,

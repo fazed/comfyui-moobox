@@ -2,12 +2,14 @@
 /**
  * Activity centre (Activity dialog of the rail): what is running or just
  * finished (useActivity: scan, download queue, example images, bulk jobs,
- * fetch all) with progress, then the operation log ("History": finished
- * moves, renames, deletes and bulk edits, from the backend, with Restore for a
- * delete that is still in Recently deleted), then this session's messages
- * (toast history).
+ * fetch all) with progress, then this session's messages (the toast history;
+ * a message keeps its action, an Undo only while it still works), then the
+ * operation log ("History": finished moves, renames, deletes and bulk edits,
+ * from the backend, with Restore for a delete that is still in Recently
+ * deleted). Opening it marks the errors and warnings as read (the dot on the
+ * rail's Activity button).
  */
-import { onMounted } from 'vue'
+import { onBeforeUnmount, onMounted } from 'vue'
 import AppIcon, { type IconName } from './AppIcon.vue'
 import { useActivity } from '@/composables/useActivity'
 import { useOperationLog } from '@/composables/useOperationLog'
@@ -16,13 +18,16 @@ import { formatDateTime } from '@/utils/format'
 import { t, type MessageKey } from '@/i18n'
 
 const emit = defineEmits<{ navigate: [] }>()
-const { entries, history, loadExamples } = useActivity()
+const { entries, history, markRead, act, loadExamples } = useActivity()
 // The example-image job runs on the server: read its state once (it keeps polling only while it runs).
 const log = useOperationLog()
+const opened = Date.now()
 onMounted(() => {
+  markRead()
   void loadExamples()
   void log.load()
 })
+onBeforeUnmount(markRead)
 const ITEMS_SHOWN = 20
 
 const ICON: Record<ToastKind, IconName> = { info: 'sparkle', success: 'check', warning: 'alert', error: 'ban' }
@@ -54,6 +59,27 @@ const ICON: Record<ToastKind, IconName> = { info: 'sparkle', success: 'check', w
             <div v-if="entry.percent === null" class="h-full w-full animate-skeleton bg-accent motion-reduce:animate-none"></div>
             <div v-else class="h-full bg-accent transition-[width]" :style="{ width: `${entry.percent}%` }"></div>
           </div>
+        </li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="activity-messages-title">
+      <h3 id="activity-messages-title" class="lm-overline mb-1">{{ t('notifications.messages') }}</h3>
+      <p class="lm-hint mb-2">{{ t('notifications.messagesIntro') }}</p>
+      <p v-if="!history.length" class="text-sm text-muted">{{ t('notifications.empty') }}</p>
+      <ul v-else class="flex flex-col">
+        <li v-for="entry in history" :key="entry.id" class="flex items-start gap-3 hairline-b border-border py-2 text-sm last:border-b-0">
+          <AppIcon :name="ICON[entry.kind]" :size="16" class="mt-px flex-none" :class="entry.kind === 'error' ? 'text-danger' : 'text-muted'" />
+          <span class="min-w-0 flex-1 whitespace-pre-line wrap-anywhere">{{ entry.message }}<template v-if="entry.count > 1"> ({{ t('toast.times', { count: entry.count }) }})</template></span>
+          <button
+            v-if="entry.action && (!entry.action.until || entry.action.until > opened)"
+            type="button"
+            class="lm-btn lm-btn--sm flex-none"
+            @click="act(entry.id)"
+          >
+            {{ entry.action.label }}
+          </button>
+          <time class="flex-none text-xs text-muted tabular-nums" :datetime="new Date(entry.at).toISOString()">{{ formatDateTime(entry.at) }}</time>
         </li>
       </ul>
     </section>
@@ -98,19 +124,6 @@ const ICON: Record<ToastKind, IconName> = { info: 'sparkle', success: 'check', w
         <button v-if="log.hasMore.value" type="button" class="lm-btn lm-btn--sm" :disabled="log.loading.value" @click="log.more()">{{ t('oplog.more') }}</button>
         <button v-if="log.entries.value.length" type="button" class="lm-btn lm-btn--sm" @click="log.clear()">{{ t('oplog.clear') }}</button>
       </div>
-    </section>
-
-    <section aria-labelledby="activity-messages-title">
-      <h3 id="activity-messages-title" class="lm-overline mb-1">{{ t('notifications.messages') }}</h3>
-      <p class="lm-hint mb-2">{{ t('notifications.messagesIntro') }}</p>
-      <p v-if="!history.length" class="text-sm text-muted">{{ t('notifications.empty') }}</p>
-      <ul v-else class="flex flex-col">
-        <li v-for="entry in history" :key="entry.id" class="flex items-start gap-3 hairline-b border-border py-2 text-sm last:border-b-0">
-          <AppIcon :name="ICON[entry.kind]" :size="16" class="mt-px flex-none" :class="entry.kind === 'error' ? 'text-danger' : 'text-muted'" />
-          <span class="min-w-0 flex-1 whitespace-pre-line wrap-anywhere">{{ entry.message }}<template v-if="entry.count > 1"> ({{ t('toast.times', { count: entry.count }) }})</template></span>
-          <time class="flex-none text-xs text-muted tabular-nums" :datetime="new Date(entry.at).toISOString()">{{ formatDateTime(entry.at) }}</time>
-        </li>
-      </ul>
     </section>
   </div>
 </template>

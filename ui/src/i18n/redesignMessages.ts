@@ -268,6 +268,7 @@ export const redesignMessages = {
   'rail.help': 'Help',
   'rail.notifications': 'Activity',
   'rail.notificationsRunning': 'Activity ({count} running)',
+  'rail.notificationsUnread': 'Activity ({count} unread)',
   'help.title': 'Help',
   'help.tabs': 'Help sections',
   'help.shortcuts': 'Shortcuts',

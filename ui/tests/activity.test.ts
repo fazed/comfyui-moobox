@@ -4,7 +4,7 @@
  * list, partial-failure summary, in-place card updates, scan and
  * download-queue entries.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, type PropType } from 'vue'
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
@@ -143,6 +143,32 @@ describe('useActivity', () => {
     await flushPromises()
     expect(row.find('[role="progressbar"]').exists()).toBe(false)
     expect(row.text()).toContain('2 models updated.')
+  })
+
+  it('lists the messages before the history, with an action that still works', async () => {
+    setFetch(async () => json({ success: true, is_downloading: false }))
+    const toasts = useToasts()
+    const undo = vi.fn()
+    const open = vi.fn()
+    toasts.push('Deleted a.safetensors', 'success', 1000, { label: 'Undo', run: undo, until: Date.now() + 60000 })
+    toasts.push('Deleted b.safetensors', 'success', 1000, { label: 'Undo', run: () => undefined, until: Date.now() - 1 })
+    toasts.push('Saved the stack', 'success', 1000, { label: 'Open', run: open })
+    const wrapper = mount(ActivityPanel, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    expect(wrapper.findAll('section').map((section) => section.attributes('aria-labelledby'))).toEqual([
+      'activity-running-title',
+      'activity-messages-title',
+      'activity-history-title',
+    ])
+    const row = (text: string) => wrapper.findAll('#activity-messages-title ~ ul li').find((li) => li.text().includes(text))!
+    expect(row('b.safetensors').find('button').exists()).toBe(false)
+    await row('a.safetensors').get('button').trigger('click')
+    expect(undo).toHaveBeenCalledTimes(1)
+    expect(row('a.safetensors').find('button').exists()).toBe(false)
+    expect(toasts.toasts.value.some((toast) => toast.message === 'Deleted a.safetensors')).toBe(false)
+    await row('Saved the stack').get('button').trigger('click')
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(row('Saved the stack').find('button').exists()).toBe(true)
   })
 })
 

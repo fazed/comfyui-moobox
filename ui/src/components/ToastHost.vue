@@ -16,7 +16,7 @@ import { useToasts, type ToastKind } from '@/composables/useFeedback'
 import { SHORTCUTS } from '@/config/shortcuts'
 import { t } from '@/i18n'
 
-const { toasts, dismiss, hold, release } = useToasts()
+const { toasts, dismiss, act, hold, release } = useToasts()
 const host = ref<HTMLElement | null>(null)
 /** Focus before Alt+T, restored after the toast it reached is acted on or closed. */
 let returnFocus: HTMLElement | null = null
@@ -32,10 +32,9 @@ useEventListener(document, 'keydown', (event: KeyboardEvent) => {
   target.focus()
 })
 
-async function close(id: number, action?: () => void): Promise<void> {
+async function close(id: number, run = dismiss): Promise<void> {
   const hadFocus = !!host.value?.contains(document.activeElement)
-  action?.()
-  dismiss(id)
+  run(id)
   if (!hadFocus) return
   await nextTick()
   returnFocus?.focus()
@@ -90,7 +89,7 @@ function onFocusOut(event: FocusEvent): void {
             type="button"
             class="min-h-control-sm flex-none cursor-pointer rounded-sm px-2 font-bold underline underline-offset-2 focus-visible:outline-page"
             :aria-keyshortcuts="SHORTCUTS.toasts.aria"
-            @click="close(toast.id, toast.action.run)"
+            @click="close(toast.id, act)"
           >
             {{ toast.action.label }}
           </button>
