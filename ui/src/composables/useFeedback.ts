@@ -20,6 +20,8 @@ export interface Toast {
   /** How often this message was shown; a repeat counts up instead of adding a toast. */
   count: number
   action?: ToastAction
+  /** Running work (startActivity): the toast stays and shows this until the job ends. `percent` null = amount unknown. */
+  progress?: { percent: number | null; detail: string; cancel?: () => void }
 }
 
 const toasts = ref<Toast[]>([])
@@ -86,7 +88,7 @@ export function useToasts() {
   function push(message: string, kind: ToastKind = 'info', timeoutMs = 3500, action?: ToastAction): number {
     // A repeat (a loop that fails the same way each time) counts up on the toast that is already there. One with an action
     // stays apart: every Undo belongs to its own change.
-    const same = action ? undefined : toasts.value.find((toast) => toast.kind === kind && toast.message === message && !toast.action)
+    const same = action ? undefined : toasts.value.find((toast) => toast.kind === kind && toast.message === message && !toast.action && !toast.progress)
     if (same) {
       const id = same.id
       toasts.value = toasts.value.map((toast) => (toast.id === id ? { ...toast, count: toast.count + 1 } : toast))
@@ -100,8 +102,8 @@ export function useToasts() {
       return id
     }
     const id = toastId++
-    // Five are kept: when a sixth arrives the oldest one without an action goes, so plain messages do not push out an Undo.
-    if (toasts.value.length >= 5) dismiss((toasts.value.find((toast) => !toast.action) ?? toasts.value[0]).id)
+    // Five are kept: when a sixth arrives the oldest plain one goes, so messages do not push out an Undo or running work.
+    if (toasts.value.length >= 5) dismiss((toasts.value.find((toast) => !toast.action && !toast.progress) ?? toasts.value[0]).id)
     toasts.value = [...toasts.value, { id, kind, message, count: 1, action }]
     history.value = [{ id, kind, message, count: 1, at: Date.now(), action }, ...history.value.slice(0, HISTORY_SIZE - 1)]
     if (kind === 'error' || kind === 'warning') {
@@ -111,6 +113,15 @@ export function useToasts() {
     timers.set(id, { remaining: timeoutMs, started: 0 })
     if (!held) arm(id)
     return id
+  }
+  /** The toast of running work; `progress` updates it and the caller dismisses it when the work ends. Not in the history: the job is. */
+  function track(message: string, cancel?: () => void): number {
+    const id = toastId++
+    toasts.value = [...toasts.value, { id, kind: 'info', message, count: 1, progress: { percent: null, detail: '', cancel } }]
+    return id
+  }
+  function progress(id: number, percent: number | null, detail: string): void {
+    toasts.value = toasts.value.map((toast) => (toast.id === id && toast.progress ? { ...toast, progress: { ...toast.progress, percent, detail } } : toast))
   }
   /** Runs the action of a message, from its toast or from the Activity dialog; an Undo is gone from both afterwards. */
   function act(id: number): void {
@@ -143,6 +154,8 @@ export function useToasts() {
     dismiss,
     act,
     push,
+    track,
+    progress,
     hold,
     release,
     success: (message: string) => push(message, 'success'),

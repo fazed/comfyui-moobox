@@ -46,7 +46,6 @@ function announce(summary: RematchSummary): void {
 function follow(): void {
   if (globalRunning.value) return
   globalRunning.value = true
-  const toasts = useToasts()
   const job = startActivity(t('rematch.job'), null, () => void cancelGlobal())
   let seen = false
   let misses = 0
@@ -63,7 +62,6 @@ function follow(): void {
     } catch (error) {
       if (++failures >= MAX_READ_FAILURES) {
         finish(t('rematch.failed', { error: message(error) }), true)
-        toasts.error(t('rematch.failed', { error: message(error) }))
       }
       return
     }
@@ -81,7 +79,6 @@ function follow(): void {
       job.progress(current, { total, detail: total ? t('rematch.progress', { current, total, name: progress.recipe_name ?? '' }).trim() : '' })
     } else if (progress.status === 'error') {
       finish(t('rematch.failed', { error: progress.error ?? t('common.error') }), true)
-      toasts.error(t('rematch.failed', { error: progress.error ?? t('common.error') }))
     } else {
       const summary = toSummary('global', progress, { cancelled: progress.status === 'cancelled' })
       finish(t(summary.cancelled ? 'rematch.jobCancelled' : 'rematch.jobDone', { entries: summary.matchedEntries, recipes: summary.matchedRecipes }))

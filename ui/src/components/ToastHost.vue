@@ -5,6 +5,8 @@
  * colour) so they stand out in both themes without a colour of their own; the
  * kind shows as the icon. Errors and warnings stay until they are closed and
  * sit in an assertive live region of their own, below the other messages.
+ * Running work (a job of startActivity) is a toast with a progress bar and
+ * Cancel between the two; its updates are not announced, its result is.
  * Hovering the stack or moving focus into it (Tab to an Undo button) pauses
  * every auto-dismiss timer until the pointer / focus leaves again (useToasts().hold / release). Alt+T moves the focus to the
  * newest message (its Undo button first); acting on it or closing it returns
@@ -50,9 +52,10 @@ async function close(id: number, run = dismiss): Promise<void> {
 const ICON: Record<ToastKind, IconName> = { info: 'sparkle', success: 'check', warning: 'alert', error: 'ban' }
 
 const isProblem = (kind: ToastKind) => kind === 'error' || kind === 'warning'
-/** Two live regions that are always in the page: a screen reader only announces what is added to an existing one. */
+/** The live regions are always in the page: a screen reader only announces what is added to an existing one. */
 const regions = computed(() => [
-  { role: 'status', live: 'polite' as const, items: toasts.value.filter((toast) => !isProblem(toast.kind)) },
+  { role: 'status', live: 'polite' as const, items: toasts.value.filter((toast) => !toast.progress && !isProblem(toast.kind)) },
+  { role: 'group', live: 'off' as const, items: toasts.value.filter((toast) => toast.progress) },
   { role: 'alert', live: 'assertive' as const, items: toasts.value.filter((toast) => isProblem(toast.kind)) },
 ])
 
@@ -87,9 +90,32 @@ function onFocusOut(event: FocusEvent): void {
           :data-kind="toast.kind"
           :data-toast="toast.id"
         >
-          <AppIcon :name="ICON[toast.kind]" class="flex-none" />
-          <span class="min-w-0 flex-1 whitespace-pre-line">{{ toast.message }}</span>
+          <AppIcon :name="toast.progress ? 'refresh' : ICON[toast.kind]" class="flex-none" />
+          <span v-if="toast.progress" class="grid min-w-[12rem] flex-1 gap-1" data-toast-progress>
+            <span>{{ toast.message }}</span>
+            <span v-if="toast.progress.detail" class="text-xs whitespace-pre-line wrap-anywhere">{{ toast.progress.detail }}</span>
+            <span
+              class="h-[4px] overflow-hidden rounded-pill bg-page/25"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-valuenow="toast.progress.percent ?? undefined"
+              :aria-label="toast.message"
+            >
+              <span v-if="toast.progress.percent === null" class="block h-full animate-skeleton bg-page motion-reduce:animate-none"></span>
+              <span v-else class="block h-full bg-page transition-[width]" :style="{ width: `${toast.progress.percent}%` }"></span>
+            </span>
+          </span>
+          <span v-else class="min-w-0 flex-1 whitespace-pre-line">{{ toast.message }}</span>
           <span v-if="toast.count > 1" class="flex-none font-mono text-xs tabular-nums" data-toast-count>{{ t('toast.times', { count: toast.count }) }}</span>
+          <button
+            v-if="toast.progress?.cancel"
+            type="button"
+            class="min-h-control-sm flex-none cursor-pointer rounded-sm px-2 font-bold underline underline-offset-2 focus-visible:outline-page"
+            @click="toast.progress.cancel()"
+          >
+            {{ t('common.cancel') }}
+          </button>
           <button
             v-if="toast.action"
             type="button"

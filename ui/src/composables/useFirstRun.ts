@@ -96,7 +96,6 @@ async function followUps(): Promise<void> {
 }
 
 async function fetchMetadata(types: readonly (typeof FETCH_TYPES)[number][]): Promise<void> {
-  const toasts = useToasts()
   const job = startActivity(t('welcome.fetch.job'))
   let updated = 0
   let processed = 0
@@ -108,11 +107,8 @@ async function fetchMetadata(types: readonly (typeof FETCH_TYPES)[number][]): Pr
     }
     const summary = t('tools.fetchAll.done', { updated, processed, failed: 0 })
     job.finish(summary)
-    toasts.success(summary)
   } catch (error) {
-    const summary = t('tools.fetchAll.failed', { error: (error as Error).message })
-    job.finish(summary, true)
-    toasts.error(summary)
+    job.finish(t('tools.fetchAll.failed', { error: (error as Error).message }), true)
   }
 }
 

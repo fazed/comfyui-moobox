@@ -14,7 +14,7 @@ import { agentApi, type AgentStatus } from '@/api/endpoints'
 import { ApiError } from '@/api/http'
 import type { ModelItem } from '@/api/types'
 import { startActivity } from './useActivity'
-import { useToasts } from './useFeedback'
+import { useToasts, type ToastKind } from './useFeedback'
 import { createPoller } from './usePolling'
 import { t } from '@/i18n'
 
@@ -51,10 +51,10 @@ function follow(total: number): void {
     agentApi.cancel().catch((error) => toasts.error(t('agent.cancelFailed', { error: message(error) })))
   })
   let failures = 0
-  const finish = (text: string, failed = false) => {
+  const finish = (text: string, failed = false, kind?: ToastKind) => {
     poller.stop()
     agentRunning.value = false
-    job.finish(text, failed)
+    job.finish(text, failed, kind)
   }
   const poller = createPoller(async () => {
     let status: AgentStatus
@@ -63,7 +63,6 @@ function follow(total: number): void {
     } catch (error) {
       if (++failures >= MAX_READ_FAILURES) {
         finish(t('agent.failed', { error: message(error) }), true)
-        toasts.error(t('agent.failed', { error: message(error) }))
       }
       return
     }
@@ -73,14 +72,12 @@ function follow(total: number): void {
       job.progress(status.processed, { total: status.total, detail: t('agent.progress', { processed: status.processed, total: status.total, name }).trim() })
     } else if (status.status === 'completed') {
       const summary = t('agent.done', { updated: status.updated_paths.length, skipped: status.skipped, failed: status.errors.length })
-      finish(summary, status.success === 0 && status.errors.length > 0)
-      if (status.errors.length) toasts.warning(`${summary} ${status.errors[0]}`)
-      else toasts.success(summary)
+      if (status.errors.length) finish(`${summary} ${status.errors[0]}`, status.success === 0, 'warning')
+      else finish(summary)
       if (status.updated_paths.length) agentVersion.value += 1
     } else {
       const text = t('agent.failed', { error: status.error || t('common.error') })
       finish(text, true)
-      toasts.error(text)
     }
   }, AGENT_POLL_MS)
   poller.start()

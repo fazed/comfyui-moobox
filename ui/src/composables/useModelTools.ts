@@ -347,18 +347,13 @@ export function useModelTools(api: ModelApi, hooks: ModelToolHooks) {
       confirmLabel: t('tools.fetchAll.confirm'),
     })
     if (!ok) return false
-    toasts.push(t('tools.fetchAll.running', { type: typeLabel }), 'info', 5000)
     const job = startActivity(t('tools.fetchAll.running', { type: typeLabel }))
     try {
       const result = await api.fetchAllCivitai()
-      const summary = t('tools.fetchAll.done', { updated: result.updated ?? 0, processed: result.processed ?? 0, failed: result.failure_count ?? 0 })
-      job.finish(summary)
-      toasts.success(summary)
+      job.finish(t('tools.fetchAll.done', { updated: result.updated ?? 0, processed: result.processed ?? 0, failed: result.failure_count ?? 0 }))
       return true
     } catch (error) {
-      const summary = t('tools.fetchAll.failed', { error: message(error) })
-      job.finish(summary, true)
-      toasts.error(summary)
+      job.finish(t('tools.fetchAll.failed', { error: message(error) }), true)
       return false
     } finally {
       hooks.changed()
@@ -367,7 +362,7 @@ export function useModelTools(api: ModelApi, hooks: ModelToolHooks) {
 
   /**
    * Only the thumbnails of models without one: the selected `items`, or the whole library type. A dry run counts them for the confirm;
-   * names and other metadata are not touched. Progress is a job in the activity centre, the counts a toast.
+   * names and other metadata are not touched. Progress and the counts are a job in the activity centre, with its toast.
    */
   async function fetchMissingPreviews(typeLabel: string, items?: ModelItem[]): Promise<boolean> {
     const paths = items?.map((item) => item.file_path)
@@ -388,23 +383,17 @@ export function useModelTools(api: ModelApi, hooks: ModelToolHooks) {
       confirmLabel: t('tools.previews.confirm'),
     })
     if (!ok) return false
-    const running = t('tools.previews.running', { type: typeLabel })
-    toasts.push(running, 'info', 5000)
-    const job = startActivity(running)
+    const job = startActivity(t('tools.previews.running', { type: typeLabel }))
     try {
       const result = await api.fetchMissingPreviews(paths)
       const failed = result.failure_count ?? 0
       const counts = t('tools.previews.done', { updated: result.updated ?? 0, none: result.skipped_count ?? 0, failed })
       const summary = result.message ? `${counts} ${result.message}` : counts
       const partial = failed > 0 || !!result.message
-      job.finish(summary, partial)
-      if (partial) toasts.warning(summary)
-      else toasts.success(summary)
+      job.finish(summary, partial, partial ? 'warning' : 'success')
       return true
     } catch (error) {
-      const summary = t('tools.previews.failed', { error: message(error) })
-      job.finish(summary, true)
-      toasts.error(summary)
+      job.finish(t('tools.previews.failed', { error: message(error) }), true)
       return false
     } finally {
       hooks.changed()
@@ -414,7 +403,7 @@ export function useModelTools(api: ModelApi, hooks: ModelToolHooks) {
   /**
    * "Refresh metadata from Civitai" of the models linked to a Civitai version: the selected `items`, or (no selection) this library or all
    * model libraries, picked in the confirm next to the dry-run counts. The backend runs one paced job; its progress is polled into the
-   * activity centre (with Cancel) and the counts end in a toast.
+   * activity centre and its toast (with Cancel), which end in the counts.
    */
   async function refreshMetadata(typeLabel: string, items?: ModelItem[]): Promise<boolean> {
     const paths = items?.map((item) => item.file_path)
@@ -456,7 +445,6 @@ export function useModelTools(api: ModelApi, hooks: ModelToolHooks) {
       return false
     }
     const running = t('tools.refreshMeta.running', { scope: all ? t('tools.refreshMeta.allLibraries') : typeLabel })
-    toasts.push(running, 'info', 5000)
     const job = startActivity(running, total, () => void api.cancelRefresh().catch(() => undefined))
     const poll = setInterval(() => {
       api.refreshCivitaiProgress().then(
@@ -474,14 +462,10 @@ export function useModelTools(api: ModelApi, hooks: ModelToolHooks) {
       })
       const summary = result.message ? `${counts} ${result.message}` : counts
       const partial = failed > 0 || !!result.message
-      job.finish(summary, partial)
-      if (partial) toasts.warning(summary)
-      else toasts.success(summary)
+      job.finish(summary, partial, partial ? 'warning' : 'success')
       return true
     } catch (error) {
-      const summary = t('tools.refreshMeta.failed', { error: message(error) })
-      job.finish(summary, true)
-      toasts.error(summary)
+      job.finish(t('tools.refreshMeta.failed', { error: message(error) }), true)
       return false
     } finally {
       clearInterval(poll)
@@ -491,23 +475,18 @@ export function useModelTools(api: ModelApi, hooks: ModelToolHooks) {
 
   /** Licence data of the models that have none, from Civitai (one request for the library type). No confirm, like the classic menu entry. */
   async function fetchMissingLicenses(typeLabel: string): Promise<boolean> {
-    const running = t('tools.licenses.running', { type: typeLabel })
-    toasts.push(running, 'info', 5000)
-    const job = startActivity(running)
+    const job = startActivity(t('tools.licenses.running', { type: typeLabel }))
     try {
       const result = await api.fetchMissingLicenses()
       const count = result.updated?.length ?? 0
       const failed = result.errors?.length ?? 0
       const summary = count ? t('tools.licenses.done', { count }) : t('tools.licenses.none', { type: typeLabel })
-      job.finish(failed ? `${summary} ${t('tools.licenses.failedFiles', { count: failed })}` : summary, failed > 0)
-      if (failed) toasts.warning(`${summary} ${t('tools.licenses.failedFiles', { count: failed })}`)
-      else toasts.success(summary)
+      if (failed) job.finish(`${summary} ${t('tools.licenses.failedFiles', { count: failed })}`, true, 'warning')
+      else job.finish(summary)
       if (count) hooks.changed()
       return true
     } catch (error) {
-      const summary = t('tools.licenses.failed', { error: message(error) })
-      job.finish(summary, true)
-      toasts.error(summary)
+      job.finish(t('tools.licenses.failed', { error: message(error) }), true)
       return false
     }
   }
@@ -517,8 +496,8 @@ export function useModelTools(api: ModelApi, hooks: ModelToolHooks) {
    * `POST updates/refresh {force: false, ...scope}`, the same Civitai request
    * as the Updates page's Check now, limited to the scope. No confirm (the
    * user picked one model or folder). One check at a time; after a 429 it
-   * rests `CHECK_COOLDOWN_MS` like Check now. Progress is a job in the
-   * activity centre, the result a toast; `checked` runs after a finished check.
+   * rests `CHECK_COOLDOWN_MS` like Check now. Progress and the result are a job
+   * in the activity centre, with its toast; `checked` runs after a finished check.
    */
   async function checkUpdates(scope: UpdateCheckScope, name: string, checked?: () => void): Promise<CheckOutcome> {
     if (scopedCheck.running) {
@@ -532,8 +511,7 @@ export function useModelTools(api: ModelApi, hooks: ModelToolHooks) {
     scopedCheck.running = true
     const job = startActivity(t('updates.scoped.job', { name }))
     const finish = (outcome: CheckOutcome, text: string, kind: 'success' | 'info' | 'warning' | 'error'): CheckOutcome => {
-      job.finish(text, kind === 'error' || kind === 'warning')
-      toasts.push(text, kind)
+      job.finish(text, kind === 'error' || kind === 'warning', kind)
       return outcome
     }
     try {

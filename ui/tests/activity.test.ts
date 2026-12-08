@@ -256,7 +256,7 @@ describe('LibraryPage bulk edits', () => {
     ])
     const job = useActivity().entries.value.find((entry) => entry.label === 'Set content rating to R')!
     expect(job).toMatchObject({ status: 'done', detail: '2 of 3 models updated; 1 failed: Neon' })
-    expect(useToasts().history.value[0]).toMatchObject({ kind: 'warning', message: 'Set content rating to R: 2 of 3 models updated; 1 failed: Neon' })
+    expect(useToasts().history.value[0]).toMatchObject({ kind: 'warning', message: '2 of 3 models updated; 1 failed: Neon' })
     wrapper.unmount()
   })
 
@@ -273,7 +273,7 @@ describe('LibraryPage bulk edits', () => {
     expect(favorites()).toBe(3)
     expect(backend.listLoads).toBe(loads)
     expect(useActivity().entries.value.find((entry) => entry.label === 'Mark as favorite' && entry.status === 'done')).toMatchObject({ detail: '3 models updated.' })
-    expect(useToasts().history.value[0]).toMatchObject({ kind: 'success', message: 'Mark as favorite: 3 models updated.' })
+    expect(useToasts().history.value[0]).toMatchObject({ kind: 'success', message: '3 models updated.' })
     wrapper.unmount()
   })
 
@@ -290,7 +290,7 @@ describe('LibraryPage bulk edits', () => {
     const cards = body().findAll('article')
     expect(cards.find((card) => card.text().includes('Neon'))!.text()).toContain('Flux.1 D')
     expect(cards.find((card) => card.text().includes('Ink'))!.text()).not.toContain('Flux.1 D')
-    expect(useToasts().history.value[0]).toMatchObject({ kind: 'warning', message: 'Set base model to Flux.1 D: 1 of 2 models updated; 1 failed: Ink' })
+    expect(useToasts().history.value[0]).toMatchObject({ kind: 'warning', message: '1 of 2 models updated; 1 failed: Ink' })
     wrapper.unmount()
   })
 })

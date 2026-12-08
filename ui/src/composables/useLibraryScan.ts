@@ -54,8 +54,7 @@ export async function scanScope(name: string, deps: ScanDeps): Promise<ScanOutco
       const notice = scanNotice(outcome, countParts)!
       text = t(notice.key, notice.params)
     }
-    job.finish(text, outcome.kind === 'failed')
-    toasts.push(text, outcome.kind === 'failed' ? 'error' : outcome.kind === 'scanned' ? 'success' : 'info')
+    job.finish(text, outcome.kind === 'failed', outcome.kind === 'failed' ? 'error' : outcome.kind === 'scanned' ? 'success' : 'info')
     return outcome
   } finally {
     scopedScanRunning = false

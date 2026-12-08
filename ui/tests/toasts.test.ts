@@ -9,6 +9,7 @@ import { nextTick } from 'vue'
 import { useToasts } from '@/composables/useFeedback'
 import ToastHost from '@/components/ToastHost.vue'
 import LibrarySelectionBar from '@/components/LibrarySelectionBar.vue'
+import { startActivity } from '@/composables/useActivity'
 
 const toasts = useToasts()
 
@@ -162,5 +163,49 @@ describe('toast position', () => {
     expect(classes).toContain('absolute inset-x-0')
     expect(classes).toContain('mx-auto')
     wrapper.unmount()
+  })
+})
+
+describe('progress toast of a job', () => {
+  it('shows the progress with Cancel, is not counted as a message and becomes the result', async () => {
+    const cancel = vi.fn()
+    const wrapper = mount(ToastHost, { attachTo: document.body })
+    const before = toasts.history.value.length
+    const job = startActivity('Refreshing metadata', 4, cancel)
+    job.progress(1)
+    await nextTick()
+    const toast = wrapper.get('[role="group"] [data-toast]')
+    expect(toast.text()).toContain('Refreshing metadata')
+    expect(toast.text()).toContain('1 of 4')
+    expect(toast.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('25')
+    expect(toasts.history.value).toHaveLength(before)
+    vi.advanceTimersByTime(600000)
+    expect(toasts.toasts.value).toHaveLength(1)
+    await toast.findAll('button').find((button) => button.text() === 'Cancel')!.trigger('click')
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(toasts.toasts.value).toHaveLength(1)
+    job.finish('3 updated, 1 failed.', true, 'warning')
+    await nextTick()
+    expect(wrapper.find('[role="progressbar"]').exists()).toBe(false)
+    expect(toasts.toasts.value.map((entry) => [entry.kind, entry.message])).toEqual([['warning', '3 updated, 1 failed.']])
+    expect(toasts.history.value[0].message).toBe('3 updated, 1 failed.')
+    wrapper.unmount()
+  })
+
+  it('still reports the result after its toast was closed, and nothing for an empty summary', () => {
+    const job = startActivity('Scanning the library')
+    toasts.dismiss(toasts.toasts.value[0].id)
+    job.progress(1)
+    job.finish('Scan finished.')
+    expect(toasts.toasts.value.map((entry) => entry.message)).toEqual(['Scan finished.'])
+    toasts.dismiss(toasts.toasts.value[0].id)
+    startActivity('Scanning the library').finish('', true)
+    expect(toasts.toasts.value).toHaveLength(0)
+  })
+
+  it('is not pushed out by plain messages', () => {
+    startActivity('Scanning the library')
+    for (let i = 1; i <= 6; i++) toasts.push(`toast ${i}`)
+    expect(toasts.toasts.value.map((entry) => entry.message)).toEqual(['Scanning the library', 'toast 3', 'toast 4', 'toast 5', 'toast 6'])
   })
 })

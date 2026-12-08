@@ -291,8 +291,9 @@ export function useRecipeActions(hooks: RecipeActionHooks) {
     else if (!done.length) text = t('reimport.bulkFailed', { error })
     else if (failures.length) text = t('reimport.bulkPartial', { ok: done.length, total: recipes.length, failed: failures.length, error })
     else text = t('reimport.bulkDone', { count: done.length })
-    job?.finish(text, !done.length)
-    toasts.push(text, failures.length ? (done.length ? 'warning' : 'error') : 'success', failures.length ? 7000 : 4000)
+    const kind = failures.length ? (done.length ? 'warning' : 'error') : 'success'
+    if (job) job.finish(text, !done.length, kind)
+    else toasts.push(text, kind)
     if (done.length) {
       hooks.removed(done)
       hooks.changed()

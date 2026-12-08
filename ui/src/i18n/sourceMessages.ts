@@ -25,7 +25,6 @@ export const sourceMessages = {
   'source.jobFile': '{name} ({current}/{total})',
   'source.jobFileState': '{name} · {state} ({current}/{total})',
   'source.jobMetadata': 'reading source metadata',
-  'source.jobSummary': '{done} downloaded',
   'source.jobSummaryFailed': '{done} downloaded, {failed} failed.',
   'source.done': '{count} downloaded. Refresh the list to see them.',
 } as const

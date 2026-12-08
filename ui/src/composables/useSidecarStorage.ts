@@ -100,9 +100,7 @@ export function useSidecarStorage() {
     } catch (err) {
       done = resultFromError(err)
       if (!done) {
-        const message = t('sidecar.migrateFailed', { error: (err as Error).message })
-        toasts.error(message)
-        job.finish(message, true)
+        job.finish(t('sidecar.migrateFailed', { error: (err as Error).message }), true)
       }
     } finally {
       poller.stop()

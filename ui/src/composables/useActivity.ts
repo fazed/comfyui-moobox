@@ -7,12 +7,16 @@
  *   - client-side jobs registered with `startActivity` (bulk loops, fetch all),
  * plus this session's messages (the toast history). Finished jobs stay listed
  * with their summary (the last JOB_HISTORY); memory only.
+ *
+ * A job of `startActivity` also is one toast: it shows the progress (and
+ * Cancel) while the job runs and is replaced by the summary when it ends, so
+ * callers send no "running" or result toast of their own.
  */
 import { computed, ref } from 'vue'
 import type { IconName } from '@/components/icons'
 import { useDownloadQueue } from './useDownloadQueue'
 import { useExampleDownload } from './useExampleImages'
-import { useToasts } from './useFeedback'
+import { useToasts, type ToastKind } from './useFeedback'
 import { useRefresh } from './useRefresh'
 import { t } from '@/i18n'
 
@@ -50,12 +54,23 @@ let nextJob = 1
 /** Registers a running job; `total` null = no progress count (a single long request); `cancel` adds a Cancel button. */
 export function startActivity(label: string, total: number | null = null, cancel?: () => void) {
   const id = nextJob++
+  const toasts = useToasts()
+  const toast = toasts.track(label, cancel)
   jobs.value = [{ id, label, done: 0, total, status: 'running' as const, summary: '', detail: '', cancel }, ...jobs.value].slice(0, JOB_HISTORY)
   const update = (patch: Partial<Job>) => (jobs.value = jobs.value.map((job) => (job.id === id ? { ...job, ...patch } : job)))
   return {
     /** `extra.total` fills in a count that was unknown at the start; `extra.detail` replaces the count line. */
-    progress: (done: number, extra: { total?: number; detail?: string } = {}) => update({ done, ...extra }),
-    finish: (summary: string, failed = false) => update({ status: failed ? 'failed' : 'done', summary }),
+    progress: (done: number, extra: { total?: number; detail?: string } = {}) => {
+      update({ done, ...extra })
+      const job = jobs.value.find((entry) => entry.id === id)
+      if (job) toasts.progress(toast, jobEntry(job).percent, jobEntry(job).detail)
+    },
+    /** Ends the job; the summary replaces the progress toast (`kind` when it is neither a plain success nor an error). */
+    finish: (summary: string, failed = false, kind: ToastKind = failed ? 'error' : 'success') => {
+      update({ status: failed ? 'failed' : 'done', summary })
+      toasts.dismiss(toast)
+      if (summary) toasts.push(summary, kind)
+    },
   }
 }
 

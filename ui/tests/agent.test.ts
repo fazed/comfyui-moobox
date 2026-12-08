@@ -153,7 +153,8 @@ describe('agent run', () => {
   it('409 attaches to the run that is going on', async () => {
     answers(json({ error: 'A skill run is already in progress' }, 409), json(status({ running: true, status: 'processing', processed: 3, total: 9 })), json(status({ status: 'completed', total: 9, processed: 9 })))
     await expect(useAgent().enrich([linked()])).resolves.toBe(true)
-    expect(toasts.toasts.value.at(-1)!.message).toContain('already in progress')
+    expect(toasts.toasts.value.at(-2)!.message).toContain('already in progress')
+    expect(toasts.toasts.value.at(-1)!.progress).toBeDefined()
     await tick(0)
     expect(jobs()[0].detail).toContain('3 / 9')
     await tick()

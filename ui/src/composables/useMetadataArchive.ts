@@ -57,13 +57,10 @@ export function useMetadataArchive() {
     try {
       await archiveApi.download(downloadId)
       job.finish(t('archive.downloaded'))
-      toasts.success(t('archive.downloaded'))
       await load()
       return true
     } catch (err) {
-      const text = t('archive.downloadFailed', { error: (err as Error).message })
-      job.finish(text, true)
-      toasts.error(text)
+      job.finish(t('archive.downloadFailed', { error: (err as Error).message }), true)
       await load()
       return false
     } finally {

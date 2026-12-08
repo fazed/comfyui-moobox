@@ -762,9 +762,7 @@ async function bulkEdit(
   const summary = failed.length
     ? t('bulk.partial', { ok: items.length - failed.length, total: items.length, failed: failed.length, names })
     : t('bulk.done', { count: items.length })
-  job.finish(summary, failed.length === items.length)
-  if (failed.length) toasts.warning(`${label}: ${summary}`)
-  else toasts.success(`${label}: ${summary}`)
+  job.finish(summary, failed.length === items.length, failed.length ? 'warning' : 'success')
 }
 
 function favoriteItems(items: ModelItem[]): void {

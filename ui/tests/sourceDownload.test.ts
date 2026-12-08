@@ -133,7 +133,7 @@ describe('source download run', () => {
     await expect(run).resolves.toBe(1)
     expect(posts()).toHaveLength(2)
     expect(jobs()[0].status).toBe('done')
-    expect(jobs()[0].detail).toBe('1 downloaded, 1 failed.')
+    expect(jobs()[0].detail).toBe('1 downloaded, 1 failed. a.safetensors: Gated repository')
     expect(toasts.toasts.value.at(-1)!.message).toContain('Gated repository')
   })
 

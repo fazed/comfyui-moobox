@@ -12,7 +12,6 @@ import { computed, ref } from 'vue'
 import { createModelApi, modelSourcesApi, type ModelSourceFile } from '@/api/endpoints'
 import type { FolderTree, ModelPrefix, SettingsMap } from '@/api/types'
 import { startActivity } from './useActivity'
-import { useToasts } from './useFeedback'
 import { createPoller } from './usePolling'
 import { MODEL_SOURCE_SITES, type SourceDownloadTarget } from '@/utils/modelSources'
 import { cleanFolder, singularOf } from '@/utils/downloads'
@@ -38,7 +37,6 @@ export interface SourceDownloadPlan {
 
 /** Runs the plan as one activity job. Resolves with the number of files that are on disk. */
 export async function runSourceDownloads(plan: SourceDownloadPlan): Promise<number> {
-  const toasts = useToasts()
   const { target, filenames } = plan
   const job = startActivity(t('source.job', { repo: target.repo }), filenames.length)
   let done = 0
@@ -79,10 +77,8 @@ export async function runSourceDownloads(plan: SourceDownloadPlan): Promise<numb
     }
   }
   const failed = failures.length
-  const summary = t(failed ? 'source.jobSummaryFailed' : 'source.jobSummary', { done, failed })
-  job.finish(summary, done === 0)
-  if (failed) toasts.error(`${summary} ${failures[0]}`)
-  else toasts.success(t('source.done', { count: done }))
+  if (failed) job.finish(`${t('source.jobSummaryFailed', { done, failed })} ${failures[0]}`, done === 0, 'error')
+  else job.finish(t('source.done', { count: done }))
   return done
 }
 
