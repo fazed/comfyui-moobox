@@ -111,9 +111,19 @@ function compareWidgets(node) {
     select.replaceChildren(...indexes.map((index) => Object.assign(element("option"), { value: index, textContent: `Image ${index + 1}` })));
     select.value = value;
   };
+  // A script timer instead of a CSS animation: ComfyUI's "disable animations" setting zeroes every animation duration.
+  let blinkB = false;
+  let blinker = null;
+  const blink = (on) => {
+    if (on === (blinker !== null)) return;
+    if (on) blinker = setInterval(() => { blinkB = !blinkB; paint(); }, 600);
+    else { clearInterval(blinker); blinker = null; }
+    blinkB = false;
+  };
   const paint = () => {
     const slider = state.mode === "slider";
-    const showB = state.mode === "ab" ? state.showB : true;
+    const single = state.mode === "ab" || state.mode === "blink";
+    const showB = state.mode === "ab" ? state.showB : state.mode === "blink" ? blinkB : true;
     imgA.style.visibility = state.mode === "diff" ? "hidden" : "visible";
     imgB.style.visibility = state.mode === "diff" || !showB ? "hidden" : "visible";
     imgB.style.clipPath = slider ? `inset(0 0 0 ${state.position}%)` : "none";
@@ -128,7 +138,6 @@ function compareWidgets(node) {
     tagA.style.left = "6px";
     tagB.style.right = sideBySide ? "6px" : "";
     tagB.style.left = sideBySide ? "" : "6px";
-    const single = state.mode === "ab";
     tagA.style.display = single && showB ? "none" : "";
     tagB.style.display = state.mode === "diff" || (single && !showB) ? "none" : "";
   };
@@ -144,6 +153,7 @@ function compareWidgets(node) {
     empty.textContent = indexes.length < 2 ? "Connect at least two images." : "Run the workflow to compare the connected images.";
     empty.style.display = ready ? "none" : "";
     frame.style.display = ready ? "" : "none";
+    blink(ready && state.mode === "blink");
     if (!ready) return;
     frame.dataset.mode = state.mode;
     setSource(imgA, imageUrl(files.get(state.a)));
@@ -187,7 +197,7 @@ function compareWidgets(node) {
       if (saved) this.load(saved);
       else show();
     },
-    stop: () => resizer.disconnect(),
+    stop: () => { resizer.disconnect(); blink(false); },
     load(saved) {
       files.clear();
       for (const file of saved) files.set(Number(file.name.slice(5)), file);

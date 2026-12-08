@@ -14,7 +14,3 @@
 .mb-compare-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--mb-overlay-line); box-shadow: 0 0 4px var(--mb-overlay-shadow); pointer-events: none; }
 .mb-compare-tag { position: absolute; top: 6px; padding: 1px 8px; border-radius: 4px; color: var(--mb-overlay-text); background: var(--mb-overlay-bg); pointer-events: none; }
 .mb-compare-empty { position: absolute; inset: 0; min-height: 0; }
-.mb-compare-frame[data-mode="blink"] > img:nth-of-type(2), .mb-compare-frame[data-mode="blink"] > .mb-compare-tag:nth-of-type(2) { animation: mb-blink-b 1.2s step-end infinite; }
-.mb-compare-frame[data-mode="blink"] > .mb-compare-tag:nth-of-type(1) { animation: mb-blink-a 1.2s step-end infinite; }
-@keyframes mb-blink-a { 0% { visibility: visible; } 50% { visibility: hidden; } }
-@keyframes mb-blink-b { 0% { visibility: hidden; } 50% { visibility: visible; } }
