@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /**
- * App-wide toasts, bottom right, drawn inverted (text colour on the page
+ * App-wide toasts, centred at the bottom of the page area (`<main>`, so on
+ * phones they sit above the bottom navigation), drawn inverted (text colour on the page
  * colour) so they stand out in both themes without a colour of their own; the
  * kind shows as the icon. Errors and warnings stay until they are closed and
  * sit in an assertive live region of their own, below the other messages.
@@ -8,6 +9,11 @@
  * every auto-dismiss timer until the pointer / focus leaves again (useToasts().hold / release). Alt+T moves the focus to the
  * newest message (its Undo button first); acting on it or closing it returns
  * the focus to where it was.
+ *
+ * The stack stays clear of what else floats at that edge: the selection bar
+ * publishes the room it takes as --lm-toast-lift (LibrarySelectionBar.vue), and
+ * on phones, where a toast is nearly as wide as the page, it starts above the
+ * grid's back-to-top button.
  */
 import { computed, nextTick, ref } from 'vue'
 import { useEventListener } from '@vueuse/core'
@@ -60,14 +66,14 @@ function onFocusOut(event: FocusEvent): void {
   <!-- pointer-events-auto: toast actions (Undo) stay clickable while a modal Reka layer disables the page. -->
   <div
     ref="host"
-    class="pointer-events-auto fixed right-8 bottom-[2.75rem] z-90 flex w-max max-w-[min(30rem,calc(100vw-var(--lm-space-8)))] flex-col items-end phone:bottom-[4.5rem]"
+    class="pointer-events-auto absolute inset-x-0 bottom-[max(var(--lm-space-4),calc(var(--lm-toast-lift,0px)+var(--lm-space-2)))] z-90 mx-auto flex w-fit max-w-[min(30rem,calc(100%-var(--lm-space-8)))] flex-col items-center phone:bottom-[max(3.25rem,calc(var(--lm-toast-lift,0px)+var(--lm-space-2)))]"
     data-toast-host
     @pointerenter="hold"
     @pointerleave="release"
     @focusin="hold"
     @focusout="onFocusOut"
   >
-    <div v-for="region in regions" :key="region.role" class="flex max-w-full flex-col items-end" :role="region.role" :aria-live="region.live">
+    <div v-for="region in regions" :key="region.role" class="flex max-w-full flex-col items-center" :role="region.role" :aria-live="region.live">
       <TransitionGroup
         enter-active-class="transition-[opacity,translate] duration-(--lm-motion-normal)"
         leave-active-class="transition-[opacity,translate] duration-(--lm-motion-normal)"

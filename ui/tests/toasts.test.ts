@@ -8,6 +8,7 @@ import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { useToasts } from '@/composables/useFeedback'
 import ToastHost from '@/components/ToastHost.vue'
+import LibrarySelectionBar from '@/components/LibrarySelectionBar.vue'
 
 const toasts = useToasts()
 
@@ -121,6 +122,45 @@ describe('ToastHost', () => {
     await undo.trigger('click')
     expect(run).toHaveBeenCalledTimes(1)
     expect(toasts.toasts.value).toHaveLength(0)
+    wrapper.unmount()
+  })
+})
+
+describe('toast position', () => {
+  it('the selection bar publishes its room as --lm-toast-lift and removes it when it goes', async () => {
+    const observed: (() => void)[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: () => void) {}
+        observe() {
+          observed.push(this.callback)
+        }
+        disconnect() {}
+      },
+    )
+    const section = document.createElement('section')
+    document.body.appendChild(section)
+    const wrapper = mount(LibrarySelectionBar, { props: { count: 1, hidden: 0, hasItems: true, hint: '' }, attachTo: section })
+    await nextTick()
+    const bar = wrapper.element as HTMLElement
+    Object.defineProperty(bar, 'offsetParent', { value: section })
+    section.getBoundingClientRect = () => ({ bottom: 600 }) as DOMRect
+    bar.getBoundingClientRect = () => ({ top: 510 }) as DOMRect
+    observed.forEach((callback) => callback())
+    expect(document.documentElement.style.getPropertyValue('--lm-toast-lift')).toBe('90px')
+    wrapper.unmount()
+    expect(document.documentElement.style.getPropertyValue('--lm-toast-lift')).toBe('')
+    section.remove()
+    vi.unstubAllGlobals()
+  })
+
+  it('reads the lift in its bottom offset and is centred in its parent', () => {
+    const wrapper = mount(ToastHost)
+    const classes = wrapper.get('[data-toast-host]').classes().join(' ')
+    expect(classes).toContain('var(--lm-toast-lift,0px)')
+    expect(classes).toContain('absolute inset-x-0')
+    expect(classes).toContain('mx-auto')
     wrapper.unmount()
   })
 })

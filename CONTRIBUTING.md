@@ -75,7 +75,7 @@ interpreter that has `aiohttp`, such as ComfyUI's own `.venv`.
 
 ## Layers in the web app
 
-The shared components of `ui/src/components/ui/` stack in this order: the details flyout (sheet, `z-80`), dialogs (`z-82`), alert dialogs (`z-83`), then dropdown menus, sub menus and popovers (`z-84`). A dialog, alert or menu opened from the flyout has to appear above it; new overlay components take their level from this list instead of a new number.
+The shared components of `ui/src/components/ui/` stack in this order: the details flyout (sheet, `z-80`), dialogs (`z-82`), alert dialogs (`z-83`), then dropdown menus, sub menus and popovers (`z-84`). A dialog, alert or menu opened from the flyout has to appear above it; new overlay components take their level from this list instead of a new number. The toasts (`ToastHost.vue`, `z-90`) lie above all of these, so an Undo stays in reach while a dialog is open; they sit at the bottom centre of the page area, and a bar that floats at that edge publishes the room it takes as `--lm-toast-lift`, as the selection bar does.
 
 ## Lessons for writing nodes
 

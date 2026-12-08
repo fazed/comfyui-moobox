@@ -85,11 +85,11 @@ watch(
         <RouterView v-else v-slot="{ Component, route: current }">
           <component :is="Component" :key="String(current.name)" />
         </RouterView>
+        <ToastHost />
       </main>
     </div>
     <StatusBar />
   </div>
-  <ToastHost />
   <ConfirmDialog />
   <DirectoryPickerDialog v-if="directoryRequest" />
   <ReplaceChoiceDialog v-if="replaceRequest" />

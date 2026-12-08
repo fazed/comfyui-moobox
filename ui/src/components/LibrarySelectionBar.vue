@@ -4,8 +4,11 @@
  * `<section>` is the positioning parent) while the toolbar stays usable above
  * the grid. Count, "N not in view", All / None / Invert, the page's bulk
  * actions (default slot) and Done. The page adds bottom padding to the grid
- * while it shows, so the last row is never hidden behind it.
+ * while it shows, so the last row is never hidden behind it. The toasts move
+ * up by the room the bar takes (--lm-toast-lift, read by ToastHost.vue).
  */
+import { onBeforeUnmount, ref } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
 import AppIcon from './AppIcon.vue'
 import { t } from '@/i18n'
 
@@ -18,10 +21,20 @@ defineProps<{
 }>()
 const emit = defineEmits<{ all: []; none: []; invert: []; done: [] }>()
 defineSlots<{ default(): unknown }>()
+
+const bar = ref<HTMLElement | null>(null)
+const root = document.documentElement
+// The bar wraps to more rows on narrow pages, so its room is measured: from its top edge to the bottom of the page section.
+useResizeObserver(bar, () => {
+  const section = bar.value?.offsetParent
+  if (bar.value && section) root.style.setProperty('--lm-toast-lift', `${section.getBoundingClientRect().bottom - bar.value.getBoundingClientRect().top}px`)
+})
+onBeforeUnmount(() => root.style.removeProperty('--lm-toast-lift'))
 </script>
 
 <template>
   <div
+    ref="bar"
     class="absolute inset-x-0 bottom-4 z-10 mx-auto flex w-fit max-w-[calc(100%-2rem)] flex-wrap items-center gap-1 rounded-lg hairline border-border-strong bg-elevated py-1 pr-1 pl-4 shadow-lg phone:bottom-2 phone:max-w-[calc(100%-1rem)] phone:pl-3"
     role="toolbar"
     :aria-label="t('selection.toolbar', { count })"
