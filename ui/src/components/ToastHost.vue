@@ -61,52 +61,49 @@ function onFocusOut(event: FocusEvent): void {
   <!-- pointer-events-auto: toast actions (Undo) stay clickable while a modal Reka layer disables the page. -->
   <div
     ref="host"
-    class="pointer-events-auto fixed right-8 bottom-[2.75rem] z-90 flex w-max max-w-[min(30rem,calc(100vw-var(--lm-space-8)))] flex-col items-end gap-2 phone:bottom-[4.5rem]"
+    class="pointer-events-auto fixed right-8 bottom-[2.75rem] z-90 flex w-max max-w-[min(30rem,calc(100vw-var(--lm-space-8)))] flex-col items-end phone:bottom-[4.5rem]"
     data-toast-host
     @pointerenter="hold"
     @pointerleave="release"
     @focusin="hold"
     @focusout="onFocusOut"
   >
-    <TransitionGroup
-      v-for="region in regions"
-      :key="region.role"
-      tag="div"
-      class="flex max-w-full flex-col items-end gap-2 empty:hidden"
-      :role="region.role"
-      :aria-live="region.live"
-      enter-active-class="transition-[opacity,translate] duration-(--lm-motion-normal)"
-      leave-active-class="transition-[opacity,translate] duration-(--lm-motion-normal)"
-      enter-from-class="translate-y-[8px] opacity-0"
-      leave-to-class="translate-y-[8px] opacity-0"
-    >
-      <div
-        v-for="toast in region.items"
-        :key="toast.id"
-        class="flex max-w-full items-center gap-3 rounded-lg bg-fg py-2 pr-2 pl-3 text-sm text-page shadow-lg"
-        :data-kind="toast.kind"
-        :data-toast="toast.id"
+    <div v-for="region in regions" :key="region.role" class="flex max-w-full flex-col items-end" :role="region.role" :aria-live="region.live">
+      <TransitionGroup
+        enter-active-class="transition-[opacity,translate] duration-(--lm-motion-normal)"
+        leave-active-class="transition-[opacity,translate] duration-(--lm-motion-normal)"
+        enter-from-class="translate-y-[8px] opacity-0"
+        leave-to-class="translate-y-[8px] opacity-0"
       >
-        <AppIcon :name="ICON[toast.kind]" class="flex-none" />
-        <span class="min-w-0 flex-1 whitespace-pre-line">{{ toast.message }}</span>
-        <button
-          v-if="toast.action"
-          type="button"
-          class="min-h-control-sm flex-none cursor-pointer rounded-sm px-2 font-bold underline underline-offset-2 focus-visible:outline-page"
-          :aria-keyshortcuts="SHORTCUTS.toasts.aria"
-          @click="close(toast.id, toast.action.run)"
+        <div
+          v-for="toast in region.items"
+          :key="toast.id"
+          class="mt-2 flex max-w-full items-center gap-3 rounded-lg bg-fg py-2 pr-2 pl-3 text-sm text-page shadow-lg"
+          :data-kind="toast.kind"
+          :data-toast="toast.id"
         >
-          {{ toast.action.label }}
-        </button>
-        <button
-          type="button"
-          class="inline-grid size-control-sm flex-none cursor-pointer place-items-center rounded-sm focus-visible:outline-page"
-          :aria-label="t('common.close')"
-          @click="close(toast.id)"
-        >
-          <AppIcon name="close" :size="14" />
-        </button>
-      </div>
-    </TransitionGroup>
+          <AppIcon :name="ICON[toast.kind]" class="flex-none" />
+          <span class="min-w-0 flex-1 whitespace-pre-line">{{ toast.message }}</span>
+          <span v-if="toast.count > 1" class="flex-none font-mono text-xs tabular-nums" data-toast-count>{{ t('toast.times', { count: toast.count }) }}</span>
+          <button
+            v-if="toast.action"
+            type="button"
+            class="min-h-control-sm flex-none cursor-pointer rounded-sm px-2 font-bold underline underline-offset-2 focus-visible:outline-page"
+            :aria-keyshortcuts="SHORTCUTS.toasts.aria"
+            @click="close(toast.id, toast.action.run)"
+          >
+            {{ toast.action.label }}
+          </button>
+          <button
+            type="button"
+            class="inline-grid size-control-sm flex-none cursor-pointer place-items-center rounded-sm focus-visible:outline-page"
+            :aria-label="t('common.close')"
+            @click="close(toast.id)"
+          >
+            <AppIcon name="close" :size="14" />
+          </button>
+        </div>
+      </TransitionGroup>
+    </div>
   </div>
 </template>

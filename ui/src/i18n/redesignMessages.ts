@@ -342,6 +342,7 @@ export const redesignMessages = {
   'notifications.showUpdatesHint': 'The update count on the Updates button. Scans and downloads still show here. Saved in this browser only.',
   'notifications.messagesIntro': 'Messages shown in this browser tab since it was opened.',
   'notifications.empty': 'No messages yet.',
+  'toast.times': 'x{count}',
 
   // Real states: empty library / folder / favourites, no match, broken preview, Civitai banner
   'states.library.title': 'This library is empty',

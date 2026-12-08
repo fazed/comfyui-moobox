@@ -40,6 +40,29 @@ describe('useToasts', () => {
     expect(toasts.toasts.value.map((toast) => toast.kind)).toEqual(['warning'])
   })
 
+  it('counts a repeated message on one toast and restarts its timer', () => {
+    const first = toasts.push('Copied', 'info', 1000)
+    vi.advanceTimersByTime(900)
+    expect(toasts.push('Copied', 'info', 1000)).toBe(first)
+    toasts.error('Could not read a.safetensors')
+    toasts.error('Could not read a.safetensors')
+    toasts.error('Could not read a.safetensors')
+    expect(toasts.toasts.value.map((toast) => [toast.message, toast.count])).toEqual([['Copied', 2], ['Could not read a.safetensors', 3]])
+    expect(toasts.history.value[0]).toMatchObject({ message: 'Could not read a.safetensors', count: 3 })
+    vi.advanceTimersByTime(999)
+    expect(toasts.toasts.value).toHaveLength(2)
+    vi.advanceTimersByTime(1)
+    expect(toasts.toasts.value).toHaveLength(1)
+  })
+
+  it('keeps toasts with an action apart, also with the same text', () => {
+    const action = { label: 'Undo', run: () => undefined }
+    toasts.push('Deleted 1 model', 'success', 1000, action)
+    toasts.push('Deleted 1 model', 'success', 1000, action)
+    toasts.push('Deleted 1 model', 'success', 1000)
+    expect(toasts.toasts.value.map((toast) => toast.count)).toEqual([1, 1, 1])
+  })
+
   it('pauses every timer while held and resumes with the remaining time', () => {
     toasts.push('undo me', 'success', 1000)
     vi.advanceTimersByTime(600)
@@ -75,6 +98,9 @@ describe('ToastHost', () => {
     const alert = wrapper.get('[role="alert"][aria-live="assertive"]')
     expect(alert.findAll('[data-toast]').map((toast) => toast.attributes('data-kind'))).toEqual(['error', 'warning'])
     expect(wrapper.get('[role="status"][aria-live="polite"]').text()).toBe('Saved')
+    toasts.error('Could not save')
+    await nextTick()
+    expect(alert.get('[data-toast-count]').text()).toBe('x2')
     wrapper.unmount()
   })
 

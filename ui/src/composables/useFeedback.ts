@@ -15,6 +15,8 @@ export interface Toast {
   id: number
   kind: ToastKind
   message: string
+  /** How often this message was shown; a repeat counts up instead of adding a toast. */
+  count: number
   action?: ToastAction
 }
 
@@ -25,6 +27,7 @@ export interface ToastRecord {
   id: number
   kind: ToastKind
   message: string
+  count: number
   at: number
 }
 
@@ -76,11 +79,26 @@ export function useToasts() {
     timer.handle = setTimeout(() => dismiss(id), timer.remaining)
   }
   function push(message: string, kind: ToastKind = 'info', timeoutMs = 3500, action?: ToastAction): number {
+    // A repeat (a loop that fails the same way each time) counts up on the toast that is already there. One with an action
+    // stays apart: every Undo belongs to its own change.
+    const same = action ? undefined : toasts.value.find((toast) => toast.kind === kind && toast.message === message && !toast.action)
+    if (same) {
+      const id = same.id
+      toasts.value = toasts.value.map((toast) => (toast.id === id ? { ...toast, count: toast.count + 1 } : toast))
+      history.value = history.value.map((record) => (record.id === id ? { ...record, count: record.count + 1, at: Date.now() } : record))
+      const timer = timers.get(id)
+      if (timer) {
+        clearTimeout(timer.handle)
+        timer.remaining = timeoutMs
+        if (!held) arm(id)
+      }
+      return id
+    }
     const id = toastId++
     // Five are kept: when a sixth arrives the oldest one without an action goes, so plain messages do not push out an Undo.
     if (toasts.value.length >= 5) dismiss((toasts.value.find((toast) => !toast.action) ?? toasts.value[0]).id)
-    toasts.value = [...toasts.value, action ? { id, kind, message, action } : { id, kind, message }]
-    history.value = [{ id, kind, message, at: Date.now() }, ...history.value.slice(0, HISTORY_SIZE - 1)]
+    toasts.value = [...toasts.value, { id, kind, message, count: 1, action }]
+    history.value = [{ id, kind, message, count: 1, at: Date.now() }, ...history.value.slice(0, HISTORY_SIZE - 1)]
     if (kind === 'error' || kind === 'warning') return id
     timers.set(id, { remaining: timeoutMs, started: 0 })
     if (!held) arm(id)

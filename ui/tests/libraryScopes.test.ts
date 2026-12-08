@@ -137,10 +137,8 @@ describe('scanScope', () => {
       },
     })
     expect(outcome).toEqual({ kind: 'busy' })
-    expect(messages()).toEqual([
-      'A library scan is already running; showing the current data.',
-      'A library scan is already running; showing the current data.',
-    ])
+    expect(messages()).toEqual(['A library scan is already running; showing the current data.'])
+    expect(useToasts().toasts.value[0].count).toBe(2)
   })
 
   it('does not start while another scoped scan or a refresh runs', async () => {
@@ -207,10 +205,8 @@ describe('checkUpdates (useModelTools)', () => {
     expect(await tools().checkUpdates({ modelIds: [5] }, 'Model A')).toBe('rate_limited')
     expect(await tools().checkUpdates({ modelIds: [6] }, 'Model B')).toBe('cooldown')
     expect(calls).toHaveLength(1)
-    expect(messages()).toEqual([
-      'Civitai is limiting requests right now. Try again in a few minutes.',
-      'Civitai is limiting requests right now. Try again in a few minutes.',
-    ])
+    expect(messages()).toEqual(['Civitai is limiting requests right now. Try again in a few minutes.'])
+    expect(useToasts().toasts.value[0].count).toBe(2)
   })
 
   it('maps offline, a stopped check and other failures', async () => {

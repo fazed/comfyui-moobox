@@ -107,7 +107,7 @@ const ICON: Record<ToastKind, IconName> = { info: 'sparkle', success: 'check', w
       <ul v-else class="flex flex-col">
         <li v-for="entry in history" :key="entry.id" class="flex items-start gap-3 hairline-b border-border py-2 text-sm last:border-b-0">
           <AppIcon :name="ICON[entry.kind]" :size="16" class="mt-px flex-none" :class="entry.kind === 'error' ? 'text-danger' : 'text-muted'" />
-          <span class="min-w-0 flex-1 whitespace-pre-line wrap-anywhere">{{ entry.message }}</span>
+          <span class="min-w-0 flex-1 whitespace-pre-line wrap-anywhere">{{ entry.message }}<template v-if="entry.count > 1"> ({{ t('toast.times', { count: entry.count }) }})</template></span>
           <time class="flex-none text-xs text-muted tabular-nums" :datetime="new Date(entry.at).toISOString()">{{ formatDateTime(entry.at) }}</time>
         </li>
       </ul>
