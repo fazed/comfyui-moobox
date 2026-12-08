@@ -31,7 +31,7 @@ const allText = computed(() => {
 })
 
 async function copy(value: string): Promise<void> {
-  if (await copyText(value)) toasts.success(t('common.copied'))
+  if (await copyText(value)) toasts.brief(t('common.copied'))
   else toasts.error(t('common.copyFailed'))
 }
 </script>

@@ -125,8 +125,7 @@ export function useModelActions(api: ModelApi, hooks: ModelActionHooks) {
         toasts.push(
           kept(t(ids.length ? 'actions.delete.done' : 'actions.delete.donePermanent', { name }), days, ids),
           'success',
-          ids.length ? UNDO_TOAST_MS : 5000,
-          undoAction(ids),
+          { action: undoAction(ids) },
         )
         return true
       }
@@ -144,7 +143,7 @@ export function useModelActions(api: ModelApi, hooks: ModelActionHooks) {
         : days && !ids.length
           ? t('actions.delete.bulkDonePermanent', { count: summary.deleted.length })
           : t('actions.delete.bulkDone', { count: summary.deleted.length })
-      toasts.push(kept(text, days, ids), summary.failed.length ? 'warning' : 'success', ids.length ? UNDO_TOAST_MS : 7000, undoAction(ids))
+      toasts.push(kept(text, days, ids), summary.failed.length ? 'warning' : 'success', { action: undoAction(ids) })
       return true
     } catch (error) {
       toasts.error(t('actions.delete.failed', { error: message(error) }))
@@ -187,10 +186,7 @@ export function useModelActions(api: ModelApi, hooks: ModelActionHooks) {
       toasts.push(
         kept(t(ids.length ? 'versions.delete.done' : 'versions.delete.donePermanent', { version, file: file.fileName }), days, ids),
         'success',
-        ids.length ? UNDO_TOAST_MS : 5000,
-        ids.length
-          ? { label: t('actions.undo'), run: () => void undo(ids).then((restored) => restored && options.onUndone?.()) }
-          : undefined,
+        { action: ids.length ? { ...undoAction(ids)!, run: () => void undo(ids).then((restored) => restored && options.onUndone?.()) } : undefined },
       )
       return true
     } catch (error) {
@@ -244,7 +240,7 @@ export function useModelActions(api: ModelApi, hooks: ModelActionHooks) {
             error: summary.failed[0].message,
           })
         : t('oldVersions.deleteAll.done', { count: summary.deleted.length, files: filesWord, name: context.modelName })
-      toasts.push(kept(text, days, ids), summary.failed.length ? 'warning' : 'success', ids.length ? UNDO_TOAST_MS : 7000, undoAction(ids))
+      toasts.push(kept(text, days, ids), summary.failed.length ? 'warning' : 'success', { action: undoAction(ids) })
       return true
     } catch (error) {
       toasts.error(t('actions.delete.failed', { error: message(error) }))
@@ -318,14 +314,16 @@ export function useModelActions(api: ModelApi, hooks: ModelActionHooks) {
       return false
     }
     hooks.removed([item.file_path])
-    toasts.push(t('actions.exclude.done', { name }), 'success', 10000, {
-      label: t('actions.undo'),
-      run: () =>
-        void api
-          .unexclude(item.file_path)
-          .then(() => toasts.success(t('actions.exclude.restored', { name })))
-          .catch((error) => toasts.error(t('actions.undoFailed', { error: message(error) })))
-          .finally(() => hooks.changed()),
+    toasts.success(t('actions.exclude.done', { name }), {
+      action: {
+        label: t('actions.undo'),
+        run: () =>
+          void api
+            .unexclude(item.file_path)
+            .then(() => toasts.success(t('actions.exclude.restored', { name })))
+            .catch((error) => toasts.error(t('actions.undoFailed', { error: message(error) })))
+            .finally(() => hooks.changed()),
+      },
     })
     return true
   }

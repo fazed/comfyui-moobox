@@ -20,7 +20,7 @@ const cleanup = useExampleCleanup()
 const toasts = useToasts()
 
 async function copyMoved(path: string): Promise<void> {
-  if (await copyText(path)) toasts.push(t('examples.pathCopied'))
+  if (await copyText(path)) toasts.brief(t('examples.pathCopied'))
 }
 
 onMounted(() => void dl.init())

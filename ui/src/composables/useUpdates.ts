@@ -340,13 +340,7 @@ export function useUpdates(prefix: Ref<ModelPrefix>) {
     toasts.push(
       lines.map((line) => line.text).join('\n'),
       warn ? 'warning' : 'success',
-      restorable.length ? 30_000 : 10_000,
-      restorable.length
-        ? {
-            label: t('replace.row.restorable'),
-            run: () => void restoreReplaced(restorable),
-          }
-        : undefined,
+      { action: restorable.length ? { label: t('replace.row.restorable'), run: () => void restoreReplaced(restorable) } : undefined },
     )
   }
 

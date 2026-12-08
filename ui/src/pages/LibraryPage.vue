@@ -264,7 +264,7 @@ const focusedItem = computed(() => (focusedKey.value ? (list.items.value.find((i
 /** Deleting a saved view offers Undo. */
 function deleteView(name: string): void {
   const removed = filters.deleteView(name)
-  if (removed) toasts.push(t('views.deleted', { name }), 'info', 7000, { label: t('actions.undo'), run: () => filters.restoreView(removed) })
+  if (removed) toasts.push(t('views.deleted', { name }), 'info', { action: { label: t('actions.undo'), run: () => filters.restoreView(removed) } })
 }
 
 function applyView(saved: SavedView): void {
@@ -722,14 +722,14 @@ useEventListener(document, 'keydown', (event: KeyboardEvent) => {
 
 async function copySelectedNames(): Promise<void> {
   const names = selectedItems.value.map((item) => item.file_name)
-  if (await copyText(names.join('\n'))) toasts.success(t('common.copied'))
+  if (await copyText(names.join('\n'))) toasts.brief(t('common.copied'))
   else toasts.error(t('common.copyFailed'))
 }
 
 /** Syntax of every selected LoRA at its usage-tip strength, joined like the bulk send. */
 async function copySelectedSyntax(items: ModelItem[]): Promise<void> {
   await loadSettings()
-  if (await copyText(items.map((item) => workflow.syntaxFor(item)).join(', '))) toasts.success(t('workflow.syntaxCopied'))
+  if (await copyText(items.map((item) => workflow.syntaxFor(item)).join(', '))) toasts.brief(t('workflow.syntaxCopied'))
   else toasts.error(t('common.copyFailed'))
 }
 

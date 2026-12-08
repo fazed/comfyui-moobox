@@ -188,7 +188,7 @@ export function useExampleImages(model: () => ExampleModelRef, options: { modelT
       } else if (result.mode === 'uri' && result.uri && /^[a-z][a-z0-9+.-]*:/i.test(result.uri)) {
         window.open(result.uri, '_blank', 'noopener')
       } else {
-        toasts.push(t('examples.folderOpened'))
+        toasts.brief(t('examples.folderOpened'))
       }
       return result
     } catch (err) {

@@ -78,7 +78,7 @@ export function useBackups() {
     try {
       const result = await backupApi.openFolder()
       if (result.mode === 'clipboard' && result.path) toasts.push(t('examples.pathIs', { path: result.path }))
-      else toasts.push(t('examples.folderOpened'))
+      else toasts.brief(t('examples.folderOpened'))
     } catch (err) {
       toasts.error((err as Error).message)
     }

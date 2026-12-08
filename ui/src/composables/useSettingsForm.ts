@@ -113,7 +113,7 @@ export function useSettingsForm(fields: FieldDef[]) {
       invalidatePriorityTags()
       await load()
       showErrors.value = false
-      toasts.success(t('settings.savedOk'))
+      toasts.brief(t('settings.savedOk'))
       return true
     } catch (err) {
       // Keys before the failing one may already be saved: show the truth, keep the edits.

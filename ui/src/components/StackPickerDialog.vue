@@ -59,7 +59,7 @@ function onQuery(): void {
 
 function done(id: string, message: string, warn: boolean): void {
   const open = { label: t('stacks.open'), run: () => void router.push({ path: '/stacks', query: { open: id } }) }
-  toasts.push(message, warn ? 'warning' : 'success', warn ? 10000 : 6000, open)
+  toasts.push(message, warn ? 'warning' : 'success', { action: open })
   close()
 }
 

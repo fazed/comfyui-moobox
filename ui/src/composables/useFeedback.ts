@@ -1,4 +1,13 @@
-/** App-wide toasts and a promise-based confirm dialog. */
+/**
+ * App-wide toasts and a promise-based confirm dialog.
+ *
+ * A toast is one of three levels, which set how long it stays and whether the
+ * Activity dialog lists it; callers do not pick a duration:
+ *   - a brief confirmation (`brief`: Copied, Saved): BRIEF_MS, not listed;
+ *   - a result (info, success): PLAIN_MS, or ACTION_MS with an action; an
+ *     action with a window (`until`, an Undo) ends the toast with that window;
+ *   - a problem (warning, error): stays until it is closed.
+ */
 
 import { ref } from 'vue'
 import type { PlanItem } from '@/api/types'
@@ -9,9 +18,19 @@ export type ToastKind = 'info' | 'success' | 'warning' | 'error'
 export interface ToastAction {
   label: string
   run: () => void
-  /** Time (ms) after which the action no longer works (the undo window); it is then single use and hidden in the Activity dialog. */
+  /** Time (ms) after which the action no longer works (the undo window): the toast goes then and the Activity dialog hides it. */
   until?: number
 }
+
+export interface ToastOptions {
+  action?: ToastAction
+  /** A short confirmation of what the user just did (Copied, Saved): shown briefly and left out of the Activity dialog. */
+  brief?: boolean
+}
+
+const BRIEF_MS = 3000
+const PLAIN_MS = 4000
+const ACTION_MS = 10000
 
 export interface Toast {
   id: number
@@ -46,7 +65,7 @@ const unread = ref(0)
  * Auto-dismiss timers. While the toast host is hovered or holds focus
  * (`hold`), every timer stops and keeps its remaining time; `release` restarts
  * them, so an Undo toast always gets its full time while the user is not on it.
- * Errors and warnings have no timer: they stay until they are closed.
+ * Errors and warnings have no timer, unless their action has a window.
  */
 const timers = new Map<number, { remaining: number; started: number; handle?: ReturnType<typeof setTimeout> }>()
 let held = false
@@ -85,7 +104,9 @@ export function useToasts() {
     timer.started = Date.now()
     timer.handle = setTimeout(() => dismiss(id), timer.remaining)
   }
-  function push(message: string, kind: ToastKind = 'info', timeoutMs = 3500, action?: ToastAction): number {
+  function push(message: string, kind: ToastKind = 'info', { action, brief }: ToastOptions = {}): number {
+    const problem = kind === 'error' || kind === 'warning'
+    const duration = action?.until ? action.until - Date.now() : problem ? null : action ? ACTION_MS : brief ? BRIEF_MS : PLAIN_MS
     // A repeat (a loop that fails the same way each time) counts up on the toast that is already there. One with an action
     // stays apart: every Undo belongs to its own change.
     const same = action ? undefined : toasts.value.find((toast) => toast.kind === kind && toast.message === message && !toast.action && !toast.progress)
@@ -96,7 +117,7 @@ export function useToasts() {
       const timer = timers.get(id)
       if (timer) {
         clearTimeout(timer.handle)
-        timer.remaining = timeoutMs
+        timer.remaining = duration ?? 0
         if (!held) arm(id)
       }
       return id
@@ -105,12 +126,10 @@ export function useToasts() {
     // Five are kept: when a sixth arrives the oldest plain one goes, so messages do not push out an Undo or running work.
     if (toasts.value.length >= 5) dismiss((toasts.value.find((toast) => !toast.action && !toast.progress) ?? toasts.value[0]).id)
     toasts.value = [...toasts.value, { id, kind, message, count: 1, action }]
-    history.value = [{ id, kind, message, count: 1, at: Date.now(), action }, ...history.value.slice(0, HISTORY_SIZE - 1)]
-    if (kind === 'error' || kind === 'warning') {
-      unread.value += 1
-      return id
-    }
-    timers.set(id, { remaining: timeoutMs, started: 0 })
+    if (!brief) history.value = [{ id, kind, message, count: 1, at: Date.now(), action }, ...history.value.slice(0, HISTORY_SIZE - 1)]
+    if (problem) unread.value += 1
+    if (duration === null) return id
+    timers.set(id, { remaining: duration, started: 0 })
     if (!held) arm(id)
     return id
   }
@@ -123,11 +142,11 @@ export function useToasts() {
   function progress(id: number, percent: number | null, detail: string): void {
     toasts.value = toasts.value.map((toast) => (toast.id === id && toast.progress ? { ...toast, progress: { ...toast.progress, percent, detail } } : toast))
   }
-  /** Runs the action of a message, from its toast or from the Activity dialog; an Undo is gone from both afterwards. */
+  /** Runs the action of a message once, from its toast or from the Activity dialog; it is gone from both afterwards. */
   function act(id: number): void {
     const action = history.value.find((record) => record.id === id)?.action
     if (!action) return
-    if (action.until) history.value = history.value.map((record) => (record.id === id ? { ...record, action: undefined } : record))
+    history.value = history.value.map((record) => (record.id === id ? { ...record, action: undefined } : record))
     dismiss(id)
     action.run()
   }
@@ -158,9 +177,10 @@ export function useToasts() {
     progress,
     hold,
     release,
-    success: (message: string) => push(message, 'success'),
-    warning: (message: string, action?: ToastAction) => push(message, 'warning', 0, action),
-    error: (message: string) => push(message, 'error'),
+    brief: (message: string) => push(message, 'success', { brief: true }),
+    success: (message: string, options?: ToastOptions) => push(message, 'success', options),
+    warning: (message: string, options?: ToastOptions) => push(message, 'warning', options),
+    error: (message: string, options?: ToastOptions) => push(message, 'error', options),
   }
 }
 

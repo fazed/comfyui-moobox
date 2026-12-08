@@ -22,7 +22,7 @@ const tiles = computed(() => [
 ])
 
 async function copyRoot(): Promise<void> {
-  if (await copyText(props.result.sidecar_root)) toasts.push(t('sidecar.result.pathCopied'))
+  if (await copyText(props.result.sidecar_root)) toasts.brief(t('sidecar.result.pathCopied'))
 }
 </script>
 

@@ -61,7 +61,7 @@ function choose(entry: WildcardEntry): void {
 }
 
 async function copyReference(): Promise<void> {
-  if (selected.value && (await copyText(wildcardReference(runKey(selected.value))))) toasts.success(t('common.copied'))
+  if (selected.value && (await copyText(wildcardReference(runKey(selected.value))))) toasts.brief(t('common.copied'))
 }
 
 // Another pack (drawer prev / next) starts from a clean browser.

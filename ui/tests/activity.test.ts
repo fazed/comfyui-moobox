@@ -150,9 +150,9 @@ describe('useActivity', () => {
     const toasts = useToasts()
     const undo = vi.fn()
     const open = vi.fn()
-    toasts.push('Deleted a.safetensors', 'success', 1000, { label: 'Undo', run: undo, until: Date.now() + 60000 })
-    toasts.push('Deleted b.safetensors', 'success', 1000, { label: 'Undo', run: () => undefined, until: Date.now() - 1 })
-    toasts.push('Saved the stack', 'success', 1000, { label: 'Open', run: open })
+    toasts.success('Deleted a.safetensors', { action: { label: 'Undo', run: undo, until: Date.now() + 60000 } })
+    toasts.success('Deleted b.safetensors', { action: { label: 'Undo', run: () => undefined, until: Date.now() - 1 } })
+    toasts.success('Saved the stack', { action: { label: 'Open', run: open } })
     const wrapper = mount(ActivityPanel, { global: { stubs: { RouterLink: true } } })
     await flushPromises()
     expect(wrapper.findAll('section').map((section) => section.attributes('aria-labelledby'))).toEqual([
@@ -168,7 +168,7 @@ describe('useActivity', () => {
     expect(toasts.toasts.value.some((toast) => toast.message === 'Deleted a.safetensors')).toBe(false)
     await row('Saved the stack').get('button').trigger('click')
     expect(open).toHaveBeenCalledTimes(1)
-    expect(row('Saved the stack').find('button').exists()).toBe(true)
+    expect(row('Saved the stack').find('button').exists()).toBe(false)
   })
 })
 

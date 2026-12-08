@@ -58,7 +58,7 @@ const facts = computed(() => {
 })
 
 async function copyWord(word: string): Promise<void> {
-  if (await copyText(word)) toasts.success(t('common.copied'))
+  if (await copyText(word)) toasts.brief(t('common.copied'))
   else toasts.error(t('common.copyFailed'))
 }
 </script>

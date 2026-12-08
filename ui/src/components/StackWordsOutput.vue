@@ -20,7 +20,7 @@ const expanded = ref(false)
 const text = computed(() => stackOutput(props.entries))
 
 async function copy(): Promise<void> {
-  if (await copyText(text.value)) toasts.success(t('stacks.output.copied'))
+  if (await copyText(text.value)) toasts.brief(t('stacks.output.copied'))
   else toasts.error(t('common.copyFailed'))
 }
 </script>

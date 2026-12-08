@@ -27,7 +27,7 @@ describe('useToasts', () => {
   })
 
   it('drops the oldest toast without an action first', () => {
-    toasts.push('Deleted', 'success', 60000, { label: 'Undo', run: () => undefined })
+    toasts.success('Deleted', { action: { label: 'Undo', run: () => undefined } })
     for (let i = 1; i <= 5; i++) toasts.push(`toast ${i}`)
     expect(toasts.toasts.value.map((toast) => toast.message)).toEqual(['Deleted', 'toast 2', 'toast 3', 'toast 4', 'toast 5'])
   })
@@ -43,15 +43,15 @@ describe('useToasts', () => {
   })
 
   it('counts a repeated message on one toast and restarts its timer', () => {
-    const first = toasts.push('Copied', 'info', 1000)
-    vi.advanceTimersByTime(900)
-    expect(toasts.push('Copied', 'info', 1000)).toBe(first)
+    const first = toasts.brief('Copied')
+    vi.advanceTimersByTime(2900)
+    expect(toasts.brief('Copied')).toBe(first)
     toasts.error('Could not read a.safetensors')
     toasts.error('Could not read a.safetensors')
     toasts.error('Could not read a.safetensors')
     expect(toasts.toasts.value.map((toast) => [toast.message, toast.count])).toEqual([['Copied', 2], ['Could not read a.safetensors', 3]])
     expect(toasts.history.value[0]).toMatchObject({ message: 'Could not read a.safetensors', count: 3 })
-    vi.advanceTimersByTime(999)
+    vi.advanceTimersByTime(2999)
     expect(toasts.toasts.value).toHaveLength(2)
     vi.advanceTimersByTime(1)
     expect(toasts.toasts.value).toHaveLength(1)
@@ -59,17 +59,17 @@ describe('useToasts', () => {
 
   it('keeps toasts with an action apart, also with the same text', () => {
     const action = { label: 'Undo', run: () => undefined }
-    toasts.push('Deleted 1 model', 'success', 1000, action)
-    toasts.push('Deleted 1 model', 'success', 1000, action)
-    toasts.push('Deleted 1 model', 'success', 1000)
+    toasts.success('Deleted 1 model', { action })
+    toasts.success('Deleted 1 model', { action })
+    toasts.success('Deleted 1 model')
     expect(toasts.toasts.value.map((toast) => toast.count)).toEqual([1, 1, 1])
   })
 
   it('pauses every timer while held and resumes with the remaining time', () => {
-    toasts.push('undo me', 'success', 1000)
-    vi.advanceTimersByTime(600)
+    toasts.success('undo me')
+    vi.advanceTimersByTime(3600)
     toasts.hold()
-    vi.advanceTimersByTime(5000)
+    vi.advanceTimersByTime(60000)
     expect(toasts.toasts.value).toHaveLength(1)
     toasts.release()
     vi.advanceTimersByTime(399)
@@ -80,12 +80,38 @@ describe('useToasts', () => {
 
   it('starts a toast pushed while held only on release', () => {
     toasts.hold()
-    toasts.push('later', 'info', 500)
-    vi.advanceTimersByTime(2000)
+    toasts.push('later')
+    vi.advanceTimersByTime(60000)
     expect(toasts.toasts.value).toHaveLength(1)
     toasts.release()
-    vi.advanceTimersByTime(500)
+    vi.advanceTimersByTime(4000)
     expect(toasts.toasts.value).toHaveLength(0)
+  })
+})
+
+describe('toast levels', () => {
+  it('a brief confirmation goes first and is not listed in the Activity dialog', () => {
+    const before = toasts.history.value.length
+    toasts.brief('Copied')
+    toasts.success('Renamed to a.safetensors')
+    expect(toasts.history.value).toHaveLength(before + 1)
+    expect(toasts.history.value[0].message).toBe('Renamed to a.safetensors')
+    vi.advanceTimersByTime(3000)
+    expect(toasts.toasts.value.map((toast) => toast.message)).toEqual(['Renamed to a.safetensors'])
+    vi.advanceTimersByTime(1000)
+    expect(toasts.toasts.value).toHaveLength(0)
+  })
+
+  it('a result with an action stays longer; an action with a window ends the toast with it, also for a warning', () => {
+    toasts.success('Added to the tray', { action: { label: 'Open', run: () => undefined } })
+    toasts.warning('Deleted 2 of 3 models', { action: { label: 'Undo', run: () => undefined, until: Date.now() + 18000 } })
+    toasts.warning('1 model was skipped')
+    vi.advanceTimersByTime(9999)
+    expect(toasts.toasts.value).toHaveLength(3)
+    vi.advanceTimersByTime(1)
+    expect(toasts.toasts.value.map((toast) => toast.message)).toEqual(['Deleted 2 of 3 models', '1 model was skipped'])
+    vi.advanceTimersByTime(8000)
+    expect(toasts.toasts.value.map((toast) => toast.message)).toEqual(['1 model was skipped'])
   })
 })
 
@@ -109,15 +135,15 @@ describe('ToastHost', () => {
   it('holds the timers on hover and on focus, and runs the action once', async () => {
     const run = vi.fn()
     const wrapper = mount(ToastHost, { attachTo: document.body })
-    toasts.push('Deleted', 'success', 1000, { label: 'Undo', run })
+    toasts.success('Deleted', { action: { label: 'Undo', run } })
     await nextTick()
     const host = wrapper.get('[data-toast-host]')
     await host.trigger('pointerenter')
-    vi.advanceTimersByTime(3000)
+    vi.advanceTimersByTime(30000)
     expect(toasts.toasts.value).toHaveLength(1)
     await host.trigger('pointerleave')
     await host.trigger('focusin')
-    vi.advanceTimersByTime(3000)
+    vi.advanceTimersByTime(30000)
     expect(toasts.toasts.value).toHaveLength(1)
     const undo = wrapper.findAll('button').find((button) => button.text() === 'Undo')!
     await undo.trigger('click')

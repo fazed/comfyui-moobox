@@ -159,7 +159,7 @@ export function useSidecarStorage() {
     }
     busy.value = null
     await load()
-    toasts.success(t('sidecar.saved'))
+    toasts.brief(t('sidecar.saved'))
     deferred.value = false
     if (modeChanged) await offerMigration(mode.value === 'centralized' ? 'to_centralized' : 'to_alongside')
     else await offerMigration('relocate_root', before.root)
@@ -177,7 +177,7 @@ export function useSidecarStorage() {
       if (opened.mode === 'clipboard' && opened.path) {
         const copied = await copyText(opened.path)
         toasts.push(copied ? t('sidecar.result.pathCopied') : t('sidecar.result.pathIs', { path: opened.path }))
-      } else toasts.push(t('sidecar.result.folderOpened'))
+      } else toasts.brief(t('sidecar.result.folderOpened'))
     } catch (err) {
       toasts.error(t('sidecar.openFailed', { error: (err as Error).message }))
     }

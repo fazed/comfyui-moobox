@@ -21,7 +21,7 @@ onMounted(async () => {
 async function copy(): Promise<void> {
   if (!env.value) return
   const ok = await copyText(environmentMarkdown(env.value, browser))
-  if (ok) toasts.success(t('about.envCopied'))
+  if (ok) toasts.brief(t('about.envCopied'))
 }
 </script>
 

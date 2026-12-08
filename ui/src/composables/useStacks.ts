@@ -290,7 +290,7 @@ export function useStacks() {
       stacks.value = stacks.value.filter((entry) => entry.id !== stack.id)
       if (current.value?.id === stack.id) setCurrent(null)
       if (undoToast !== null) toasts.dismiss(undoToast)
-      undoToast = toasts.push(t('stacks.deleted', { name: stack.name }), 'info', STACK_UNDO_MS, { label: t('actions.undo'), run: () => void restore(deleted) })
+      undoToast = toasts.push(t('stacks.deleted', { name: stack.name }), 'info', { action: { label: t('actions.undo'), run: () => void restore(deleted), until: Date.now() + STACK_UNDO_MS } })
       return true
     } catch (err) {
       toasts.error((err as Error).message)
@@ -323,7 +323,7 @@ export function useStacks() {
       }
       if (await copyText(syntax.code)) {
         if (skipped) toasts.warning(`${t('stacks.syntaxCopied')} ${skipped}`)
-        else toasts.success(t('stacks.syntaxCopied'))
+        else toasts.brief(t('stacks.syntaxCopied'))
       } else toasts.error(t('common.copyFailed'))
     } catch (err) {
       toasts.error((err as Error).message)

@@ -45,7 +45,7 @@ describe('toast keyboard route', () => {
     document.body.appendChild(origin)
     origin.focus()
     let undone = 0
-    toasts.push('Moved 3 models', 'success', 30000, { label: 'Undo', run: () => undone++ })
+    toasts.success('Moved 3 models', { action: { label: 'Undo', run: () => undone++ } })
     await nextTick()
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: '†', code: 'KeyT', altKey: true, bubbles: true, cancelable: true }))

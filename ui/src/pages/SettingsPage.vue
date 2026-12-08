@@ -203,7 +203,7 @@ async function openSettingsFolder(): Promise<void> {
     if (result.mode === 'clipboard' && result.path) {
       const ok = await copyText(result.path)
       toasts.push(ok ? t('examples.pathCopied') : t('examples.pathIs', { path: result.path }))
-    } else toasts.push(t('examples.folderOpened'))
+    } else toasts.brief(t('examples.folderOpened'))
   } catch (err) {
     toasts.error((err as Error).message)
   }
@@ -325,7 +325,7 @@ function discard(): void {
   const before = draft.value
   const count = changed.value.length
   form.discard()
-  if (before && count) toasts.push(t('set.discarded', { count }), 'info', 10000, { label: t('actions.undo'), run: () => (draft.value = before) })
+  if (before && count) toasts.push(t('set.discarded', { count }), 'info', { action: { label: t('actions.undo'), run: () => (draft.value = before) } })
 }
 
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {

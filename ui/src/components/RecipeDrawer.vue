@@ -120,7 +120,7 @@ watch(
 )
 
 async function copy(text: string): Promise<void> {
-  if (await copyText(text)) toasts.success(t('common.copied'))
+  if (await copyText(text)) toasts.brief(t('common.copied'))
   else toasts.error(t('common.copyFailed'))
 }
 

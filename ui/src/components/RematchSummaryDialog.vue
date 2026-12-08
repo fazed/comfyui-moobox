@@ -45,7 +45,7 @@ async function undo(index: number): Promise<void> {
 }
 
 async function copyReport(): Promise<void> {
-  if (await copyText(reportText(props.summary, undone.value))) toasts.success(t('rematch.reportCopied'))
+  if (await copyText(reportText(props.summary, undone.value))) toasts.brief(t('rematch.reportCopied'))
   else toasts.error(t('common.copyFailed'))
 }
 

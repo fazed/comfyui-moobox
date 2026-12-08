@@ -341,7 +341,7 @@ export const redesignMessages = {
   'notifications.messages': 'Messages',
   'notifications.showUpdates': 'Show update notifications',
   'notifications.showUpdatesHint': 'The update count on the Updates button. Scans and downloads still show here. Saved in this browser only.',
-  'notifications.messagesIntro': 'Messages shown in this browser tab since it was opened.',
+  'notifications.messagesIntro': 'Messages shown in this browser tab since it was opened. Short confirmations such as Copied are left out.',
   'notifications.empty': 'No messages yet.',
   'toast.times': 'x{count}',
 

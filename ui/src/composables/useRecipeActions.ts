@@ -15,7 +15,7 @@ import { recipesApi, type RecipeUpdate } from '@/api/recipes'
 import type { RecipeItem, RecipeLora } from '@/api/types'
 import { startActivity } from './useActivity'
 import { copyText, useConfirm, useToasts } from './useFeedback'
-import { kept, UNDO_TOAST_MS, UNDO_WINDOW_SECONDS } from './useModelActions'
+import { kept, UNDO_WINDOW_SECONDS } from './useModelActions'
 import { useAppSettings } from './useAppSettings'
 import { useSendToWorkflow } from './useSendToWorkflow'
 import { undoBatchIds } from '@/utils/modelActions'
@@ -88,8 +88,7 @@ export function useRecipeActions(hooks: RecipeActionHooks) {
         toasts.push(
           kept(t(ids.length ? 'actions.delete.done' : 'actions.delete.donePermanent', { name: recipeTitle(recipes[0]) }), days, ids),
           'success',
-          ids.length ? UNDO_TOAST_MS : 5000,
-          undoAction(ids),
+          { action: undoAction(ids) },
         )
         return true
       }
@@ -108,7 +107,7 @@ export function useRecipeActions(hooks: RecipeActionHooks) {
         : days && !ids.length
           ? t('recipes.delete.bulkDonePermanent', { count: deleted.length })
           : t('recipes.delete.bulkDone', { count: deleted.length })
-      toasts.push(kept(text, days, ids), failed.length ? 'warning' : 'success', ids.length ? UNDO_TOAST_MS : 7000, undoAction(ids))
+      toasts.push(kept(text, days, ids), failed.length ? 'warning' : 'success', { action: undoAction(ids) })
       return true
     } catch (error) {
       toasts.error(t('actions.delete.failed', { error: message(error) }))
@@ -304,7 +303,7 @@ export function useRecipeActions(hooks: RecipeActionHooks) {
   async function copySyntax(recipe: RecipeItem): Promise<void> {
     try {
       const syntax = await recipesApi.syntax(recipe.id)
-      if (await copyText(syntax)) toasts.success(t('workflow.syntaxCopied'))
+      if (await copyText(syntax)) toasts.brief(t('workflow.syntaxCopied'))
       else toasts.error(t('common.copyFailed'))
     } catch (error) {
       toasts.error(message(error))
@@ -321,7 +320,7 @@ export function useRecipeActions(hooks: RecipeActionHooks) {
       return false
     }
     return workflow.sendCode(syntax, mode, () =>
-      void copyText(syntax).then((ok) => (ok ? toasts.success(t('workflow.syntaxCopied')) : toasts.error(t('common.copyFailed')))),
+      void copyText(syntax).then((ok) => (ok ? toasts.brief(t('workflow.syntaxCopied')) : toasts.error(t('common.copyFailed')))),
     )
   }
 

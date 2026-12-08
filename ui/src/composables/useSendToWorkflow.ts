@@ -95,7 +95,7 @@ export function useSendToWorkflow() {
     const text = buildLoraCopyText(syntax, words, !!settings.value?.include_trigger_words)
     const ok = await copyText(text)
     // The include_trigger_words setting adds the words: say so, the copy icon alone means "syntax".
-    if (ok) toasts.success(t(text === syntax ? 'workflow.syntaxCopied' : 'workflow.syntaxWordsCopied'))
+    if (ok) toasts.brief(t(text === syntax ? 'workflow.syntaxCopied' : 'workflow.syntaxWordsCopied'))
     else toasts.error(t('common.copyFailed'))
     return ok
   }
@@ -118,7 +118,7 @@ export function useSendToWorkflow() {
 
   /** Sends a ready LoRA code to the chosen node(s); `copyFallback` is offered when that is impossible. */
   async function sendCode(code: string, mode: SendMode, copyFallback: () => void): Promise<boolean> {
-    const warnWithCopy = (message: string) => toasts.warning(message, { label: t('workflow.copySyntax'), run: copyFallback })
+    const warnWithCopy = (message: string) => toasts.warning(message, { action: { label: t('workflow.copySyntax'), run: copyFallback } })
     const registry = await readRegistry(warnWithCopy, t('workflow.noNodes'))
     if (!registry) return false
 
@@ -152,7 +152,7 @@ export function useSendToWorkflow() {
     await load()
     const code = items.map((item) => syntaxFor(item)).join(', ')
     return sendCode(code, mode, () =>
-      void copyText(code).then((ok) => (ok ? toasts.success(t('workflow.syntaxCopied')) : toasts.error(t('common.copyFailed')))),
+      void copyText(code).then((ok) => (ok ? toasts.brief(t('workflow.syntaxCopied')) : toasts.error(t('common.copyFailed')))),
     )
   }
 
@@ -171,7 +171,7 @@ export function useSendToWorkflow() {
     const name = item.model_name || item.file_name
     const value = target.kind === 'text' ? target.text : pickRelativePath(await createModelApi(prefix).relativePaths(item.file_name).catch(() => []), item)
     const warnWithCopy = (message: string) =>
-      toasts.warning(message, { label: t('common.copy'), run: () => void copyText(value).then((ok) => (ok ? toasts.success(t('common.copied')) : toasts.error(t('common.copyFailed')))) })
+      toasts.warning(message, { action: { label: t('common.copy'), run: () => void copyText(value).then((ok) => (ok ? toasts.brief(t('common.copied')) : toasts.error(t('common.copyFailed')))) } })
     const noNodes = target.kind === 'text' ? t('send.model.noPromptNodes') : t('send.model.noWidgetNodes', { widget: target.widget })
     const registry = await readRegistry(warnWithCopy, noNodes)
     if (!registry) return false
@@ -218,7 +218,7 @@ export function useSendToWorkflow() {
     if (skipped) toasts.warning(skipped)
     const code = syntax.code
     const warnWithCopy = (message: string) =>
-      toasts.warning(message, { label: t('stacks.copySyntax'), run: () => void copyText(code).then((ok) => (ok ? toasts.success(t('stacks.syntaxCopied')) : toasts.error(t('common.copyFailed')))) })
+      toasts.warning(message, { action: { label: t('stacks.copySyntax'), run: () => void copyText(code).then((ok) => (ok ? toasts.brief(t('stacks.syntaxCopied')) : toasts.error(t('common.copyFailed')))) } })
     const options: StackPickOptions = { mode: 'append', workflowName: '', tabCount: 1 }
     for (;;) {
       const registry = await readRegistry(warnWithCopy, t('workflow.noNodes'))

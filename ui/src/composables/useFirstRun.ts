@@ -91,7 +91,7 @@ async function followUps(): Promise<void> {
   }
   if (readStorage(TOUR_OFFERED_KEY) === null) {
     writeStorage(TOUR_OFFERED_KEY, '1')
-    useToasts().push(t('welcome.tour.toast'), 'info', 12000, { label: t('welcome.tour.action'), run: () => useHelpDialog().open('tour') })
+    useToasts().push(t('welcome.tour.toast'), 'info', { action: { label: t('welcome.tour.action'), run: () => useHelpDialog().open('tour') } })
   }
 }
 

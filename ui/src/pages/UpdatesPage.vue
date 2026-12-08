@@ -173,10 +173,7 @@ async function changeIgnore(change: IgnoreChange, label: { name: string; version
     toasts.success(text)
     return
   }
-  toasts.push(text, 'success', 10_000, {
-    label: t('updates.undo'),
-    run: () => void changeIgnore({ ...change, ignore: !change.ignore }, label, false),
-  })
+  toasts.success(text, { action: { label: t('updates.undo'), run: () => void changeIgnore({ ...change, ignore: !change.ignore }, label, false) } })
 }
 
 function onIgnore(group: UpdateGroup, candidate: UpdateCandidate, scope: 'version' | 'model'): void {

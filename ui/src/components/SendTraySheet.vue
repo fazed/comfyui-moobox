@@ -33,7 +33,7 @@ void useAppSettings().load()
 const code = computed(() => buildTrayCode(tray.entries.value, (item, strength) => workflow.syntaxFor(item, strength)))
 
 async function copyCode(): Promise<void> {
-  if (await copyText(code.value)) toasts.success(t('workflow.syntaxCopied'))
+  if (await copyText(code.value)) toasts.brief(t('workflow.syntaxCopied'))
   else toasts.error(t('common.copyFailed'))
 }
 

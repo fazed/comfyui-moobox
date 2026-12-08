@@ -56,7 +56,7 @@ export function useSendTray() {
       })
     entries.value = [...entries.value, ...fresh]
     const message = fresh.length ? t('tray.added', { count: fresh.length, total: entries.value.length }) : t('tray.alreadyAdded')
-    toasts.push(message, fresh.length ? 'success' : 'info', 5000, { label: t('tray.open'), run: () => (open.value = true) })
+    toasts.push(message, fresh.length ? 'success' : 'info', { action: { label: t('tray.open'), run: () => (open.value = true) } })
     return fresh.length
   }
 

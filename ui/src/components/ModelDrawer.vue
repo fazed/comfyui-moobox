@@ -496,7 +496,7 @@ watch(
 )
 
 async function copy(text: string): Promise<void> {
-  if (await copyText(text)) toasts.success(t('common.copied'))
+  if (await copyText(text)) toasts.brief(t('common.copied'))
   else toasts.error(t('common.copyFailed'))
 }
 
@@ -513,7 +513,7 @@ async function save(updates: Partial<ModelItem>): Promise<boolean> {
 
 async function saveNotes(): Promise<void> {
   savingNotes.value = true
-  if (await save({ notes: notes.value })) toasts.success(t('common.saved'))
+  if (await save({ notes: notes.value })) toasts.brief(t('common.saved'))
   savingNotes.value = false
 }
 
@@ -572,7 +572,7 @@ async function finishEdit(): Promise<void> {
   savingField.value = false
   if (saved) {
     editing.value = null
-    toasts.success(t('common.saved'))
+    toasts.brief(t('common.saved'))
   }
 }
 
@@ -612,7 +612,7 @@ async function savePrecision(value: string): Promise<void> {
     const result = await props.api.saveMetadata(props.item.file_path, { quantization: value.trim() || null })
     emit('updated', { ...props.item, quantization: result.quantization ?? null, quantization_source: result.quantization_source ?? null })
     editing.value = null
-    toasts.success(t('common.saved'))
+    toasts.brief(t('common.saved'))
   } catch (error) {
     toasts.error((error as Error).message)
   } finally {
@@ -661,7 +661,7 @@ async function openLocation(): Promise<void> {
     if (result.mode === 'clipboard' && result.path) {
       const copied = await copyText(result.path)
       toasts.push(copied ? t('examples.pathCopied') : t('examples.pathIs', { path: result.path }))
-    } else toasts.push(t('examples.folderOpened'))
+    } else toasts.brief(t('examples.folderOpened'))
   } catch (error) {
     toasts.error(t('examples.openFailed', { error: (error as Error).message }))
   }
@@ -673,7 +673,7 @@ async function openSidecarLocation(): Promise<void> {
     if (result.mode === 'clipboard' && result.path) {
       const copied = await copyText(result.path)
       toasts.push(copied ? t('examples.pathCopied') : t('examples.pathIs', { path: result.path }))
-    } else toasts.push(t('examples.folderOpened'))
+    } else toasts.brief(t('examples.folderOpened'))
   } catch (error) {
     toasts.error(t('examples.openFailed', { error: (error as Error).message }))
   }
