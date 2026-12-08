@@ -107,13 +107,19 @@ class BackupCase(LibraryTestCase):
         self.assertEqual(response.status, 200, data[:200])
         return response, data
 
-    async def restore(self, data, headers=None, field="archive"):
-        form = FormData()
-        form.add_field(field, data, filename="backup.zip", content_type="application/zip")
-        response = await self.client.post("/api/lm/backup/import", data=form, headers={**UI, **(headers or {})})
-        body = await response.json(content_type=None)
-        if response.status == 200:  # a restore starts a rescan; the next one is refused with 409 until it ends
-            await until(lambda: self.backups.active() is None)
+    async def restore(self, data, headers=None, field="archive", busy_ok=False):
+        """Import the archive. A restore ends with a rescan of its own that can begin a moment later, and one asked for meanwhile is refused with
+        409; unless the test is about that refusal (`busy_ok`), the import is asked again until it is accepted."""
+        async def attempt():
+            form = FormData()
+            form.add_field(field, data, filename="backup.zip", content_type="application/zip")
+            response = await self.client.post("/api/lm/backup/import", data=form, headers={**UI, **(headers or {})})
+            return response, await response.json(content_type=None)
+        response, body = await attempt()
+        deadline = time.monotonic() + 30
+        while not busy_ok and response.status == 409 and body.get("code") == "busy" and time.monotonic() < deadline:
+            await asyncio.sleep(0.05)
+            response, body = await attempt()
         return response, body
 
     def sql(self, statement, values=()):
@@ -479,14 +485,14 @@ class RestoreTests(BackupCase):
         self.hold()
         scan = asyncio.create_task(self.get("/api/lm/loras/scan"))
         await until(self.context.library._scanning)
-        response, body = await self.restore(data)
+        response, body = await self.restore(data, busy_ok=True)
         self.release()
         await scan
         self.assertEqual((response.status, body["code"]), (409, case("import while a scan runs")["body"]["code"]))
         self.assertEqual(self.snapshot_names(), [])
         before = self.fingerprint()
         self.context.downloads.live["q1"] = Live()
-        response, body = await self.restore(data)
+        response, body = await self.restore(data, busy_ok=True)
         del self.context.downloads.live["q1"]
         self.assertEqual((response.status, body["code"]), (409, "busy"))
         self.assertEqual(self.fingerprint(), before)
