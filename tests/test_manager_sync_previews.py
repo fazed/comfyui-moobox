@@ -88,6 +88,11 @@ class FetchMissingPreviews(SyncCase):
         self.assertEqual(body["updated"], 1)
         self.assertEqual(self.sidecar("fennec_style_v2")["preview_url"], self.L + "/fennec_style_v2.jpeg")
 
+    async def test_an_original_with_a_generic_content_type_is_named_by_its_extension(self):
+        self.fake.expect("version_by_id_2002", preview("original=true/first.jpeg", content_type="binary/octet-stream"), "version_by_id_2001")
+        self.assertEqual((await self.post(ROUTE, {}))[1]["updated"], 1)
+        self.assertEqual(self.sidecar("fennec_style_v2")["preview_url"], self.L + "/fennec_style_v2.jpeg")
+
     async def test_429_waits_and_resumes(self):
         shots = []
         real = self.clock.sleep

@@ -421,6 +421,7 @@ class SyncService:
         if parts.scheme.lower() != "https" or not parts.hostname:
             return None
         deadline = self.requester.clock() + PREVIEW_TIMEOUT
+        named = parts.path.rsplit(".", 1)[-1].lower()
         try:
             for hop in range(netfetch.MAX_REDIRECTS + 1):
                 status, reply = await self.requester.send(urlsplit(url).hostname, "GET", url, priority=priority, timeout=max(1.0, deadline - self.requester.clock()),
@@ -434,7 +435,11 @@ class SyncService:
             return None
         if status != 200 or not reply.body:
             return None
-        return (reply.headers.get("content-type") or "").split(";")[0].strip().lower(), reply.body
+        kind = (reply.headers.get("content-type") or "").split(";")[0].strip().lower()
+        if kind == "binary/octet-stream":
+            # The image CDN answers the originals as a generic type; the file name then says what it is.
+            kind = next((known for known, extension in PREVIEW_EXTENSIONS.items() if extension == named.replace("jpg", "jpeg")), kind)
+        return kind, reply.body
 
     async def preview_redirect(self, url: str) -> None:
         """The image hosts redirect to their storage host: followed to https on public addresses only (a proxy resolves the name itself)."""
