@@ -114,6 +114,16 @@ class SafetyTests(FileopsCase):
         self.assertFalse((self.lib / "alpha.v2.safetensors").exists())
         self.assertEqual({name: after.get(f"loras/.lm-pending-delete") for name in v2}.keys(), v2.keys())
 
+    async def test_the_poster_goes_with_its_model(self):
+        (self.lib / "alpha.poster.jpeg").write_bytes(b"still")
+        await self.post("loras/rename", {"file_path": "{L}/alpha.safetensors", "new_file_name": "omega"})
+        self.assertEqual((self.lib / "omega.poster.jpeg").read_bytes(), b"still")
+        await self.post("loras/move_model", {"file_path": "{L}/omega.safetensors", "target_path": "{L}/chars"})
+        self.assertEqual((self.lib / "chars" / "omega.poster.jpeg").read_bytes(), b"still")
+        response, body = await self.post("loras/delete", {"file_path": "{L}/chars/omega.safetensors"})
+        self.assertEqual(response.status, 200, body)
+        self.assertEqual(sorted(path.name for path in (self.lib / "chars").glob("omega.*")), [])
+
 
 class SequenceTests(FileopsCase):
     async def run_sequence(self, name):

@@ -15,8 +15,11 @@ from dataclasses import dataclass
 RENAME_RETRY_SECONDS = 1.0
 WINDOWS = sys.platform == "win32"
 SIDECAR_SUFFIX = ".metadata.json"
+# The still of a video preview, for the <img> of the node pickers; last, so the manager keeps showing the video.
+POSTER_SUFFIX = ".poster.jpeg"
 PREVIEW_SUFFIXES = (".preview.jpeg", ".preview.jpg", ".preview.png", ".preview.webp", ".jpeg", ".jpg", ".png", ".webp",
-                    ".preview.gif", ".gif", ".preview.mp4", ".mp4", ".preview.webm", ".webm")
+                    ".preview.gif", ".gif", ".preview.mp4", ".mp4", ".preview.webm", ".webm", POSTER_SUFFIX)
+VIDEO_SUFFIXES = (".mp4", ".webm")
 MODES = ("alongside", "centralized")
 MARKER = "moobox-sidecars.json"
 MARKER_APP = "moobox-lm"
@@ -151,6 +154,11 @@ def sidecar_source(model_path: str, layout: Layout) -> str:
 
 def preview_target(model_path: str, extension: str, layout: Layout) -> str:
     return companion_path(model_path, extension, layout)
+
+
+def has_poster(model_path: str, layout: Layout) -> bool:
+    name = os.path.splitext(os.path.basename(model_path))[0] + POSTER_SUFFIX
+    return any(os.path.isfile(os.path.join(directory, name)) for directory in companion_dirs(model_path, layout))
 
 
 def preview_names(stem: str) -> list[str]:

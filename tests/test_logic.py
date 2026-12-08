@@ -395,6 +395,7 @@ class ModelPreviewTests(unittest.TestCase):
         self.assertEqual(preview_file("/m/a.safetensors", files.__contains__), "/m/a.preview.png")
         self.assertEqual(preview_file("/m/sub/b.ckpt", {"/m/sub/b.webp"}.__contains__), "/m/sub/b.webp")
         self.assertIsNone(preview_file("/m/c.safetensors", files.__contains__))
+        self.assertEqual(preview_file("/m/v.safetensors", {"/m/v.mp4", "/m/v.poster.jpeg"}.__contains__), "/m/v.poster.jpeg")
 
     def test_only_listed_names_pass_the_boundary(self):
         names = ["a.safetensors", "sub\\b.safetensors"]

@@ -2,11 +2,14 @@
 import asyncio
 import unittest
 
+from library_support import fixture
 from manager.fakes import Reply, preview
-from sync_support import SyncCase
+from sync_support import A, SyncCase
 
 ROUTE = "loras/fetch-missing-previews"
 BLOB = "https://blobs.example.net/file/public/first.jpeg"
+VERSION = fixture("civitai_api_responses.json", "civitai")["exchanges"]["version_by_hash_a"]["body"]
+POSTER = "https://image.civitai.com/example/22222222-2222-4222-8222-222222222222/anim=false,width=450/second.mp4"
 EDITED = {"file_name": "fennec_style_v2", "model_name": "My Fennec", "base_model": "Illustrious", "tags": ["fox", "ears"], "notes": "keep me",
           "civitai": {"id": 2002, "modelId": 1001, "trainedWords": ["fennec"]}, "from_civitai": True, "preview_url": "", "preview_nsfw_level": 0}
 
@@ -147,6 +150,62 @@ class FetchMissingPreviews(SyncCase):
         response, body = await self.post("workflows/fetch-missing-previews", {})
         self.assertEqual(response.status, 404)
         self.assertEqual(self.fake.requests, [])
+
+
+class VideoPosters(SyncCase):
+    """A model whose only preview is a video gets a still as `<stem>.poster.jpeg` for the node pickers; the video stays its preview."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        (self.lib / "fennec_style_v2.jpeg").unlink()
+        (self.lib / "fennec_style_v2.mp4").write_bytes(b"video")
+        self.before = self.sidecar("fennec_style_v2")
+        await self.rescan()
+
+    async def test_the_still_of_the_video_is_stored_as_the_poster(self):
+        self.assertEqual((await self.post(ROUTE, {"dry_run": True}))[1], {"success": True, "total": 1})
+        self.sync.resolver = lambda host: ["93.184.216.34"]
+        self.fake.expect("version_by_id_2002", Reply(301, b"", {"Location": BLOB}, POSTER), preview("blobs.example.net"))
+        body = (await self.post(ROUTE, {}))[1]
+        self.assertEqual((body["total"], body["updated"], body["failure_count"]), (1, 1, 0))
+        self.assertEqual(self.urls(), ["GET https://civitai.com/api/v1/model-versions/2002", f"GET {POSTER}", f"GET {BLOB}"])
+        self.assertTrue((self.lib / "fennec_style_v2.poster.jpeg").read_bytes().startswith(b"\xff\xd8"))
+        self.assertEqual((self.lib / "fennec_style_v2.mp4").read_bytes(), b"video")
+        self.assertEqual(self.sidecar("fennec_style_v2"), self.before)
+        await self.rescan()
+        self.assertIn("fennec_style_v2.mp4&", (await self.listed("fennec_style_v2"))["preview_url"])
+        self.assertEqual((await self.post(ROUTE, {"dry_run": True}))[1]["total"], 0)
+
+    async def test_a_video_without_the_original_segment_takes_the_first_image(self):
+        version = {**VERSION, "images": [{**VERSION["images"][1], "url": "https://image.civitai.com/example/clip.mp4"}, VERSION["images"][0]]}
+        self.fake.expect(Reply(200, version, url_has="model-versions/2002"), preview("original=true/first.jpeg"))
+        self.assertEqual((await self.post(ROUTE, {}))[1]["updated"], 1)
+        self.assertTrue((self.lib / "fennec_style_v2.poster.jpeg").is_file())
+
+    async def test_only_an_image_answer_becomes_a_poster(self):
+        self.fake.expect("version_by_id_2002", preview(POSTER, content_type="video/mp4"))
+        body = (await self.post(ROUTE, {}))[1]
+        self.assertEqual((body["updated"], body["failure_count"]), (0, 1))
+        self.assertEqual(sorted(path.name for path in self.lib.glob("fennec_style_v2.*")), ["fennec_style_v2.metadata.json", "fennec_style_v2.mp4", "fennec_style_v2.safetensors"])
+
+    async def test_a_still_preview_gets_no_poster(self):
+        (self.lib / "fennec_style_v2.mp4").unlink()
+        (self.lib / "fennec_style_v2.webp").write_bytes(b"still")
+        await self.rescan()
+        self.assertEqual((await self.post(ROUTE, {"dry_run": True}))[1]["total"], 0)
+        self.fake.expect("version_by_hash_a", "model_1001")
+        self.assertTrue((await self.post("loras/fetch-civitai", {"file_path": self.path("fennec_style_v2")}))[1]["success"])
+        self.assertFalse((self.lib / "fennec_style_v2.poster.jpeg").exists())
+
+    async def test_the_metadata_refresh_adds_the_poster_once(self):
+        refresh = {"file_paths": [self.path("fennec_style_v2")]}
+        self.fake.expect(Reply(200, [VERSION], url_has="model-versions/by-hash", json=[A]), "model_1001", preview(POSTER))
+        self.assertEqual((await self.post("loras/refresh-civitai-metadata", refresh))[1]["updated"], 1)
+        self.assertTrue((self.lib / "fennec_style_v2.poster.jpeg").is_file())
+        self.assertNotIn("poster", self.sidecar("fennec_style_v2").get("preview_url", ""))
+        self.fake.expect(Reply(200, [VERSION], url_has="model-versions/by-hash", json=[A]), "model_1001")
+        self.assertEqual((await self.post("loras/refresh-civitai-metadata", refresh))[1]["updated"], 1)
+        self.assertFalse(self.fake.script)
 
 
 if __name__ == "__main__":

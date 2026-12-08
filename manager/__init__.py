@@ -28,7 +28,7 @@ from .core.usage import UsageService
 from .core.service import LibraryService
 from .core.sync import SyncService
 from .core.settings import SettingsStore
-from .core.sidecar import PACK_DIR, companion_dirs, preview_names, sidecar_source
+from .core.sidecar import PACK_DIR, VIDEO_SUFFIXES, companion_dirs, preview_names, sidecar_source
 from .core.sidecar_migration import SidecarService
 from .core.stacks import StackService
 from .core.wildcards import WildcardService
@@ -139,13 +139,14 @@ def active_wildcards() -> Mapping[str, list[str]] | None:
 
 
 def preview_of(model_path: str) -> str | None:
-    """The preview file of a model where the manager keeps it (its central folder in centralized mode, else next to the model); None without the manager or a preview. Blocking."""
+    """The picture of a model where the manager keeps it (its central folder in centralized mode, else next to the model); None without the manager or a picture. Videos are skipped: the nodes show the file in an <img>. Blocking."""
     if _installed is None:
         return None
     library = _installed.library
     layout = library.layout(library.settings.current())
     stem = os.path.splitext(os.path.basename(model_path))[0]
-    return next((path for directory in companion_dirs(model_path, layout) for path in (os.path.join(directory, name) for name in preview_names(stem)) if os.path.isfile(path)), None)
+    names = [name for name in preview_names(stem) if not name.endswith(VIDEO_SUFFIXES)]
+    return next((path for directory in companion_dirs(model_path, layout) for path in (os.path.join(directory, name) for name in names) if os.path.isfile(path)), None)
 
 
 def sidecar_of(model_path: str) -> str | None:

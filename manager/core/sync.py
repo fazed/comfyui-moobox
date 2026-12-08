@@ -23,7 +23,7 @@ from .provider import (BULK, CONTROL, INTERACTIVE, PREVIEW_MAX_BYTES, PREVIEW_TI
                        ProviderError, Requester, proxy_url, recognise_url)
 from .service import LibraryService
 from .settings import SettingsError
-from .sidecar import DetailError, atomic_write, prepare, preview_target, read_strict, sidecar_source
+from .sidecar import POSTER_SUFFIX, VIDEO_SUFFIXES, DetailError, atomic_write, has_poster, prepare, preview_target, read_strict, sidecar_source
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +32,7 @@ BATCH = 100
 ALLOWED_TYPES = {"loras": ("LORA", "LoCon", "DoRA"), "checkpoints": ("Checkpoint",), "embeddings": ("TextualInversion",)}
 EXPECTED_TYPE = {"loras": "LORA", "checkpoints": "Checkpoint", "embeddings": "TextualInversion"}
 PREVIEW_EXTENSIONS = {"image/jpeg": "jpeg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "video/mp4": "mp4", "video/webm": "webm"}
+POSTER_TYPES = ("image/jpeg", "image/png", "image/webp")
 STOPPED = {"rate_limited": "rate_limited", "unavailable": "offline", "unauthorized": "unauthorized", "bad_answer": "error"}
 STOP_TEXT = {"rate_limited": "Stopped: Civitai is rate limiting requests.", "offline": "Stopped: Civitai could not be reached.",
              "unauthorized": "Stopped: Civitai refused the request; check the Civitai API key in Settings.", "error": "Stopped: Civitai answered with an error."}
@@ -40,7 +41,9 @@ VERSION_IMAGE_KEYS = ("url", "type", "nsfwLevel")
 CANDIDATES = ("FROM models m WHERE m.library = ? AND m.exclude = 0 AND m.skip_refresh = 0 AND m.civ_id IS NULL AND m.meta_source IN ('', 'civitai_api', 'civarchive') "
               "AND NOT (m.last_checked IS NOT NULL AND m.last_checked > ? AND (m.from_civ = 0 OR m.civ_deleted = 1)) "
               "AND NOT (m.sha256 != '' AND EXISTS (SELECT 1 FROM misses x WHERE x.sha256 = m.sha256 AND x.checked_at > ?)) ORDER BY m.path_lower")
-NO_PREVIEW = "SELECT * FROM models WHERE library = ? AND exclude = 0 AND preview_path = '' AND civ_id IS NOT NULL ORDER BY path_lower"
+# No preview, or a video one that may still lack its poster.
+PREVIEW_TARGETS = ("SELECT * FROM models WHERE library = ? AND exclude = 0 AND civ_id IS NOT NULL "
+                   "AND (preview_path = '' OR lower(preview_path) LIKE '%.mp4' OR lower(preview_path) LIKE '%.webm') ORDER BY path_lower")
 REFRESHABLE = "SELECT * FROM models WHERE library = ? AND exclude = 0 AND skip_refresh = 0 AND civ_id IS NOT NULL ORDER BY path_lower"
 MODEL_LIBRARIES = ("loras", "checkpoints", "embeddings", "other")
 # One metadata refresh at a time, whatever libraries it covers.
@@ -366,7 +369,54 @@ class SyncService:
         if not images:
             return None
         entry = next((image for image in images if image.get("type") == "image"), images[0])
-        url = entry["url"]
+        got = await self.download_image(entry["url"], priority)
+        kind = PREVIEW_EXTENSIONS.get(got[0]) if got else None
+        if not kind:
+            log.info("The preview of %s could not be downloaded.", row["stem"])
+            return None
+        layout = await self.detail.layout()
+        target = preview_target(row["file_path"], f".{kind}", layout)
+        try:
+            await asyncio.to_thread(prepare, row["file_path"], layout)
+            await asyncio.to_thread(atomic_write, target, got[1])
+        except OSError:
+            log.info("The preview of %s could not be stored.", row["stem"])
+            return None
+        level = entry.get("nsfwLevel")
+        return target, level if isinstance(level, int) and not isinstance(level, bool) else 0
+
+    async def fetch_poster(self, row, version: dict, priority: int) -> bool:
+        """A still of a video preview as `<stem>.poster.jpeg`, for the <img> of the node pickers; only when the model has none yet. The video,
+        the sidecar and the model stay untouched; any failure just leaves the model without."""
+        if not row["preview_path"].lower().endswith(VIDEO_SUFFIXES):
+            return False
+        layout = await self.detail.layout()
+        if await asyncio.to_thread(has_poster, row["file_path"], layout):
+            return False
+        images = preview_images(version)
+        video = next((image for image in images if image.get("type") == "video"), None)
+        if video and "/original=true/" in video["url"]:
+            # The image CDN answers a resized still of the video for these options.
+            url = video["url"].replace("/original=true/", "/anim=false,width=450/", 1)
+        else:
+            still = next((image for image in images if image.get("type") == "image"), None)
+            if still is None:
+                return False
+            url = still["url"]
+        got = await self.download_image(url, priority)
+        if not got or got[0] not in POSTER_TYPES:
+            log.info("The poster of %s could not be downloaded.", row["stem"])
+            return False
+        try:
+            await asyncio.to_thread(prepare, row["file_path"], layout)
+            await asyncio.to_thread(atomic_write, preview_target(row["file_path"], POSTER_SUFFIX, layout), got[1])
+        except OSError:
+            log.info("The poster of %s could not be stored.", row["stem"])
+            return False
+        return True
+
+    async def download_image(self, url: str, priority: int) -> tuple[str, bytes] | None:
+        """(content type, body) of an https file of an image host after its redirects; None when it did not download."""
         parts = urlsplit(url)
         if parts.scheme.lower() != "https" or not parts.hostname:
             return None
@@ -381,22 +431,10 @@ class SyncService:
                 url = urljoin(url, location)
                 await self.preview_redirect(url)
         except (ProviderError, DetailError):
-            log.info("The preview of %s could not be downloaded.", row["stem"])
             return None
-        kind = PREVIEW_EXTENSIONS.get((reply.headers.get("content-type") or "").split(";")[0].strip().lower()) if status == 200 else None
-        if not kind or not reply.body:
-            log.info("The preview of %s could not be downloaded.", row["stem"])
+        if status != 200 or not reply.body:
             return None
-        layout = await self.detail.layout()
-        target = preview_target(row["file_path"], f".{kind}", layout)
-        try:
-            await asyncio.to_thread(prepare, row["file_path"], layout)
-            await asyncio.to_thread(atomic_write, target, reply.body)
-        except OSError:
-            log.info("The preview of %s could not be stored.", row["stem"])
-            return None
-        level = entry.get("nsfwLevel")
-        return target, level if isinstance(level, int) and not isinstance(level, bool) else 0
+        return (reply.headers.get("content-type") or "").split(";")[0].strip().lower(), reply.body
 
     async def preview_redirect(self, url: str) -> None:
         """The image hosts redirect to their storage host: followed to https on public addresses only (a proxy resolves the name itself)."""
@@ -407,8 +445,9 @@ class SyncService:
             netfetch.check_addresses(await asyncio.to_thread(self.resolver, host))
 
     async def store(self, library: str, row, found: Found, sha: str | None, computed: bool, priority: int, keep_edited: bool = False) -> None:
-        """The preview, then one merged sidecar write; the cache row follows in the same step. `keep_edited`: see merge.merge_record."""
+        """The preview (or the poster of a video preview), then one merged sidecar write; the cache row follows in the same step. `keep_edited`: see merge.merge_record."""
         preview = await self.fetch_preview(row, found.version, priority)
+        await self.fetch_poster(row, found.version, priority)
         defaults = merge.new_sidecar_defaults(row["file_path"], row["size"], row["mtime_ns"] / 1e9, None if library == "loras" else row["sub_type"],
                                               preview[0] if preview else row["preview_path"] or "")
         stamp = self.now()
@@ -767,11 +806,13 @@ class SyncService:
         run.processed += 1
 
     async def preview_targets(self, library: str, body: dict) -> list:
-        """The models without a preview whose Civitai version is known: all of the library, or those named in `file_paths`."""
+        """The models without a preview, or with a video preview but no poster, whose Civitai version is known: all of the library, or those named in `file_paths`."""
         paths = body.get("file_paths")
         if paths is not None and (not isinstance(paths, list) or not all(isinstance(path, str) and path.strip() for path in paths)):
             raise invalid("file_paths must be a list of model paths.")
-        rows = await self.library.read(lambda connection: connection.execute(NO_PREVIEW, (library,)).fetchall())
+        rows = await self.library.read(lambda connection: connection.execute(PREVIEW_TARGETS, (library,)).fetchall())
+        layout = await self.detail.layout()
+        rows = await asyncio.to_thread(lambda: [row for row in rows if not row["preview_path"] or not has_poster(row["file_path"], layout)])
         if paths is None:
             return rows
         key = str.casefold if FOLDED else str
@@ -808,15 +849,21 @@ class SyncService:
             run.processed += 1
 
     async def store_preview(self, run: Run, row, version: dict | None) -> None:
-        """Writes only the preview and the version rating; a gone version or an image that did not download counts as failed."""
+        """Writes only the preview and the version rating, or for a video preview only its poster; a gone version or an image that did not download counts as failed."""
         try:
             async with self.file_lock(row["file_path"]):
-                preview = await self.fetch_preview(row, version, BULK) if version else None
-                if preview:
-                    await self.detail.edit(row, lambda data: ({**merge.fill_rating(data, version), "preview_url": preview[0], "preview_nsfw_level": preview[1]}, {}))
+                if not version:
+                    done = False
+                elif row["preview_path"]:
+                    done = await self.fetch_poster(row, version, BULK)
+                else:
+                    preview = await self.fetch_preview(row, version, BULK)
+                    if preview:
+                        await self.detail.edit(row, lambda data: ({**merge.fill_rating(data, version), "preview_url": preview[0], "preview_nsfw_level": preview[1]}, {}))
+                    done = bool(preview)
         except DetailError:
-            preview = None
-        if preview:
+            done = False
+        if done:
             run.updated += 1
         else:
             run.failure += 1

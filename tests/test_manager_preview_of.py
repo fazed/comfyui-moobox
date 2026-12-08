@@ -44,6 +44,20 @@ class PreviewOfTest(unittest.TestCase):
         with installed(self.layout):
             self.assertEqual(Path(manager.preview_of(self.model)), self.mirror / "a.preview.webp")
 
+    def test_video_previews_are_skipped_for_the_img_of_a_node(self):
+        (self.mirror / "a.preview.mp4").write_bytes(b"x")
+        (self.root / "a.webm").write_bytes(b"x")
+        with installed(self.layout):
+            self.assertIsNone(manager.preview_of(self.model))
+            (self.root / "a.jpg").write_bytes(b"x")
+            self.assertEqual(Path(manager.preview_of(self.model)), self.root / "a.jpg")
+
+    def test_the_poster_of_a_video_preview(self):
+        (self.mirror / "a.preview.mp4").write_bytes(b"x")
+        (self.mirror / "a.poster.jpeg").write_bytes(b"x")
+        with installed(self.layout):
+            self.assertEqual(Path(manager.preview_of(self.model)), self.mirror / "a.poster.jpeg")
+
     def test_none_without_a_preview(self):
         with installed(self.layout):
             self.assertIsNone(manager.preview_of(self.model))

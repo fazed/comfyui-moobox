@@ -173,7 +173,7 @@ def is_anima(keys) -> bool:
     return False
 
 
-PREVIEW_SUFFIXES = (".preview.jpeg", ".preview.jpg", ".preview.png", ".preview.webp", ".jpeg", ".jpg", ".png", ".webp")
+PREVIEW_SUFFIXES = (".preview.jpeg", ".preview.jpg", ".preview.png", ".preview.webp", ".jpeg", ".jpg", ".png", ".webp", ".poster.jpeg")
 
 
 def preview_file(path: str, exists) -> str | None:

@@ -260,7 +260,8 @@ The tag list is loaded the first time you type in such a field, not on page load
 - **Load Checkpoint (MooBox)**: runs ComfyUI's Load Checkpoint and has the same outputs. Click the
   model field for a list with a preview picture per checkpoint; type to filter (every word must
   match, folders count), Up/Down and Enter choose, Esc closes. The preview is the picture next to
-  the model file (`name.preview.png`, `name.jpg`, ...); hovering a row, or the picture in the node, shows it larger, and a model without one shows an empty frame and no large preview. The saved value is ComfyUI's own file name,
+  the model file (`name.preview.png`, `name.jpg`, ...); a video preview is skipped and the still `name.poster.jpeg` is shown instead, which
+  MooBox LM's Fetch previews and metadata refresh download from Civitai for such a model; hovering a row, or the picture in the node, shows it larger, and a model without one shows an empty frame and no large preview. The saved value is ComfyUI's own file name,
   so workflows and API prompts are the same as with the native node (`ckpt_name`). With MooBox LM
   running, the grid button opens a picker with a folder and a flat view, search, a larger preview,
   the base model and **Recent** (kept in the browser). Without MooBox LM (`MOOBOX_MANAGER=0`) the
