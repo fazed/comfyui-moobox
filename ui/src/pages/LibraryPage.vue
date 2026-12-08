@@ -633,7 +633,7 @@ async function toggleFavorite(item: ModelItem): Promise<void> {
     onUpdated({ ...item, favorite: next })
     toasts.success(t(next ? 'detail.favoriteOn' : 'detail.favoriteOff'))
   } catch (error) {
-    toasts.error((error as Error).message)
+    toasts.error(t('common.saveFailed', { error: (error as Error).message }))
   }
 }
 

@@ -238,7 +238,7 @@ export function useRecipeActions(hooks: RecipeActionHooks) {
       toasts.success(t('recipes.reconnect.restored'))
       return true
     } catch (error) {
-      toasts.error(message(error))
+      toasts.error(t('recipes.reconnect.restoreFailed', { error: message(error) }))
       return false
     }
   }
@@ -306,7 +306,7 @@ export function useRecipeActions(hooks: RecipeActionHooks) {
       if (await copyText(syntax)) toasts.brief(t('workflow.syntaxCopied'))
       else toasts.error(t('common.copyFailed'))
     } catch (error) {
-      toasts.error(message(error))
+      toasts.error(t('workflow.syntaxFailed', { error: message(error) }))
     }
   }
 
@@ -316,7 +316,7 @@ export function useRecipeActions(hooks: RecipeActionHooks) {
     try {
       syntax = await recipesApi.syntax(recipe.id)
     } catch (error) {
-      toasts.error(message(error))
+      toasts.error(t('workflow.syntaxFailed', { error: message(error) }))
       return false
     }
     return workflow.sendCode(syntax, mode, () =>
@@ -333,7 +333,7 @@ export function useRecipeActions(hooks: RecipeActionHooks) {
       const reason = error instanceof ApiError ? (error.payload as { error?: string } | null)?.error : undefined
       if (reason === 'no_workflow') toasts.warning(t('recipes.workflow.none'))
       else if (reason === 'Standalone Mode Active') toasts.warning(t('workflow.standalone'))
-      else toasts.error(message(error))
+      else toasts.error(t('recipes.workflow.failed', { error: message(error) }))
       return false
     }
   }

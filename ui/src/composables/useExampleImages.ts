@@ -254,7 +254,7 @@ export function useExampleDownload() {
       await refresh()
       if (status.value.downloading) watchProgress()
     } catch (err) {
-      toasts.error((err as Error).message)
+      toasts.error(t('examples.controlFailed', { error: (err as Error).message }))
     } finally {
       actionBusy.value = false
     }

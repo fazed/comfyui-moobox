@@ -506,7 +506,7 @@ async function save(updates: Partial<ModelItem>): Promise<boolean> {
     emit('updated', { ...props.item, ...updates })
     return true
   } catch (error) {
-    toasts.error((error as Error).message)
+    toasts.error(t('common.saveFailed', { error: (error as Error).message }))
     return false
   }
 }
@@ -599,7 +599,7 @@ async function addTriggerWord(raw = newWord.value): Promise<void> {
     emit('updated', { ...props.item, civitai: { ...props.item.civitai, trainedWords: next } })
     newWord.value = ''
   } catch (error) {
-    toasts.error((error as Error).message)
+    toasts.error(t('common.saveFailed', { error: (error as Error).message }))
   } finally {
     savingField.value = false
   }
@@ -614,7 +614,7 @@ async function savePrecision(value: string): Promise<void> {
     editing.value = null
     toasts.brief(t('common.saved'))
   } catch (error) {
-    toasts.error((error as Error).message)
+    toasts.error(t('common.saveFailed', { error: (error as Error).message }))
   } finally {
     savingField.value = false
   }
@@ -649,7 +649,7 @@ async function calculateHash(): Promise<void> {
     if (result.sha256) emit('updated', { ...props.item, sha256: result.sha256.toLowerCase() })
     toasts.success(t('detail.hashCalculated'))
   } catch (error) {
-    toasts.error((error as Error).message)
+    toasts.error(t('detail.hashFailed', { error: (error as Error).message }))
   } finally {
     hashing.value = false
   }
@@ -691,7 +691,7 @@ async function toggleIgnore(): Promise<void> {
     toasts.success(t(ignore ? 'detail.updatesIgnored' : 'detail.updatesTracked'))
     void updatesSummary.refreshLikelyCounts({ force: true })
   } catch (error) {
-    toasts.error((error as Error).message)
+    toasts.error(t('detail.updatesIgnoreFailed', { error: (error as Error).message }))
   } finally {
     ignoring.value = false
   }

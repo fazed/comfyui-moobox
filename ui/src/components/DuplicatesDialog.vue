@@ -56,7 +56,7 @@ async function loadConflicts(): Promise<void> {
   try {
     conflicts.value = await props.api.filenameConflicts()
   } catch (error) {
-    toasts.error((error as Error).message)
+    toasts.error(t('duplicates.conflictsFailed', { error: (error as Error).message }))
   } finally {
     conflictsLoaded.value = true
   }

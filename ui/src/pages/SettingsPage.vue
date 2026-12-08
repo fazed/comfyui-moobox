@@ -205,7 +205,7 @@ async function openSettingsFolder(): Promise<void> {
       toasts.push(ok ? t('examples.pathCopied') : t('examples.pathIs', { path: result.path }))
     } else toasts.brief(t('examples.folderOpened'))
   } catch (err) {
-    toasts.error((err as Error).message)
+    toasts.error(t('examples.openFailed', { error: (err as Error).message }))
   }
 }
 

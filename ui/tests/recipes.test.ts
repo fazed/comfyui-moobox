@@ -557,6 +557,22 @@ describe('recipe actions', () => {
     await expect(actions.reconnect(recipe('a'), 1, ' ')).resolves.toMatchObject({ ok: false })
   })
 
+  it('a failed request says what could not be done, not only the server text', async () => {
+    const actions = useRecipeActions(hooks())
+    const failed = () => fetchMock.mockResolvedValueOnce(json({ error: 'boom' }, 500))
+    failed()
+    await actions.restore(recipe('a'), 1)
+    failed()
+    await actions.copySyntax(recipe('a'))
+    failed()
+    await actions.sendWorkflow(recipe('a'))
+    expect(toasts.toasts.value.map((toast) => [toast.kind, toast.message])).toEqual([
+      ['error', 'Could not restore the LoRA: boom'],
+      ['error', 'Could not read the LoRA syntax: boom'],
+      ['error', 'Could not send the workflow: boom'],
+    ])
+  })
+
   it('move reports success per recipe and reloads', async () => {
     const h = hooks()
     const actions = useRecipeActions(h)

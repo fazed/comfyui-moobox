@@ -259,7 +259,7 @@ export function useStacks() {
       toasts.success(t('stacks.duplicated', { name: copy.name }))
       return copy
     } catch (err) {
-      toasts.error((err as Error).message)
+      toasts.error(t('stacks.duplicateFailed', { error: (err as Error).message }))
       return null
     }
   }
@@ -293,7 +293,7 @@ export function useStacks() {
       undoToast = toasts.push(t('stacks.deleted', { name: stack.name }), 'info', { action: { label: t('actions.undo'), run: () => void restore(deleted), until: Date.now() + STACK_UNDO_MS } })
       return true
     } catch (err) {
-      toasts.error((err as Error).message)
+      toasts.error(t('stacks.deleteFailed', { error: (err as Error).message }))
       return false
     }
   }
@@ -326,7 +326,7 @@ export function useStacks() {
         else toasts.brief(t('stacks.syntaxCopied'))
       } else toasts.error(t('common.copyFailed'))
     } catch (err) {
-      toasts.error((err as Error).message)
+      toasts.error(t('workflow.syntaxFailed', { error: (err as Error).message }))
     }
   }
 

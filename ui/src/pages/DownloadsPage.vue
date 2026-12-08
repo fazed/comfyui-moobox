@@ -91,7 +91,7 @@ async function run(id: string, action: () => Promise<unknown>, success?: string)
     await action()
     if (success) toasts.success(success)
   } catch (error) {
-    toasts.error((error as Error).message)
+    toasts.error(t('downloads.actionFailed', { error: (error as Error).message }))
   } finally {
     busy.value = null
     await queue.refresh()
