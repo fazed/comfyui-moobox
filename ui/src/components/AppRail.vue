@@ -4,7 +4,7 @@
  * libraries, Preset Stacks, Updates with the likely-update badge, Downloads with the queue
  * badge (the queue details are in the status bar); at the bottom Search, Appearance, Settings,
  * Activity (with the running-work count) and a More menu with Statistics, Assistant, Diagnostics and Help),
- * plus the send tray (count badge; muted and empty but still openable). Every entry is an icon button with an accessible
+ * plus the send tray (count badge; the button is hidden while the tray is empty). Every entry is an icon button with an accessible
  * name, a tooltip on hover and focus, and `aria-current="page"` when active.
  * `?` opens Help (outside text fields, menus and dialogs).
  *
@@ -266,11 +266,11 @@ useEventListener(document, 'keydown', (event: KeyboardEvent) => {
 
       <span class="flex-1" aria-hidden="true"></span>
 
-      <Tooltip>
+      <Tooltip v-if="tray.count.value">
         <TooltipTrigger as-child>
           <button type="button" :class="railButton" :aria-label="trayLabel" aria-haspopup="dialog" data-testid="rail-tray" @click="openTray">
             <AppIcon name="inbox" :size="20" />
-            <span v-if="tray.count.value" :class="badgeClass" aria-hidden="true">{{ tray.count.value }}</span>
+            <span :class="badgeClass" aria-hidden="true">{{ tray.count.value }}</span>
           </button>
         </TooltipTrigger>
         <TooltipContent side="right">{{ trayLabel }}</TooltipContent>

@@ -151,7 +151,7 @@ describe('SendTraySheet', () => {
 })
 
 describe('send tray entry points', () => {
-  it('the rail button shows the count and opens the tray, also when it is empty', async () => {
+  it('the rail button is hidden while the tray is empty, then shows the count and opens the tray', async () => {
     installBackend()
     const router = createRouter({ history: createMemoryHistory(), routes })
     await router.push('/loras')
@@ -159,19 +159,16 @@ describe('send tray entry points', () => {
     await import('@/components/SendTraySheet.vue')
     wrapper = mount(AppRail, { global: { plugins: [router] }, attachTo: document.body })
     await flushPromises()
-    const button = wrapper.get('[data-testid="rail-tray"]')
-    expect(button.attributes('aria-label')).toBe('Send tray (empty)')
-    await button.trigger('click')
-    await flushPromises()
-    expect(body().find('[data-testid="send-tray-empty"]').exists()).toBe(true)
-    await body().get('[data-testid="send-tray"] button[aria-label="Close"]').trigger('click')
-    await flushPromises()
-    expect(body().find('[data-testid="send-tray"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="rail-tray"]').exists()).toBe(false)
 
     useSendTray().add([item(), B])
     await flushPromises()
+    const button = wrapper.get('[data-testid="rail-tray"]')
     expect(button.attributes('aria-label')).toBe('Send tray: 2 staged')
     expect(button.text()).toContain('2')
+    await button.trigger('click')
+    await flushPromises()
+    expect(body().find('[data-testid="send-tray"]').exists()).toBe(true)
   })
 
   it('Alt+click on Send stages the LoRA on cards and rows instead of sending', async () => {

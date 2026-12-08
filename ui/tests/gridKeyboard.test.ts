@@ -108,6 +108,21 @@ describe('VirtualGrid keyboard', () => {
     return event
   }
 
+  it('shows a back-to-top button once scrolled past one screen and scrolls back up with it', async () => {
+    const wrapper = mountGrid()
+    await flushPromises()
+    expect(body().find('[data-testid="back-to-top"]').exists()).toBe(false)
+    body().findAll('button')[0].element.focus()
+    await press('End')
+    const button = body().find('[data-testid="back-to-top"]')
+    expect(button.attributes('aria-label')).toBe('Back to top')
+    await button.trigger('click')
+    await flushPromises()
+    expect(body().find('[data-testid="back-to-top"]').exists()).toBe(false)
+    expect(rendered()).toContain('i0')
+    wrapper.unmount()
+  })
+
   it('is one tab stop that the arrows move, scrolling unrendered rows in and focusing them', async () => {
     const wrapper = mountGrid()
     await flushPromises()

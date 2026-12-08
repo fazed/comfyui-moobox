@@ -1,1 +1,0 @@
-import{ag as a,c as t,P as s,b9 as u}from"./index-DcapXQbL.js";const n=a(null);let l=1;const i=t(()=>n.value?.actions()??[]);function r(e){const o=l++;s(()=>{n.value={id:o,actions:e}}),u(()=>{n.value?.id===o&&(n.value=null)})}export{i as p,r as u};

@@ -19,6 +19,7 @@
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useEventListener, useMutationObserver, useResizeObserver } from '@vueuse/core'
+import AppIcon from './AppIcon.vue'
 import { useGridKeyboard } from '@/composables/useGridKeyboard'
 import { scrollTopToReveal } from '@/utils/drawerNav'
 import {
@@ -131,6 +132,8 @@ const tabKey = computed(() => {
   const first = layout.value.at(layout.value.rowAtOffset(Math.ceil(scrollTop.value))).first
   return props.itemKey(props.items[Math.min(props.items.length - 1, first)])
 })
+// The back-to-top button shows once the list has scrolled past one screen.
+const showTop = computed(() => !props.skeleton && scrollTop.value > viewportHeight.value)
 const totalHeight = computed(() => layout.value.height)
 const gapClass = computed(() => (props.layout === 'list' ? 'gap-[var(--lm-row-gap)]' : 'gap-card'))
 const trackStyle = computed(() => ({ gridTemplateColumns: `repeat(${columns.value}, minmax(0, 1fr))` }))
@@ -274,6 +277,18 @@ defineExpose<VirtualGridExposed>({ scrollToTop, scrollToIndex, scrollTo, scrollO
           </div>
         </template>
       </div>
+    </div>
+    <div v-if="showTop" class="pointer-events-none sticky bottom-4 z-10 h-0 phone:bottom-2">
+      <button
+        type="button"
+        class="pointer-events-auto absolute right-0 bottom-0 grid size-9 cursor-pointer place-items-center rounded-full hairline border-border-strong bg-elevated text-fg shadow-lg hover:bg-accent hover:text-on-accent"
+        :title="t('grid.backToTop')"
+        :aria-label="t('grid.backToTop')"
+        data-testid="back-to-top"
+        @click="scrollToTop"
+      >
+        <AppIcon name="arrowUp" :size="18" />
+      </button>
     </div>
     <slot name="footer" />
   </div>

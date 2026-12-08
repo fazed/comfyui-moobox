@@ -169,6 +169,8 @@ in a script is not seen until then. Not checked: Send from the sidebar panel its
 - [ ] The icon rail ends with Activity and a **More** button: its menu opens to the right and lists Statistics, Assistant, Diagnostics and Help; the button is filled while Statistics, Assistant or Diagnostics is open. Check it in the overlay and the sidebar panel too.
 - [ ] After a restart: pick a diffusion model whose only preview is a video (`.mp4` or `.webm` next to the model or in the central folder). In MooBox LM run Tools > Fetch missing previews on that library; it counts the model. Afterwards a `<model name>.poster.jpeg` (a still, about 450 px wide) sits next to the video; MooBox LM still shows the video; the Load Diffusion Model / Load Combined picker shows the poster (also on hover), in Nodes 2.0 and classic. A second run counts 0 for it. Renaming the model renames the poster too.
 - [ ] In a library toolbar at full width, **Quick view** is the last button (after Download); at narrow widths it is in the overflow menu.
+- [ ] In a long library or recipe list, scroll down more than one screen: a round **Back to top** button appears at the bottom right and scrolls the list back to the top; it is gone at the top.
+- [ ] The send tray icon in the side rail is hidden while the tray is empty and appears with a count after you stage a LoRA (Alt+click on Send); it is still reachable from the More sheet on a phone.
 
 ## Known limits to expect
 

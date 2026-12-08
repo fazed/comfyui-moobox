@@ -95,6 +95,7 @@ export const messages = {
   'theme.compact': 'Compact',
   'theme.user': 'Custom',
   'common.loading': 'Loading...',
+  'grid.backToTop': 'Back to top',
   'common.retry': 'Retry',
   'common.cancel': 'Cancel',
   'common.confirm': 'Confirm',

@@ -62,7 +62,7 @@ describe('icon rail', () => {
     const hrefs = rail.findAll('a').map((link) => link.attributes('href'))
     expect(hrefs).toEqual(['/loras', '/loras', '/checkpoints', '/embeddings', '/recipes', '/stacks', '/updates', '/downloads', '/settings'])
     const labels = rail.findAll('button').map((button) => button.attributes('aria-label'))
-    expect(labels).toEqual(['Send tray (empty)', 'Search all libraries', 'Appearance', 'Activity', 'More'])
+    expect(labels).toEqual(['Search all libraries', 'Appearance', 'Activity', 'More'])
     // Decision D3: no rail entries for pages the UI does not have.
     expect(rail.text()).not.toMatch(/Workflows|Wildcards|Other/)
   })
