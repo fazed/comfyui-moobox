@@ -121,6 +121,8 @@ These come from bugs we already had. Check them before you start and again befor
 2. Rebuild `ui/dist` if `ui/src` changed (`bun run build` in `ui/`) and commit it. The registry zips the repository as it is.
 3. Merge to `master`. A change to `pyproject.toml` starts `publish.yml`, which checks the `ui/dist` hash and the version and then publishes the version in `pyproject.toml` and creates the GitHub release `v<version>` with generated notes. Run it by hand from the Actions tab with *Run workflow* when needed.
 
+A published registry version cannot be replaced or withdrawn from here, so merge a `pyproject.toml` version change only when the release is final. Ask the owner first when a push would start the publish.
+
 The workflow needs the repository secret `REGISTRY_ACCESS_TOKEN`, a personal access token made for the publisher `fazed` on registry.comfy.org. Without it the publish step fails and nothing is published.
 
 When the version changes, also update every place in the documentation that names it (README, `docs/`, this file).
