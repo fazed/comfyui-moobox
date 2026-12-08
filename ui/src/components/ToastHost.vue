@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * App-wide toasts, centred at the bottom of the page area (`<main>`, so on
+ * App-wide toasts, all of one width (30rem, narrower on small screens), centred at the bottom of the page area (`<main>`, so on
  * phones they sit above the bottom navigation), drawn inverted (text colour on the page
  * colour) so they stand out in both themes without a colour of their own; the
  * kind shows as the icon. Errors and warnings stay until they are closed and
@@ -69,14 +69,14 @@ function onFocusOut(event: FocusEvent): void {
   <!-- pointer-events-auto: toast actions (Undo) stay clickable while a modal Reka layer disables the page. -->
   <div
     ref="host"
-    class="pointer-events-auto absolute inset-x-0 bottom-[max(var(--lm-space-4),calc(var(--lm-toast-lift,0px)+var(--lm-space-2)))] z-90 mx-auto flex w-fit max-w-[min(30rem,calc(100%-var(--lm-space-8)))] flex-col items-center phone:bottom-[max(3.25rem,calc(var(--lm-toast-lift,0px)+var(--lm-space-2)))]"
+    class="pointer-events-auto absolute inset-x-0 bottom-[max(var(--lm-space-4),calc(var(--lm-toast-lift,0px)+var(--lm-space-2)))] z-90 mx-auto flex w-[min(30rem,calc(100%-var(--lm-space-8)))] flex-col items-center phone:bottom-[max(3.25rem,calc(var(--lm-toast-lift,0px)+var(--lm-space-2)))]"
     data-toast-host
     @pointerenter="hold"
     @pointerleave="release"
     @focusin="hold"
     @focusout="onFocusOut"
   >
-    <div v-for="region in regions" :key="region.role" class="flex max-w-full flex-col items-center" :role="region.role" :aria-live="region.live">
+    <div v-for="region in regions" :key="region.role" class="flex w-full flex-col items-center" :role="region.role" :aria-live="region.live">
       <TransitionGroup
         enter-active-class="transition-[opacity,translate] duration-(--lm-motion-normal)"
         leave-active-class="transition-[opacity,translate] duration-(--lm-motion-normal)"
@@ -86,12 +86,12 @@ function onFocusOut(event: FocusEvent): void {
         <div
           v-for="toast in region.items"
           :key="toast.id"
-          class="mt-2 flex max-w-full items-center gap-3 rounded-lg bg-fg py-2 pr-2 pl-3 text-sm text-page shadow-lg"
+          class="mt-2 flex w-full items-center gap-3 rounded-lg bg-fg py-2 pr-2 pl-3 text-sm text-page shadow-lg"
           :data-kind="toast.kind"
           :data-toast="toast.id"
         >
           <AppIcon :name="toast.progress ? 'refresh' : ICON[toast.kind]" class="flex-none" />
-          <span v-if="toast.progress" class="grid min-w-[12rem] flex-1 gap-1" data-toast-progress>
+          <span v-if="toast.progress" class="grid min-w-0 flex-1 gap-1" data-toast-progress>
             <span>{{ toast.message }}</span>
             <span v-if="toast.progress.detail" class="text-xs whitespace-pre-line wrap-anywhere">{{ toast.progress.detail }}</span>
             <span
