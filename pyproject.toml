@@ -1,6 +1,6 @@
 [project]
 name = "moobox"
-version = "0.1.3"
+version = "0.2.0"
 description = "Your ComfyUI toolbox in one pack: LoRA loaders with click-to-pick trigger words, tag prompts with suggestions and wildcards, seed control, group toggles, two-stage and upscale-refine samplers, image compare and save with workflow metadata, and loaders with searchable previews. Plus MooBox LM: a model library in its own tab to browse, organise, find and download models, and send them to your workflow in one click."
 license = { text = "MIT" }
 requires-python = ">=3.10"
