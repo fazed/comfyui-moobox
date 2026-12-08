@@ -40,6 +40,13 @@ async function mountRail(path: string) {
   return { rail: wrapper.get('nav[aria-label="Main navigation"]'), router }
 }
 
+const body = () => new DOMWrapper(document.body)
+
+async function openMore(rail: { get: (selector: string) => { trigger: (event: string, init?: object) => Promise<void> } }) {
+  await rail.get('button[aria-label="More"]').trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+}
+
 describe('icon rail', () => {
   it('names every entry and marks only the current page', async () => {
     const { rail } = await mountRail('/checkpoints')
@@ -50,25 +57,38 @@ describe('icon rail', () => {
     expect(current.map((entry) => entry.attributes('aria-label'))).toEqual(['Checkpoints'])
   })
 
-  it('lists the libraries, Preset Stacks, Updates, Downloads, Statistics, Assistant, Search, Appearance, Settings, Diagnostics, Help and Activity', async () => {
+  it('lists the libraries, Preset Stacks, Updates, Downloads, Search, Appearance, Settings, Activity and the More menu', async () => {
     const { rail } = await mountRail('/loras')
     const hrefs = rail.findAll('a').map((link) => link.attributes('href'))
-    expect(hrefs).toEqual(['/loras', '/loras', '/checkpoints', '/embeddings', '/recipes', '/stacks', '/updates', '/downloads', '/stats', '/assistant', '/settings', '/doctor'])
+    expect(hrefs).toEqual(['/loras', '/loras', '/checkpoints', '/embeddings', '/recipes', '/stacks', '/updates', '/downloads', '/settings'])
     const labels = rail.findAll('button').map((button) => button.attributes('aria-label'))
-    expect(labels).toEqual(['Send tray (empty)', 'Search all libraries', 'Appearance', 'Help', 'Activity'])
+    expect(labels).toEqual(['Send tray (empty)', 'Search all libraries', 'Appearance', 'Activity', 'More'])
     // Decision D3: no rail entries for pages the UI does not have.
     expect(rail.text()).not.toMatch(/Workflows|Wildcards|Other/)
   })
 
-  it('marks Settings, Statistics and Diagnostics on their pages (sub-paths included)', async () => {
+  it('marks Settings on its page (sub-paths included) and fills More while one of its pages is open', async () => {
     const { rail, router } = await mountRail('/settings/library')
     expect(rail.get('[aria-current="page"]').attributes('aria-label')).toBe('Settings')
+    expect(rail.get('button[aria-label="More"]').classes()).not.toContain('bg-accent')
     await router.push('/stats')
     await flushPromises()
-    expect(rail.get('[aria-current="page"]').attributes('aria-label')).toBe('Statistics')
-    await router.push('/doctor')
+    expect(rail.find('[aria-current="page"]').exists()).toBe(false)
+    expect(rail.get('button[aria-label="More"]').classes()).toContain('bg-accent')
+  })
+
+  it('opens Statistics, Assistant, Diagnostics and Help from the More menu', async () => {
+    const { rail, router } = await mountRail('/loras')
+    await openMore(rail)
+    const items = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    expect(items().map((entry) => entry.textContent?.trim())).toEqual(['Statistics', 'Assistant', 'Diagnostics', 'Help'])
+    items()[2].click()
     await flushPromises()
-    expect(rail.get('[aria-current="page"]').attributes('aria-label')).toBe('Diagnostics')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/doctor'))
+    await openMore(rail)
+    items()[3].click()
+    await flushPromises()
+    expect(body().get('[role="dialog"]').attributes('aria-labelledby')).toBe('help-dialog-title')
   })
 
   it('opens the appearance options next to the rail', async () => {
@@ -82,11 +102,10 @@ describe('icon rail', () => {
 })
 
 describe('rail dialogs', () => {
-  const body = () => new DOMWrapper(document.body)
-
   it('Help lists every shortcut of config/shortcuts.ts and links the MooBox docs in a new tab', async () => {
     const { rail } = await mountRail('/loras')
-    await rail.get('button[aria-label="Help"]').trigger('click')
+    await openMore(rail)
+    ;[...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((entry) => entry.textContent?.trim() === 'Help')!.click()
     await flushPromises()
     const dialog = body().get('[role="dialog"]')
     expect(dialog.attributes('aria-labelledby')).toBe('help-dialog-title')
@@ -104,7 +123,8 @@ describe('rail dialogs', () => {
 
   it('Help has a plain-text tour whose keys come from config/shortcuts.ts', async () => {
     const { rail } = await mountRail('/loras')
-    await rail.get('button[aria-label="Help"]').trigger('click')
+    await openMore(rail)
+    ;[...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((entry) => entry.textContent?.trim() === 'Help')!.click()
     await flushPromises()
     const tourTab = body().findAll('[role="dialog"] [role="tab"]').find((tab) => tab.text() === 'Tour')!
     await tourTab.trigger('mousedown', { button: 0 })

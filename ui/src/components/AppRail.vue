@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
  * App navigation: a vertical icon rail on the left (brand, the four
- * libraries, Updates with the likely-update badge, Downloads with the queue
- * badge (the queue details are in the status bar), Statistics; at the bottom Search, Appearance, Settings, Diagnostics,
- * Help and Activity (with the running-work count)),
+ * libraries, Preset Stacks, Updates with the likely-update badge, Downloads with the queue
+ * badge (the queue details are in the status bar); at the bottom Search, Appearance, Settings,
+ * Activity (with the running-work count) and a More menu with Statistics, Assistant, Diagnostics and Help),
  * plus the send tray (count badge; muted and empty but still openable). Every entry is an icon button with an accessible
  * name, a tooltip on hover and focus, and `aria-current="page"` when active.
  * `?` opens Help (outside text fields, menus and dialogs).
@@ -31,7 +31,8 @@ import { useHelpDialog } from '@/composables/useHelpDialog'
 import { useSendTray } from '@/composables/useSendTray'
 import { useTrashDialog } from '@/composables/useTrashDialog'
 import { useLikelyCountsTriggers, useUpdateNotifications, useUpdatesSummary } from '@/composables/useUpdates'
-import { NAV_TABS, RAIL_PAGES, RAIL_TOOLS, enabledFeatureTabs, isNavActive } from '@/config/navigation'
+import MenuButton, { type MenuEntry } from './MenuButton.vue'
+import { NAV_TABS, RAIL_MORE, RAIL_PAGES, RAIL_TOOLS, enabledFeatureTabs, isNavActive } from '@/config/navigation'
 import { SHORTCUTS } from '@/config/shortcuts'
 import { shouldHandleShortcut } from '@/utils/browse'
 import { isEmbedded } from '@/utils/embed'
@@ -72,10 +73,12 @@ const dialog = ref<'help' | 'notifications' | null>(null)
 // Help can also be requested from elsewhere (the welcome toast's "Take the tour").
 const helpRequest = useHelpDialog()
 watch(helpRequest.requested, (tab) => tab && openDialog('help'))
+// Help sits in the rail's More menu (desktop) and in the More sheet (phone); the Activity dialog keeps its rail button.
 const DIALOGS: { id: 'help' | 'notifications'; label: MessageKey; icon: IconName }[] = [
   { id: 'help', label: 'rail.help', icon: 'help' },
   { id: 'notifications', label: 'rail.notifications', icon: 'bell' },
 ]
+const RAIL_DIALOGS = DIALOGS.filter((entry) => entry.id === 'notifications')
 
 const { active, waiting, paused, worker } = useDownloadQueue(5000)
 const queueBusy = computed(() => active.value.length + waiting.value.length > 0)
@@ -129,7 +132,19 @@ const activity = useActivity()
 function dialogLabel(id: 'help' | 'notifications', label: MessageKey): string {
   return id === 'notifications' && activity.running.value ? t('rail.notificationsRunning', { count: activity.running.value }) : t(label)
 }
-const morePages = computed(() => [...featureLibraries.value, ...pages.value, ...tools.value])
+const moreEntries = computed<RailEntry[]>(() => RAIL_MORE.map((entry) => ({ ...entry, label: t(entry.label) })))
+const morePages = computed(() => [...featureLibraries.value, ...pages.value, ...moreEntries.value, ...tools.value])
+// The desktop More menu: its pages, then Help. The button is filled while one of its pages is open.
+const moreMenu = computed<MenuEntry[]>(() => [
+  ...moreEntries.value.map((entry) => ({ id: entry.to, label: entry.label, icon: entry.icon })),
+  { id: 'help', label: t('rail.help'), icon: 'help' },
+])
+const moreMenuActive = computed(() => moreEntries.value.some((entry) => isNavActive(entry.to, route.path)))
+
+function selectMore(id: string): void {
+  if (id === 'help') openDialog('help')
+  else void router.push(id)
+}
 
 // The send tray (useSendTray.ts): its `open` is shared, so a toast's "Open tray" opens it too.
 const tray = useSendTray()
@@ -277,13 +292,12 @@ useEventListener(document, 'keydown', (event: KeyboardEvent) => {
         </TooltipTrigger>
         <TooltipContent side="right">{{ entry.label }}</TooltipContent>
       </Tooltip>
-      <Tooltip v-for="entry in DIALOGS" :key="entry.id">
+      <Tooltip v-for="entry in RAIL_DIALOGS" :key="entry.id">
         <TooltipTrigger as-child>
           <button
             type="button"
             :class="railButton"
             :aria-label="dialogLabel(entry.id, entry.label)"
-            :aria-keyshortcuts="entry.id === 'help' ? SHORTCUTS.help.aria : undefined"
             aria-haspopup="dialog"
             @click="openDialog(entry.id)"
           >
@@ -293,6 +307,16 @@ useEventListener(document, 'keydown', (event: KeyboardEvent) => {
         </TooltipTrigger>
         <TooltipContent side="right">{{ dialogLabel(entry.id, entry.label) }}</TooltipContent>
       </Tooltip>
+      <MenuButton
+        :label="t('rail.more')"
+        compact
+        side="right"
+        :icon-size="20"
+        :button-class="[railButton, moreMenuActive && 'bg-accent text-on-accent'].filter(Boolean).join(' ')"
+        :items="moreMenu"
+        data-testid="rail-more"
+        @select="selectMore"
+      />
     </nav>
   </TooltipProvider>
 

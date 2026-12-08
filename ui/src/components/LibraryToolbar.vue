@@ -291,18 +291,6 @@ useEventListener(document, 'keydown', (event: KeyboardEvent) => {
     />
     <template v-else>
       <button
-        v-if="quickViewOption"
-        type="button"
-        class="lm-btn lm-btn--icon flex-none"
-        :class="{ 'lm-chip--active': quickView }"
-        :aria-pressed="quickView"
-        :aria-label="t('inspector.toggle')"
-        :title="t('inspector.toggle')"
-        @click="quickView = !quickView"
-      >
-        <AppIcon name="panelRight" :size="16" />
-      </button>
-      <button
         type="button"
         class="lm-btn flex-none"
         :class="{ 'lm-chip--active': selectionMode }"
@@ -317,6 +305,19 @@ useEventListener(document, 'keydown', (event: KeyboardEvent) => {
       <MenuButton :label="t('library.toolsMenu')" icon="wrench" compact align="right" button-class="lm-btn lm-btn--icon flex-none" :items="toolItems" @select="emit('tool', $event)" />
     </template>
     <slot name="leading" />
+    <!-- Last in the row: the quick view opens at the right edge, next to this button (narrow layouts: in the overflow menu). -->
+    <button
+      v-if="quickViewOption && !isNarrow"
+      type="button"
+      class="lm-btn lm-btn--icon flex-none"
+      :class="{ 'lm-chip--active': quickView }"
+      :aria-pressed="quickView"
+      :aria-label="t('inspector.toggle')"
+      :title="t('inspector.toggle')"
+      @click="quickView = !quickView"
+    >
+      <AppIcon name="panelRight" :size="16" />
+    </button>
   </div>
 
   <div v-if="$slots.context && !isPhone" class="flex min-h-[2.5rem] flex-wrap items-center gap-x-4 gap-y-1 hairline-b border-border px-4 py-1">

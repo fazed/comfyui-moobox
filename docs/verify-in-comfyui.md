@@ -97,7 +97,7 @@ in a script is not seen until then. Not checked: Send from the sidebar panel its
 
 ## 7. Diagnostics, backups, storage, extras
 
-- [ ] Diagnostics page (rail): the report loads; Rebuild cache finishes; the support bundle downloads and holds no key, proxy or user folder name.
+- [ ] Diagnostics page (rail More menu, with Statistics, Assistant and Help): the report loads; Rebuild cache finishes; the support bundle downloads and holds no key, proxy or user folder name.
 - [ ] Settings > Backups: Download now gives a zip; restore it again: settings stay, a pre-restore snapshot appears in the list.
 - [ ] Settings > Metadata storage: switch to central on a small test library, run the move, check the mirror folder, move back.
 - [ ] With central metadata storage on: the picker thumbnails of Load Checkpoint, Load Combined, LoRA Loader + Triggers and Load LoRA Stack show the same previews as the manager (hover too), in Nodes 2.0 and the classic view.

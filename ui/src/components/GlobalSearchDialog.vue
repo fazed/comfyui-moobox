@@ -24,7 +24,7 @@ import { useAppSettings } from '@/composables/useAppSettings'
 import { TEXT_SCALES, useAppearance } from '@/composables/useAppearance'
 import { createModelApi } from '@/api/endpoints'
 import { GLOBAL_PER_GROUP, GLOBAL_SCOPES, GLOBAL_TAG_SCOPE, MAX_TAGS, MODEL_SCOPES } from '@/api/suggestSource'
-import { enabledFeatureTabs, globalSearchTarget, itemTarget, NAV_TABS, queryParam, RAIL_PAGES, RAIL_TOOLS, seeAllTarget, tagTarget } from '@/config/navigation'
+import { enabledFeatureTabs, globalSearchTarget, itemTarget, NAV_TABS, queryParam, RAIL_MORE, RAIL_PAGES, RAIL_TOOLS, seeAllTarget, tagTarget } from '@/config/navigation'
 import { SETTINGS_TABS } from '@/config/settingsTabs'
 import { SHORTCUTS } from '@/config/shortcuts'
 import { DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME } from '@/themes/registry'
@@ -124,7 +124,7 @@ const { scale, setScale } = useAppearance()
 
 const { settings: appSettings } = useAppSettings()
 const pages = computed<Entry[]>(() =>
-  [...NAV_TABS, ...enabledFeatureTabs(appSettings.value), ...RAIL_PAGES, ...RAIL_TOOLS].map((page) => ({
+  [...NAV_TABS, ...enabledFeatureTabs(appSettings.value), ...RAIL_PAGES, ...RAIL_TOOLS, ...RAIL_MORE].map((page) => ({
     id: `page:${page.to}`,
     group: 'pages',
     label: t(page.label),

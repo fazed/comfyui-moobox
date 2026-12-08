@@ -30,20 +30,22 @@ export function enabledFeatureTabs(settings: SettingsMap | null): NavTab[] {
 }
 
 /**
- * Pages under the libraries in the rail (Preset Stacks right after Recipes, Updates and Downloads carry live badges;
- * the Assistant is the AI chat). On phones they sit in the More sheet.
+ * Pages under the libraries in the rail (Preset Stacks right after Recipes, Updates and Downloads carry live badges).
+ * On phones they sit in the More sheet.
  */
 export const RAIL_PAGES: NavTab[] = [
   { to: '/stacks', label: 'nav.stacks', icon: 'stack' },
   { to: '/updates', label: 'topbar.updates', icon: 'update' },
   { to: '/downloads', label: 'nav.downloads', icon: 'download' },
-  { to: '/stats', label: 'nav.stats', icon: 'chart' },
-  { to: '/assistant', label: 'nav.assistant', icon: 'sparkle' },
 ]
 
 /** Pages at the bottom of the rail, next to Search and Appearance. */
-export const RAIL_TOOLS: NavTab[] = [
-  { to: '/settings', label: 'nav.settings', icon: 'settings' },
+export const RAIL_TOOLS: NavTab[] = [{ to: '/settings', label: 'nav.settings', icon: 'settings' }]
+
+/** Pages in the rail's More menu (the Assistant is the AI chat); Help, which opens a dialog, is the menu's last entry. */
+export const RAIL_MORE: NavTab[] = [
+  { to: '/stats', label: 'nav.stats', icon: 'chart' },
+  { to: '/assistant', label: 'nav.assistant', icon: 'sparkle' },
   { to: '/doctor', label: 'nav.doctor', icon: 'pulse' },
 ]
 

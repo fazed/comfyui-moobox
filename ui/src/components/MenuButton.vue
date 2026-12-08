@@ -34,11 +34,14 @@ const props = withDefaults(
     items: MenuEntry[]
     compact?: boolean
     align?: 'left' | 'right'
+    /** Side of the button the menu opens on (the icon rail opens it to the right). */
+    side?: 'bottom' | 'right'
+    iconSize?: number
     buttonClass?: string
     /** Accessible name and tooltip when they differ from the visible label (must contain it). */
     hint?: string
   }>(),
-  { icon: 'more', compact: false, align: 'left', buttonClass: 'lm-btn', hint: '' },
+  { icon: 'more', compact: false, align: 'left', side: 'bottom', iconSize: 16, buttonClass: 'lm-btn', hint: '' },
 )
 const emit = defineEmits<{ select: [id: string] }>()
 </script>
@@ -52,10 +55,10 @@ const emit = defineEmits<{ select: [id: string] }>()
         :aria-label="hint || (compact ? label : undefined)"
         :title="hint || (compact ? label : undefined)"
       >
-        <AppIcon :name="props.icon" :size="16" /><span v-if="!compact" class="phone:sr-only">{{ label }}</span>
+        <AppIcon :name="props.icon" :size="iconSize" /><span v-if="!compact" class="phone:sr-only">{{ label }}</span>
       </button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent :align="align === 'right' ? 'end' : 'start'" class="w-[16.25rem] max-w-[calc(100vw-1rem)]" :aria-label="hint || label">
+    <DropdownMenuContent :side="side" :align="align === 'right' ? 'end' : 'start'" class="w-[16.25rem] max-w-[calc(100vw-1rem)]" :aria-label="hint || label">
       <template v-for="entry in props.items" :key="entry.id">
         <DropdownMenuSeparator v-if="entry.separator" />
         <DropdownMenuCheckboxItem
