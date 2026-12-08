@@ -166,6 +166,8 @@ in a script is not seen until then. Not checked: Send from the sidebar panel its
 - [ ] `/lm-ui/updates`: after a check of one model type the line under the title says when the most recent check ran (not the oldest one).
 - [ ] Open the details flyout of a model, then open a dialog from it (for example rename or delete), a dropdown menu and a popover: each one appears above the flyout and closes without closing the flyout first.
 - [ ] The MooBox LM buttons in ComfyUI's top bar (and in the classic menu) form one button group that matches the other action bar buttons, and the sidebar panel fills the height of the sidebar.
+- [ ] The icon rail ends with Activity and a **More** button: its menu opens to the right and lists Statistics, Assistant, Diagnostics and Help; the button is filled while Statistics, Assistant or Diagnostics is open. Check it in the overlay and the sidebar panel too.
+- [ ] In a library toolbar at full width, **Quick view** is the last button (after Download); at narrow widths it is in the overflow menu.
 
 ## Known limits to expect
 
