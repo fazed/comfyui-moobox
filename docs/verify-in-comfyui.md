@@ -52,6 +52,27 @@ sidebar tab's `render` once and `destroy` on closing or switching tabs; the func
 and its typed text. A **Send to ComfyUI** only finds a loader after the bridge has registered the nodes (graphChanged, focus); a node added with `app.graph.add`
 in a script is not seen until then. Not checked: Send from the sidebar panel itself (same code path as the overlay).
 
+## 1b. Messages (toasts) and the Activity dialog
+
+Checked on 2026-12-08 on the dev server only (dark and light theme, 800 px wide, phone width, and the app in a 420 px frame with `?embed=1`), with
+messages made up in the console. Not yet checked: a real delete, scan or metadata refresh, a screen reader, and the panel and overlay inside ComfyUI.
+
+- [ ] A message shows at the bottom centre of the page area, not over the back-to-top button of a long list. On a phone and in the sidebar panel it
+      sits above the bottom navigation and above the back-to-top button.
+- [ ] Select a few models: the messages move up and stay above the selection bar, also when the bar wraps to several rows on a narrow page.
+- [ ] Copy something (a trigger word): "Copied to clipboard" goes after about 3 seconds and is not listed in Activity.
+- [ ] Delete a model: the message with **Undo** stays for the undo window. The same message is in Activity > Messages with an Undo button while
+      the window lasts; Undo works once, from either place.
+- [ ] Make something fail (move a model to a folder that holds a file of that name): the error stays until you close it, the Activity button
+      in the rail gets a red dot and its name says "Activity (1 unread)". Opening Activity removes the dot; the error is still listed there.
+- [ ] The same error several times in a row is one message with a count (x2, x3), not a stack of copies.
+- [ ] Start a long task (Refresh metadata from Civitai on a selection, or scan one folder): one message shows its progress, with **Cancel** where
+      the task can be cancelled, and is replaced by the result when the task ends. No separate "running" message, no second copy of the result.
+      Closing the progress message does not stop the task; its result still shows, and the task stays listed in Activity.
+- [ ] With a dialog or the details flyout open, a message is still in front of it and its buttons work; clicking Undo does not close the flyout.
+- [ ] Alt+T moves the focus to the newest message; closing it returns the focus to where it was.
+- [ ] Screen reader: an error or warning is announced at once, other messages politely, and the progress updates of a running task are not read out.
+
 ## 2. LoRA loader with the manager
 
 - [ ] A new LoRA Loader has no loader setting, also not under the advanced inputs; **family** is the only extra setting and has no socket.

@@ -60,4 +60,9 @@ Commit the rebuilt `ui/dist` with every change in `src/`. When several branches 
   `agent/cancel`. The Assistant page (`pages/AssistantPage.vue`, `composables/useAssistant.ts`) reads the event stream of
   `POST agent/chat` and `agent/chat/confirm` with `fetch` (`utils/sse.ts`); a change the assistant proposes runs only after
   Approve on its confirm card, which shows the server's text only. Model text is always rendered as plain text.
+- Messages: `useToasts()` (`composables/useFeedback.ts`) has three levels and a caller passes no duration: `brief()` for a
+  confirmation such as Copied (short, not listed in Activity), `push`/`success` for a result, with an `action` where there is
+  one, and `warning`/`error` for a problem, which stays until it is closed. Long work goes through `startActivity`
+  (`composables/useActivity.ts`), which owns the progress toast and turns the summary of `finish` into the result toast: send
+  no "running" or result toast next to it. Give an error the action that failed ("Could not save: ..."), not only the server text.
 - Every request goes through `src/api/http.ts`, which sends the `X-LM-Client` header the manager's cross-site check expects.
