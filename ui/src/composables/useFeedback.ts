@@ -36,6 +36,7 @@ const HISTORY_SIZE = 50
  * Auto-dismiss timers. While the toast host is hovered or holds focus
  * (`hold`), every timer stops and keeps its remaining time; `release` restarts
  * them, so an Undo toast always gets its full time while the user is not on it.
+ * Errors and warnings have no timer: they stay until they are closed.
  */
 const timers = new Map<number, { remaining: number; started: number; handle?: ReturnType<typeof setTimeout> }>()
 let held = false
@@ -74,17 +75,13 @@ export function useToasts() {
     timer.started = Date.now()
     timer.handle = setTimeout(() => dismiss(id), timer.remaining)
   }
-  function push(
-    message: string,
-    kind: ToastKind = 'info',
-    timeoutMs = kind === 'error' || kind === 'warning' ? 7000 : 3500,
-    action?: ToastAction,
-  ): number {
+  function push(message: string, kind: ToastKind = 'info', timeoutMs = 3500, action?: ToastAction): number {
     const id = toastId++
-    // Five are kept: the oldest one goes (with its timer) when a sixth arrives.
-    toasts.value.slice(0, -4).forEach((toast) => dismiss(toast.id))
+    // Five are kept: when a sixth arrives the oldest one without an action goes, so plain messages do not push out an Undo.
+    if (toasts.value.length >= 5) dismiss((toasts.value.find((toast) => !toast.action) ?? toasts.value[0]).id)
     toasts.value = [...toasts.value, action ? { id, kind, message, action } : { id, kind, message }]
     history.value = [{ id, kind, message, at: Date.now() }, ...history.value.slice(0, HISTORY_SIZE - 1)]
+    if (kind === 'error' || kind === 'warning') return id
     timers.set(id, { remaining: timeoutMs, started: 0 })
     if (!held) arm(id)
     return id
@@ -112,7 +109,7 @@ export function useToasts() {
     hold,
     release,
     success: (message: string) => push(message, 'success'),
-    warning: (message: string, action?: ToastAction) => push(message, 'warning', action ? 10000 : 7000, action),
+    warning: (message: string, action?: ToastAction) => push(message, 'warning', 0, action),
     error: (message: string) => push(message, 'error'),
   }
 }

@@ -1,6 +1,7 @@
 /**
  * Toasts: five kept, auto-dismiss timers that pause while the host is hovered
- * or focused and resume with the time that was left (review A9).
+ * or focused and resume with the time that was left (review A9); errors and
+ * warnings stay until closed and are announced assertively.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -21,6 +22,22 @@ describe('useToasts', () => {
   it('keeps the five newest toasts', () => {
     for (let i = 1; i <= 7; i++) toasts.push(`toast ${i}`)
     expect(toasts.toasts.value.map((toast) => toast.message)).toEqual(['toast 3', 'toast 4', 'toast 5', 'toast 6', 'toast 7'])
+  })
+
+  it('drops the oldest toast without an action first', () => {
+    toasts.push('Deleted', 'success', 60000, { label: 'Undo', run: () => undefined })
+    for (let i = 1; i <= 5; i++) toasts.push(`toast ${i}`)
+    expect(toasts.toasts.value.map((toast) => toast.message)).toEqual(['Deleted', 'toast 2', 'toast 3', 'toast 4', 'toast 5'])
+  })
+
+  it('keeps an error and a warning until they are closed', () => {
+    const error = toasts.error('Could not move the file')
+    toasts.warning('2 files were skipped')
+    toasts.success('Saved')
+    vi.advanceTimersByTime(600000)
+    expect(toasts.toasts.value.map((toast) => toast.kind)).toEqual(['error', 'warning'])
+    toasts.dismiss(error)
+    expect(toasts.toasts.value.map((toast) => toast.kind)).toEqual(['warning'])
   })
 
   it('pauses every timer while held and resumes with the remaining time', () => {
@@ -48,6 +65,19 @@ describe('useToasts', () => {
 })
 
 describe('ToastHost', () => {
+  it('announces problems in an assertive region and the rest politely', async () => {
+    const wrapper = mount(ToastHost, { attachTo: document.body })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    toasts.success('Saved')
+    toasts.error('Could not save')
+    toasts.warning('Saved with 1 problem')
+    await nextTick()
+    const alert = wrapper.get('[role="alert"][aria-live="assertive"]')
+    expect(alert.findAll('[data-toast]').map((toast) => toast.attributes('data-kind'))).toEqual(['error', 'warning'])
+    expect(wrapper.get('[role="status"][aria-live="polite"]').text()).toBe('Saved')
+    wrapper.unmount()
+  })
+
   it('holds the timers on hover and on focus, and runs the action once', async () => {
     const run = vi.fn()
     const wrapper = mount(ToastHost, { attachTo: document.body })

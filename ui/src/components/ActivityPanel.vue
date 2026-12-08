@@ -25,7 +25,7 @@ onMounted(() => {
 })
 const ITEMS_SHOWN = 20
 
-const ICON: Record<ToastKind, IconName> = { info: 'sparkle', success: 'check', warning: 'alert', error: 'alert' }
+const ICON: Record<ToastKind, IconName> = { info: 'sparkle', success: 'check', warning: 'alert', error: 'ban' }
 </script>
 
 <template>
