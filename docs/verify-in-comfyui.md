@@ -161,6 +161,12 @@ in a script is not seen until then. Not checked: Send from the sidebar panel its
 - [ ] With `MOOBOX_MANAGER=0`: no Quick Pick (so no Preset Stacks tab), Load LoRA Stack shows its saved copy and still runs, a loader with `lora_stack` still applies it,
       and the browser makes no `/lm/` request.
 
+## 9. Small checks after the stacks release
+
+- [ ] `/lm-ui/updates`: after a check of one model type the line under the title says when the most recent check ran (not the oldest one).
+- [ ] Open the details flyout of a model, then open a dialog from it (for example rename or delete), a dropdown menu and a popover: each one appears above the flyout and closes without closing the flyout first.
+- [ ] The MooBox LM buttons in ComfyUI's top bar (and in the classic menu) form one button group that matches the other action bar buttons, and the sidebar panel fills the height of the sidebar.
+
 ## Known limits to expect
 
 - ModelScope International downloads are off (link only); CivArchive is a hash-lookup fallback only and its answers were never checked against the real site.

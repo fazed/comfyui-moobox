@@ -44,6 +44,15 @@ The node and environment variable tables in the README are generated: after addi
 
 Async tests wait for a condition with `wait_support.until` or an injected fake clock, never with a fixed sleep followed by an assertion; only the `*_load` modules measure wall-clock time.
 
+Lessons from tests that failed only under load (they passed alone and failed on the Windows runner):
+
+- `LibraryTestCase.first_scan` returns when the page you asked for is idle *and* no scan of the start-up is left (`library._scanning()`). A scan or a restore asked for earlier is joined to a running one or refused with 409.
+- A settings change, a restore and a scan start a rescan of their own, a moment later. Let it end (`wait_idle`, `until(lambda: backups.active() is None)`) before you delete a file by hand or ask for the next restore. The `restore` helper of the backup tests asks again on a 409 `busy`; tests about that refusal pass `busy_ok=True`.
+- Wait for a debounced result with `vi.waitFor` (vitest) or `until`, not with a fixed pause. Do not assert how many loop turns or how many seconds something took unless the module is a `*_load` module; assert where the work ran instead (the writer threads, not the main thread).
+- A Windows read can fail for an instant while `os.replace` swaps a file; a thread that reads it in a test catches `PermissionError`.
+- A refused loopback connection costs about 2 s on Windows. A test about refusals patches `loop.sock_connect` for the port of the closed server and refuses at once.
+- The default `-j` is half the CPUs, so the machine stays usable; use `--changed` or `--smoke` while working and the full run before a merge. If a module still fails, run it alone before you blame the code; a failure that only shows under load is a race in the test or the code, not noise to retry.
+
 `bun test ./tests/` is an alternative for the JavaScript tests. Run the Python tests with an
 interpreter that has `aiohttp`, such as ComfyUI's own `.venv`.
 
@@ -62,6 +71,10 @@ interpreter that has `aiohttp`, such as ComfyUI's own `.venv`.
 - Do not touch ComfyUI itself or other node packs. Use their public nodes and APIs.
 - Test frontend changes in both Nodes 2.0 (Vue) and the classic view.
 - Keep changes small and focused: one behavior change per commit, with a short, direct commit title (`Fix ...`, `Add ...`).
+
+## Layers in the web app
+
+The shared components of `ui/src/components/ui/` stack in this order: the details flyout (sheet, `z-80`), dialogs (`z-82`), alert dialogs (`z-83`), then dropdown menus, sub menus and popovers (`z-84`). A dialog, alert or menu opened from the flyout has to appear above it; new overlay components take their level from this list instead of a new number.
 
 ## Lessons for writing nodes
 
