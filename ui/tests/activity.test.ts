@@ -160,7 +160,7 @@ describe('useActivity', () => {
       'activity-messages-title',
       'activity-history-title',
     ])
-    const row = (text: string) => wrapper.findAll('#activity-messages-title ~ ul li').find((li) => li.text().includes(text))!
+    const row = (text: string) => wrapper.findAll('section[aria-labelledby="activity-messages-title"] ul li').find((li) => li.text().includes(text))!
     expect(row('b.safetensors').find('button').exists()).toBe(false)
     await row('a.safetensors').get('button').trigger('click')
     expect(undo).toHaveBeenCalledTimes(1)
@@ -169,6 +169,30 @@ describe('useActivity', () => {
     await row('Saved the stack').get('button').trigger('click')
     expect(open).toHaveBeenCalledTimes(1)
     expect(row('Saved the stack').find('button').exists()).toBe(false)
+  })
+})
+
+describe('clearing the Activity dialog', () => {
+  it('removes finished jobs but not running ones, and clears the messages and the unread count', async () => {
+    setFetch(async () => json({ success: true, is_downloading: false }))
+    const toasts = useToasts()
+    toasts.error('Could not move the file.')
+    const running = startActivity('Running job')
+    const done = startActivity('Finished job')
+    done.finish('Done.')
+    const wrapper = mount(ActivityPanel, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    const rows = () => wrapper.findAll('[data-testid="activity-list"] li').map((li) => li.text())
+    expect(rows().some((text) => text.includes('Finished job'))).toBe(true)
+    await wrapper.get('[data-testid="activity-clear-finished"]').trigger('click')
+    expect(rows().some((text) => text.includes('Finished job'))).toBe(false)
+    expect(rows().some((text) => text.includes('Running job'))).toBe(true)
+    expect(wrapper.find('[data-testid="activity-clear-finished"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="activity-clear-messages"]').trigger('click')
+    expect(toasts.history.value).toEqual([])
+    expect(toasts.unread.value).toBe(0)
+    expect(wrapper.find('[data-testid="activity-clear-messages"]').exists()).toBe(false)
+    running.finish('')
   })
 })
 

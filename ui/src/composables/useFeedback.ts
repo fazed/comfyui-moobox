@@ -170,6 +170,10 @@ export function useToasts() {
     history,
     unread,
     markRead: () => (unread.value = 0),
+    clearHistory: () => {
+      history.value = []
+      unread.value = 0
+    },
     dismiss,
     act,
     push,

@@ -65,6 +65,7 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
       the window lasts; Undo works once, from either place.
 - [ ] Make something fail (move a model to a folder that holds a file of that name): the error stays until you close it, the Activity button
       in the rail gets a red dot and its name says "Activity (1 unread)". Opening Activity removes the dot; the error is still listed there.
+- [ ] In Activity, **Clear finished** (next to Running and recent) removes the finished jobs and leaves running ones; **Clear messages** empties the Messages list. Both buttons are hidden when there is nothing to clear.
 - [ ] The same error several times in a row is one message with a count (x2, x3), not a stack of copies.
 - [ ] Start a long task (Refresh metadata from Civitai on a selection, or scan one folder): one message shows its progress, with **Cancel** where
       the task can be cancelled, and is replaced by the result when the task ends. No separate "running" message, no second copy of the result.

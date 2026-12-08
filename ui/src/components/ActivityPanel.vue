@@ -18,7 +18,7 @@ import { formatDateTime } from '@/utils/format'
 import { t, type MessageKey } from '@/i18n'
 
 const emit = defineEmits<{ navigate: [] }>()
-const { entries, history, markRead, act, loadExamples } = useActivity()
+const { entries, finished, clearFinished, history, markRead, act, clearHistory, loadExamples } = useActivity()
 // The example-image job runs on the server: read its state once (it keeps polling only while it runs).
 const log = useOperationLog()
 const opened = Date.now()
@@ -36,7 +36,10 @@ const ICON: Record<ToastKind, IconName> = { info: 'sparkle', success: 'check', w
 <template>
   <div class="flex flex-col gap-5">
     <section aria-labelledby="activity-running-title">
-      <h3 id="activity-running-title" class="lm-overline mb-2">{{ t('activity.running') }}</h3>
+      <div class="mb-2 flex items-center justify-between gap-2">
+        <h3 id="activity-running-title" class="lm-overline">{{ t('activity.running') }}</h3>
+        <button v-if="finished" type="button" class="lm-btn lm-btn--sm" data-testid="activity-clear-finished" @click="clearFinished()">{{ t('activity.clearFinished') }}</button>
+      </div>
       <p v-if="!entries.length" class="text-sm text-muted">{{ t('activity.idle') }}</p>
       <ul v-else class="flex flex-col gap-2" data-testid="activity-list">
         <li v-for="entry in entries" :key="entry.id" class="grid gap-1 rounded-md hairline border-border bg-surface px-3 py-2 text-sm" :data-status="entry.status">
@@ -64,7 +67,10 @@ const ICON: Record<ToastKind, IconName> = { info: 'sparkle', success: 'check', w
     </section>
 
     <section aria-labelledby="activity-messages-title">
-      <h3 id="activity-messages-title" class="lm-overline mb-1">{{ t('notifications.messages') }}</h3>
+      <div class="mb-1 flex items-center justify-between gap-2">
+        <h3 id="activity-messages-title" class="lm-overline">{{ t('notifications.messages') }}</h3>
+        <button v-if="history.length" type="button" class="lm-btn lm-btn--sm" data-testid="activity-clear-messages" @click="clearHistory()">{{ t('notifications.clear') }}</button>
+      </div>
       <p class="lm-hint mb-2">{{ t('notifications.messagesIntro') }}</p>
       <p v-if="!history.length" class="text-sm text-muted">{{ t('notifications.empty') }}</p>
       <ul v-else class="flex flex-col">

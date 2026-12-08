@@ -91,7 +91,7 @@ export function useActivity() {
   const refresh = useRefresh()
   const { active, waiting, paused } = useDownloadQueue()
   const examples = useExampleDownload()
-  const { history, unread, markRead, act } = useToasts()
+  const { history, unread, markRead, act, clearHistory } = useToasts()
 
   const entries = computed<ActivityEntry[]>(() => {
     const out: ActivityEntry[] = []
@@ -128,5 +128,9 @@ export function useActivity() {
   /** Work in progress (the rail shows the count on its Activity button). */
   const running = computed(() => entries.value.filter((entry) => entry.status === 'running' || entry.status === 'paused').length)
 
-  return { entries, running, history, unread, markRead, act, loadExamples: examples.init }
+  /** Finished jobs can be cleared; running ones stay. */
+  const finished = computed(() => jobs.value.some((job) => job.status === 'done' || job.status === 'failed'))
+  const clearFinished = () => (jobs.value = jobs.value.filter((job) => job.status === 'running'))
+
+  return { entries, running, finished, clearFinished, history, unread, markRead, act, clearHistory, loadExamples: examples.init }
 }
