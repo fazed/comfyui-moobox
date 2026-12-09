@@ -1153,6 +1153,11 @@ function loaderWidget(node, name, triggers = false) {
       settings.append(glyph("settings"));
       settings.setAttribute("aria-expanded", String(open));
       settings.classList.toggle("mb-attention", !linked);
+      const wordsShown = entry.wordsHidden !== true;
+      const wordsToggle = button("", `${wordsShown ? "Hide" : "Show"} trigger words of ${entry.name}`, () => update({ wordsHidden: wordsShown }), "ghost");
+      wordsToggle.classList.add("mb-icon");
+      wordsToggle.append(glyph(wordsShown ? "eye" : "eyeoff"));
+      wordsToggle.setAttribute("aria-pressed", String(!wordsShown));
       const remove = button("", `Remove ${entry.name}`, () => change(node, widget, JSON.parse(widget.value).filter((item) => item.name !== entry.name)), "ghost");
       remove.classList.add("mb-icon");
       remove.append(glyph("trash"));
@@ -1160,7 +1165,7 @@ function loaderWidget(node, name, triggers = false) {
       const row = element("div", "mb-card-head");
       row.append(handle, order, toggle(entry.active !== false, `Enable ${entry.name}`, (active) => update({ active })), ...(triggers ? [hover] : []), identity,
         number(entry.strength, `Model strength ${entry.name}`, (strength) => update({ strength, ...(linked ? { clipStrength: strength } : {}) })),
-        settings);
+        settings, ...(triggers ? [wordsToggle] : []));
       if (managerFound()) {
         const info = button("", `Show details for ${entry.name}`, () => showInfo(info, entry), "ghost");
         info.classList.add("mb-icon");
@@ -1181,7 +1186,7 @@ function loaderWidget(node, name, triggers = false) {
         extra.append(element("span", "mb-addon", "CLIP"), number(entry.clipStrength, `CLIP strength ${entry.name}`, (clipStrength) => update({ clipStrength, ...(linked ? { strength: clipStrength } : {}) })), link);
         card.append(extra);
       }
-      if (triggers) card.append(wordCloud(entry, index, defaultActive));
+      if (triggers && wordsShown) card.append(wordCloud(entry, index, defaultActive));
       list.append(card);
     });
     list.scrollTop = scroll;
@@ -1190,10 +1195,19 @@ function loaderWidget(node, name, triggers = false) {
       const { text, loras, words } = triggerOutput(entries, defaultActive);
       const copy = copyButton("trigger words", text, copied);
       copy.disabled = !text;
+      const collapsed = node.properties?.outputCollapsed === true;
+      const fold = button("", `${collapsed ? "Show" : "Hide"} the output`, () => {
+        node.properties ??= {};
+        node.properties.outputCollapsed = !collapsed;
+        render(JSON.parse(widget.value));
+      }, "ghost");
+      fold.classList.add("mb-icon", "mb-output-fold");
+      fold.append(glyph(collapsed ? "down" : "up"));
+      fold.setAttribute("aria-expanded", String(!collapsed));
       const head = element("div", "mb-section-head");
-      head.append(element("span", "mb-label", "Output"), element("span", "mb-muted", `${loras} ${loras === 1 ? "LoRA" : "LoRAs"} on · ${words} ${words === 1 ? "word" : "words"} active`), copied, copy);
+      head.append(fold, element("span", "mb-label", "Output"), element("span", "mb-muted", `${loras} ${loras === 1 ? "LoRA" : "LoRAs"} on · ${words} ${words === 1 ? "word" : "words"} active`), copied, copy);
       copied.textContent = "";
-      output.replaceChildren(head, element("div", text ? "mb-output-text" : "mb-output-text mb-muted", text || "No trigger words are switched on."));
+      output.replaceChildren(head, ...(collapsed ? [] : [element("div", text ? "mb-output-text" : "mb-output-text mb-muted", text || "No trigger words are switched on.")]));
       return;
     }
     const words = activeWords(entries, node.mode);

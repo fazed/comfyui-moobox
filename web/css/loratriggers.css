@@ -16,3 +16,4 @@
 .mb-output[hidden] { display: none; }
 .mb-output-text { max-height: 4.2em; overflow: auto; overflow-wrap: anywhere; font-size: 12px; user-select: text; scrollbar-width: thin; scrollbar-color: var(--mb-line) transparent; }
 @media (prefers-reduced-motion: reduce) { .mb-switch-track, .mb-switch-track::after { transition: none; } }
+.mb-section-head > .mb-output-fold { margin-left: 0; }
