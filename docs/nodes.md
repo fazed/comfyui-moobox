@@ -26,7 +26,8 @@ overview and the table of inputs and outputs.
   switched off are dimmed and left out. **Output** at the bottom shows the text the node sends, with a
   copy button and the number of LoRAs and words that are on.
   The eye button on a card hides or shows that LoRA's words in the node; hidden words keep their choices
-  and are still output (`wordsHidden` in the `loras` value). The arrow next to **Output** folds the panel
+  and are still output (`wordsHidden` in the `loras` value). A card you have not touched follows the
+  setting **Hide trigger words by default** (MooBox, on by default). The arrow next to **Output** folds the panel
   away (saved on the node, not in the workflow's widget values).
   `default_active` sets whether word groups you have not touched start off (the default) or on; choices
   you made are kept. `trigger_words` is the chosen text, ready for a prompt node: the words of each LoRA

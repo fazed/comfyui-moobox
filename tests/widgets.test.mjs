@@ -49,6 +49,7 @@ async function harness(fetchApi, manager = false) {
   let extension;
   const loraHandlers = new Map();
   const released = [];
+  const hideWords = { value: false };
   let found = manager === true;
   const probe = Promise.resolve(manager).then((answer) => { found = answer; return answer; });
   const listeners = new Set();
@@ -73,7 +74,7 @@ async function harness(fetchApi, manager = false) {
     initializeImportMeta: (meta) => { meta.url = new URL('../web/widgets.js', import.meta.url).href; },
   });
   const mocks = {
-    '../../scripts/app.js': { app: { registerExtension: (value) => { extension = value; } } },
+    '../../scripts/app.js': { app: { registerExtension: (value) => { extension = value; }, ui: { settings: { getSettingValue: () => hideWords.value } } } },
     '../../scripts/api.js': { api: { fetchApi, apiURL: (path) => path } },
     './bridge.js': {
       managerAvailable: () => probe,
@@ -100,7 +101,7 @@ async function harness(fetchApi, manager = false) {
       return widget;
     },
   };
-  return { node, document, navigator, localStorage, extension, loraHandlers, released };
+  return { node, document, navigator, localStorage, extension, loraHandlers, released, hideWords };
 }
 
 test('loader factory restores state synchronously and removes selected rows permanently', async () => {
@@ -1412,5 +1413,18 @@ test('without the content settings nothing is hidden or blurred', async () => {
   const results = await inlineSearch(widget, 'i');
   assert.deepEqual(results.map((choice) => [choice.attributes['aria-label'], choice.children[0].classes.has('mb-mature')]), [['Add styles\\ink.safetensors', false], ['Add new.safetensors', false]]);
   assert.equal(find(widget.element, (el) => el.className === 'mb-thumb mb-lora-thumb').classes.has('mb-mature'), false);
+  widget.onRemove();
+});
+test('trigger words of a LoRA card follow the hide setting until its eye button is used', async () => {
+  const { node, extension, hideWords } = await harness();
+  hideWords.value = true;
+  const { widget } = extension.getCustomWidgets().MOOBOX_LORATRIGGERS(node, 'loras');
+  widget.value = JSON.stringify([{ name: 'alpha', active: true, strength: 1, clipStrength: 1, words: ['one'] }, { name: 'beta', active: true, strength: 1, clipStrength: 1, words: ['two'], wordsHidden: false }]);
+  const root = widget.element;
+  assert.equal(labelled(root, 'Toggle word one of alpha'), undefined);
+  assert.ok(labelled(root, 'Toggle word two of beta'));
+  labelled(root, 'Show trigger words of alpha').click();
+  assert.equal(JSON.parse(widget.value)[0].wordsHidden, false);
+  assert.ok(labelled(root, 'Toggle word one of alpha'));
   widget.onRemove();
 });

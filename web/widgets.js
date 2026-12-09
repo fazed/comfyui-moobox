@@ -10,6 +10,8 @@ import "./styles.js";
 const LOADER = "MooBoxLoraLoader";
 const TRIGGERS = "MooBoxTriggerWords";
 const COMBINED = "MooBoxLoraTriggers";
+const HIDE_WORDS_SETTING = "MooBox.LoraTriggers.HideWords";
+const triggerLoaders = new Set();
 // One popover at a time, appended to the body; it closes on Escape, an outside click, its button or node removal.
 let popover;
 
@@ -1058,6 +1060,7 @@ function loaderWidget(node, name, triggers = false) {
   const render = (entries) => {
     const scroll = list.scrollTop;
     const defaultActive = node.widgets?.find((item) => item.name === "default_active")?.value ?? false;
+    const hideWords = app.ui.settings.getSettingValue(HIDE_WORDS_SETTING);
     hidePreview();
     rendering = true;
     list.replaceChildren();
@@ -1153,7 +1156,7 @@ function loaderWidget(node, name, triggers = false) {
       settings.append(glyph("settings"));
       settings.setAttribute("aria-expanded", String(open));
       settings.classList.toggle("mb-attention", !linked);
-      const wordsShown = entry.wordsHidden !== true;
+      const wordsShown = !(entry.wordsHidden ?? hideWords);
       const wordsToggle = button("", `${wordsShown ? "Hide" : "Show"} trigger words of ${entry.name}`, () => update({ wordsHidden: wordsShown }), "ghost");
       wordsToggle.classList.add("mb-icon");
       wordsToggle.append(glyph(wordsShown ? "eye" : "eyeoff"));
@@ -1216,6 +1219,10 @@ function loaderWidget(node, name, triggers = false) {
   };
   const result = makeWidget(node, name, root, [], render);
   widget = result.widget;
+  if (triggers) {
+    triggerLoaders.add(widget);
+    widget.rerender = () => render(JSON.parse(widget.value));
+  }
   // A loader created before the manager probe answered renders once more when it does.
   if (managerFound()) addManagerButtons();
   else managerAvailable().then((found) => {
@@ -1290,7 +1297,7 @@ function loaderWidget(node, name, triggers = false) {
   };
   const removed = widget.onRemove;
   widget.onRemove = function () {
-    disposed = true; clearTimeout(timer); controller?.abort(); hidePreview(); widget.closePopover();
+    disposed = true; triggerLoaders.delete(widget); clearTimeout(timer); controller?.abort(); hidePreview(); widget.closePopover();
     if (wordInput) release(wordInput);
     return removed?.apply(this, arguments);
   };
@@ -1426,6 +1433,11 @@ for (const comfyClass of [LOADER, COMBINED]) registerLoraHandler(comfyClass, {
 
 app.registerExtension({
   name: "MooBox.LoRAToolkit",
+  settings: [{
+    id: HIDE_WORDS_SETTING, category: ["MooBox", "LoRA Loader + Triggers", "Hide trigger words"], name: "Hide trigger words by default",
+    tooltip: "A LoRA card whose eye button you have not used follows this setting.",
+    type: "boolean", defaultValue: true, onChange: () => triggerLoaders.forEach((widget) => widget.rerender()),
+  }],
   getCustomWidgets() {
     return {
       MOOBOX_LORAS: (node, name) => loaderWidget(node, name),
