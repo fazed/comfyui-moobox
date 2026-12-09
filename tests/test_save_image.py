@@ -203,25 +203,25 @@ class GraphTests(unittest.TestCase):
         prompt["17"] = {"class_type": "LoadImage", "inputs": {"image": "in.png"}}
         self.assertEqual(extract(prompt), {})
 
-    def test_upscale_refine_is_a_sampler_only_when_enabled_and_refining(self):
+    def test_upscale_refine_is_a_sampler_only_when_refining(self):
         stage = {"image": ["8", 0], "upscale_model": ["20", 0], "scale_by": 0.5, "upscale_method": "lanczos", "refine": True, "latent_multiplier": 1.0,
                  "model": ["3", 0], "positive": ["5", 0], "negative": ["6", 0], "vae": ["1", 2], "seed": 1, "steps": 20, "cfg": 5, "sampler_name": "dpmpp_2m",
-                 "scheduler": "karras", "denoise": 0.3, "tile_strength": 0.6, "tile_start_percent": 0.0, "tile_end_percent": 1.0, "enabled": True}
+                 "scheduler": "karras", "denoise": 0.3, "tile_strength": 0.6, "tile_start_percent": 0.0, "tile_end_percent": 1.0, "upscale": True}
         prompt = graph(**{"9": {"class_type": "MooBoxSaveImage", "inputs": {"images": ["18", 0]}}, "18": {"class_type": "MooBoxUpscaleRefine", "inputs": stage},
                           "20": {"class_type": "UpscaleModelLoader", "inputs": {"model_name": "4x-AnimeSharp.pth"}}})
         # The low-denoise refine pass keeps the base sampler.
         self.assertEqual((extract(prompt)["seed"], extract(prompt)["steps"]), (42, 28))
-        # With the highest denoise it is read as the sampler, unless refine or enabled is off (also from a primitive).
+        # With the highest denoise it is read as the sampler, unless refine is off (also from a primitive).
         prompt["18"]["inputs"]["denoise"] = 1.0
         prompt["7"]["inputs"]["denoise"] = 0.9
         self.assertEqual((extract(prompt)["seed"], extract(prompt)["sampler"]), (1, "dpmpp_2m"))
         prompt["18"]["inputs"]["refine"] = ["19", 0]
         prompt["19"] = {"class_type": "PrimitiveBoolean", "inputs": {"value": False}}
         self.assertEqual((extract(prompt)["seed"], extract(prompt)["denoise"]), (42, 0.9))
-        prompt["18"]["inputs"].update(refine=True, enabled=False)
-        self.assertEqual((extract(prompt)["seed"], extract(prompt)["denoise"]), (42, 0.9))
+        prompt["18"]["inputs"].update(refine=True, upscale=False)
+        self.assertEqual((extract(prompt)["seed"], extract(prompt)["sampler"]), (1, "dpmpp_2m"))
         # Only an upscale without refine on a loaded image: nothing to report.
-        prompt["18"]["inputs"].update(image=["17", 0], refine=False, enabled=True)
+        prompt["18"]["inputs"].update(image=["17", 0], refine=False, upscale=True)
         prompt["17"] = {"class_type": "LoadImage", "inputs": {"image": "in.png"}}
         self.assertEqual(extract(prompt), {})
         prompt["18"]["inputs"]["refine"] = True

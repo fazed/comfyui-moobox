@@ -593,13 +593,19 @@ class UpscaleRefineTests(unittest.TestCase):
         native.VAEDecode = Mock()
         native.VAEDecode.return_value.decode = Mock(side_effect=lambda vae, latent: record(("decode", vae, latent)) or ("decoded",))
 
-    def run_node(self, refine=True, tile_strength=0.0, enabled=True, **connected):
-        return pack.MooBoxUpscaleRefine.execute("image", enabled, "upscaler.pth", refine=refine, model="model", positive="pos", negative="neg", vae="vae",
+    def run_node(self, refine=True, tile_strength=0.0, upscale=True, **connected):
+        return pack.MooBoxUpscaleRefine.execute("image", upscale, "upscaler.pth", refine=refine, model="model", positive="pos", negative="neg", vae="vae",
                                                 tile_strength=tile_strength, **self.settings, **connected)
 
-    def test_disabled_passes_the_image_through(self):
+    def test_upscale_off_skips_only_the_upscaler(self):
+        output = self.run_node(upscale=False)
+        self.assertEqual(output.result, ("decoded",))
+        self.assertEqual([call[0] for call in self.calls], ["encode", "multiply", "sample", "decode"])
+        self.assertEqual(self.calls[0], ("encode", "vae", "image"))
+
+    def test_upscale_and_refine_off_pass_the_image_through(self):
         image = object()
-        output = pack.MooBoxUpscaleRefine.execute(image, False, "upscaler.pth", refine=True, model=None, positive=None, negative=None, vae=None, tile_strength=0.6, control_net=None, **self.settings)
+        output = pack.MooBoxUpscaleRefine.execute(image, False, "upscaler.pth", refine=False, model=None, positive=None, negative=None, vae=None, tile_strength=0.6, control_net=None, **self.settings)
         self.assertIs(output.result[0], image)
         self.assertEqual(self.calls, [])
 
@@ -635,10 +641,10 @@ class UpscaleRefineTests(unittest.TestCase):
 
     def test_lazy_inputs_are_only_requested_when_needed(self):
         # None means connected but not yet evaluated; an unconnected control_net is left out.
-        def lazy(refine=True, tile_strength=0.0, enabled=True, model=None, **connected):
-            return pack.MooBoxUpscaleRefine.check_lazy_status("image", enabled, "upscaler.pth", refine=refine, model=model, positive=None, negative=None, vae=None,
+        def lazy(refine=True, tile_strength=0.0, upscale=True, model=None, **connected):
+            return pack.MooBoxUpscaleRefine.check_lazy_status("image", upscale, "upscaler.pth", refine=refine, model=model, positive=None, negative=None, vae=None,
                                                               tile_strength=tile_strength, **self.settings, **connected)
-        self.assertIsNone(lazy(enabled=False, tile_strength=0.6, control_net=None))
+        self.assertEqual(lazy(upscale=False), ["model", "positive", "negative", "vae"])
         self.assertIsNone(lazy(refine=False, tile_strength=0.6, control_net=None))
         self.assertEqual(lazy(), ["model", "positive", "negative", "vae"])
         self.assertEqual(lazy(control_net=None), ["model", "positive", "negative", "vae"])

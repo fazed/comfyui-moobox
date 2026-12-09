@@ -254,8 +254,9 @@ class Graph:
             if node is None or link[0] in seen:
                 continue
             seen.add(link[0])
-            # A disabled Img2Img Pass or Upscale Refine, or one with refine off, does not sample.
-            if node.get("class_type") in SAMPLER_NODES and all(self.value(node["inputs"].get(name, True), (name,)) is not False for name in ("enabled", "refine")):
+            # A disabled Img2Img Pass, or an Img2Img Pass or Upscale Refine with refine off, does not sample.
+            switches = ("refine",) if node.get("class_type") == "MooBoxUpscaleRefine" else ("enabled", "refine")
+            if node.get("class_type") in SAMPLER_NODES and all(self.value(node["inputs"].get(name, True), (name,)) is not False for name in switches):
                 found.append((distance, node))
             queue.extend((value, distance + 1) for value in node["inputs"].values() if is_link(value))
         return found

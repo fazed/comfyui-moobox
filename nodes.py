@@ -507,7 +507,7 @@ class MooBoxUpscaleRefine(io.ComfyNode):
             description="Upscale Image (using Model) and Upscale Image By, then optionally VAE Encode, Latent Multiply, KSampler and VAE Decode with an optional union ControlNet tile lock. Inputs that are not needed are not evaluated.",
             inputs=[
                 io.Image.Input("image"),
-                io.Boolean.Input("enabled", default=True, tooltip="Off: the image passes through unchanged."),
+                io.Boolean.Input("upscale", default=True, tooltip="Off: skips the upscale model and scale_by; refine still runs when it is on."),
                 io.Combo.Input("upscale_model", options=folder_paths.get_filename_list("upscale_models")),
                 io.Float.Input("scale_by", default=0.5, min=0.01, max=8.0, step=0.01, tooltip="Applied after the upscale model, for example 0.5 turns a 4x model into 2x."),
                 io.Combo.Input("upscale_method", options=nodes.ImageScaleBy.upscale_methods, default="lanczos"),
@@ -532,9 +532,9 @@ class MooBoxUpscaleRefine(io.ComfyNode):
         )
 
     @classmethod
-    def check_lazy_status(cls, image, enabled, upscale_model, scale_by, upscale_method, refine, latent_multiplier, model, positive, negative, vae, seed, steps, cfg, sampler_name, scheduler, denoise,
+    def check_lazy_status(cls, image, upscale, upscale_model, scale_by, upscale_method, refine, latent_multiplier, model, positive, negative, vae, seed, steps, cfg, sampler_name, scheduler, denoise,
                           tile_strength, tile_start_percent, tile_end_percent, control_net=_MISSING):
-        if not enabled or not refine:
+        if not refine:
             return None
         needed = [("model", model), ("positive", positive), ("negative", negative), ("vae", vae)]
         if tile_strength > 0:
@@ -542,13 +542,12 @@ class MooBoxUpscaleRefine(io.ComfyNode):
         return [name for name, value in needed if value is None] or None
 
     @classmethod
-    def execute(cls, image, enabled, upscale_model, scale_by, upscale_method, refine, latent_multiplier, model, positive, negative, vae, seed, steps, cfg, sampler_name, scheduler, denoise,
+    def execute(cls, image, upscale, upscale_model, scale_by, upscale_method, refine, latent_multiplier, model, positive, negative, vae, seed, steps, cfg, sampler_name, scheduler, denoise,
                 tile_strength, tile_start_percent, tile_end_percent, control_net=_MISSING):
-        if not enabled:
-            return io.NodeOutput(image)
-        upscale_model = nodes.NODE_CLASS_MAPPINGS["UpscaleModelLoader"].execute(upscale_model).result[0]
-        image = nodes.NODE_CLASS_MAPPINGS["ImageUpscaleWithModel"].execute(upscale_model, image).result[0]
-        image = nodes.ImageScaleBy().upscale(image, upscale_method, scale_by)[0]
+        if upscale:
+            upscale_model = nodes.NODE_CLASS_MAPPINGS["UpscaleModelLoader"].execute(upscale_model).result[0]
+            image = nodes.NODE_CLASS_MAPPINGS["ImageUpscaleWithModel"].execute(upscale_model, image).result[0]
+            image = nodes.ImageScaleBy().upscale(image, upscale_method, scale_by)[0]
         if not refine:
             return io.NodeOutput(image)
         if control_net is not _MISSING and tile_strength > 0:
