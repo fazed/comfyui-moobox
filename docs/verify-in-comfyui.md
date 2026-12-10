@@ -194,6 +194,13 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] In a long library or recipe list, scroll down more than one screen: a round **Back to top** button appears at the bottom right and scrolls the list back to the top; it is gone at the top.
 - [ ] The send tray icon in the side rail is hidden while the tray is empty and appears with a count after you stage a LoRA (Alt+click on Send); it is still reachable from the More sheet on a phone.
 
+## 10. Small checks after the 0.3.0 release
+
+- [ ] LoRA Loader + Triggers, Nodes 2.0 and the classic view, light theme too: with the setting **Hide trigger words by default** on, a new card shows no trigger words; its eye button shows them, and a card whose eye button you used keeps its choice when you switch the setting. Switching the setting updates open loaders at once, and hidden words are still in `trigger_words`.
+- [ ] The arrow next to **Output** folds the panel to its heading line (count and copy button stay); save, reload the workflow and the panel is still folded.
+- [ ] Upscale Refine: `upscale` sits under `image`. Off with `refine` on: only the refine pass runs on the unscaled image. Off with `refine` off: the image passes through unchanged. A workflow saved before 0.3.0 loads with its values in the right place; one saved with `enabled` off now has `upscale` off and still refines.
+- [ ] Image Compare in Blink mode alternates the two images with ComfyUI's **disable animations** setting on, and stops when the node is removed.
+
 ## Known limits to expect
 
 - ModelScope International downloads are off (link only); CivArchive is a hash-lookup fallback only and its answers were never checked against the real site.

@@ -141,7 +141,7 @@ overview and the table of inputs and outputs.
   and `tile_strength` above 0 (`tile_*` and `latent_multiplier` are advanced inputs), a tile lock (Set Union ControlNet Type `tile` and Apply ControlNet on
   the scaled image) is applied to the conditioning first. Switch `upscale` (the first setting, which replaced `enabled`) off to skip the upscale model and
   `scale_by` and only refine; with `refine` off as well the image passes through unchanged. A workflow saved with `enabled` off
-  now has `upscale` off and still refines: switch `refine` off too, or bypass the node. Inputs a setting does not use (model, conditioning, VAE,
+  now has `upscale` off and still refines: switch `refine` off too, or bypass the node. The workflow converter (`migrate_workflow.py`) puts the old `enabled` value in `upscale`, so the same applies to a converted node. Inputs a setting does not use (model, conditioning, VAE,
   ControlNet) are not evaluated.
 
 - **Two-Stage Sampler (MooBox)**: based on Auryg's Krea 2 Two-Stage Sampler. Two models share one
