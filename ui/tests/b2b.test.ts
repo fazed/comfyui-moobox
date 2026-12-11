@@ -260,8 +260,8 @@ describe('settings model', () => {
   })
 
   it('reports side effects that need a confirm and resets to defaults', () => {
-    const effects = patchEffects(['recipes_path', 'show_only_sfw', 'extra_folder_paths.loras', 'use_portable_settings'], ALL_FIELDS)
-    expect(effects.map((f) => f.key)).toEqual(['use_portable_settings', 'recipes_path', 'extra_folder_paths.loras'])
+    const effects = patchEffects(['recipes_path', 'show_only_sfw', 'extra_folder_paths.loras', 'example_images_path', 'use_portable_settings'], ALL_FIELDS)
+    expect(effects.map((f) => f.key)).toEqual(['use_portable_settings', 'recipes_path', 'example_images_path'])
     expect(resetToDefault(field('download_queue_max_concurrent'))).toBe('2')
     expect(resetToDefault(field('blur_mature_content'))).toBe(true)
     expect(resetToDefault(field('metadata_refresh_skip_paths'))).toBe('')

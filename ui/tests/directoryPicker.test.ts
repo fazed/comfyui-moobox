@@ -186,6 +186,7 @@ describe('path field', () => {
       '…/models/diffusion_models',
       '…/other/models/unet',
       '…/output/loras',
+      t('set.root.add'),
     ])
   })
 

@@ -59,6 +59,8 @@ export interface FieldDef {
   deleteMarker?: boolean
   /** root fields: where the options come from (see SettingsPage). */
   rootsSource?: string
+  /** root fields: the list field of extra folders that "Add folder…" appends to. */
+  extraKey?: string
   effect?: FieldEffect
   /** Extra confirm text when this field changes (destructive side effects). */
   confirm?: MessageKey
@@ -137,6 +139,12 @@ export function readSetting(settings: SettingsMap, key: string): unknown {
 function splitKey(key: string): [string, string | null] {
   const dot = key.indexOf('.')
   return dot < 0 ? [key, null] : [key.slice(0, dot), key.slice(dot + 1)]
+}
+
+/** Two folder paths that name the same folder, whatever their slashes, case or trailing slash. */
+export function samePath(a: string, b: string): boolean {
+  const fold = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+  return fold(a) === fold(b)
 }
 
 export function splitList(text: string): string[] {

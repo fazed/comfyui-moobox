@@ -43,7 +43,7 @@ import { confirmLeave, useSettingsForm } from '@/composables/useSettingsForm'
 import { useRefreshHandler } from '@/composables/useRefresh'
 import { useTheme } from '@/composables/useTheme'
 import { useTrashDialog } from '@/composables/useTrashDialog'
-import { isVisible, type DraftValue, type FieldDef } from '@/utils/settingsModel'
+import { isVisible, samePath, splitList, type DraftValue, type FieldDef } from '@/utils/settingsModel'
 import {
   applyReset,
   buildTabs,
@@ -126,6 +126,17 @@ function update(field: FieldDef, value: DraftValue): void {
   draft.value = { ...draft.value, [field.key]: value }
 }
 
+/** "Add folder…" of a root field: the folder joins the extra folders of that model type and becomes the default root. */
+function addRoot(field: FieldDef, chosen: string): void {
+  if (!draft.value || !field.extraKey) return
+  // The roots the manager reports use forward slashes; the same spelling keeps the choice selected after Save.
+  const path = chosen.replace(/\\/g, '/')
+  const known = rootOptionsFor(field).find((root) => samePath(root, path))
+  const extra = splitList(String(draft.value[field.extraKey] ?? ''))
+  const listed = known ?? extra.find((root) => samePath(root, path))
+  draft.value = { ...draft.value, [field.key]: listed ?? path, ...(listed ? {} : { [field.extraKey]: [...extra, path].join('\n') }) }
+}
+
 function errorOf(field: FieldDef) {
   const error = errors.value[field.key]
   // Errors show while typing for changed fields, and for all fields after a save attempt.
@@ -150,6 +161,7 @@ function fieldProps(field: FieldDef, card?: ResolvedCard) {
     changed: changedSet.value.has(field.key),
     highlighted: highlight.value === field.key,
     rootOptions: rootOptionsFor(field),
+    extraRoots: field.extraKey ? splitList(String(draft.value![field.extraKey] ?? '')) : undefined,
     configured: field.secretFlag ? !!server.value?.[field.secretFlag] : false,
     suggestions: suggestionsFor(field),
     placeholder: placeholderFor(field),
@@ -307,9 +319,13 @@ watch(serverStarted, (started) => {
 async function save(): Promise<void> {
   const restartKeys = changed.value.filter((key) => ALL_FIELDS.find((f) => f.key === key)?.effect === 'restart')
   const started = serverStarted.value
-  if ((await form.save()) && restartKeys.length && started) {
-    const keys = pendingRestart.value.started === started ? pendingRestart.value.keys : []
-    pendingRestart.value = { started, keys: [...new Set([...keys, ...restartKeys])] }
+  if (await form.save()) {
+    // A saved extra folder or model type changes what the root fields offer.
+    loadRoots()
+    if (restartKeys.length && started) {
+      const keys = pendingRestart.value.started === started ? pendingRestart.value.keys : []
+      pendingRestart.value = { started, keys: [...new Set([...keys, ...restartKeys])] }
+    }
   }
   if (saveError.value) await nextTick(() => document.getElementById('settings-save-error')?.focus())
   else if (showErrors.value && Object.keys(errors.value).length) {
@@ -519,7 +535,7 @@ const savedArchiveUrl = computed(() => String(server.value?.metadata_archive_url
               </TemplatesPanel>
 
               <div v-else-if="visibleFields(card).length" class="divide-y divide-border hairline-t border-border">
-                <SettingsField v-for="field in visibleFields(card)" :key="field.key" v-bind="fieldProps(field, card)" @update="update(field, $event)" @reset="form.resetField(field)">
+                <SettingsField v-for="field in visibleFields(card)" :key="field.key" v-bind="fieldProps(field, card)" @update="update(field, $event)" @add-root="addRoot(field, $event)" @reset="form.resetField(field)">
                   <template v-if="field.key === 'llm_model'">
                     <p v-if="llmModels.error.value" class="flex items-center gap-1 text-xs text-warning" role="status" data-testid="llm-models-error">
                       <AppIcon name="alert" :size="12" class="flex-none" />{{ llmModels.error.value }}

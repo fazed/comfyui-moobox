@@ -25,11 +25,11 @@ SOURCES = (
     ("checkpoints", "checkpoint", "checkpoints", "checkpoints", False),
     ("checkpoints", "diffusion_model", "diffusion_models", "unet", True),
     ("embeddings", "embedding", "embeddings", "embeddings", False),
-    ("other", "vae", "vae", None, False),
-    ("other", "upscaler", "upscale_models", None, False),
-    ("other", "text_encoder", "text_encoders", None, True),
-    ("other", "clip_vision", "clip_vision", None, False),
-    ("other", "controlnet", "controlnet", None, False),
+    ("other", "vae", "vae", "vae", False),
+    ("other", "upscaler", "upscale_models", "upscaler", False),
+    ("other", "text_encoder", "text_encoders", "text_encoder", True),
+    ("other", "clip_vision", "clip_vision", "clip_vision", False),
+    ("other", "controlnet", "controlnet", "controlnet", False),
 )
 # Libraries of plain files: library -> (sub_type, switch, folder setting).
 FILE_LIBRARIES = {"workflows": ("workflow", "enable_workflows", "workflow_path"), "wildcards": ("wildcard", "enable_wildcards", "wildcard_path")}
@@ -73,7 +73,7 @@ def compute_roots(folders: Callable[[str], list[str]], settings: dict) -> dict[s
     for library, sub_type, folder, extra_key, gguf in SOURCES:
         if library == "other" and sub_type not in sub_types:
             continue
-        paths = list(folders(folder)) + list(extra.get(extra_key, []) if extra_key else [])
+        paths = list(folders(folder)) + list(extra.get(extra_key, []))
         for path in paths:
             normal = normalise_path(path)
             if path_key(normal) in seen[library]:

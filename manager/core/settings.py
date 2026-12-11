@@ -15,7 +15,8 @@ DELETE_MARKER = "__DELETE__"
 # A client that only echoes a masked value must not overwrite the stored secret.
 MASK = "••••••"
 OTHER_SUB_TYPES = ("vae", "upscaler", "text_encoder", "clip_vision", "controlnet")
-ARIA2_NAMES = ("aria2c", "aria2c.exe")
+EXTRA_FOLDER_KEYS = ("loras", "checkpoints", "unet", "embeddings", *OTHER_SUB_TYPES)
+ARIA2_NAMES =("aria2c", "aria2c.exe")
 
 
 class SettingsError(ValueError):
@@ -172,7 +173,7 @@ SCHEMA: dict[str, tuple[Any, Any]] = {
     "wildcard_path": ("", _text),
     "recipes_path": ("", _text),
     "trash_retention_days": (0, _int_range(0, 3650)),
-    "extra_folder_paths": ({"loras": [], "checkpoints": [], "unet": [], "embeddings": []}, _object({name: _list for name in ("loras", "checkpoints", "unet", "embeddings")})),
+    "extra_folder_paths": ({name: [] for name in EXTRA_FOLDER_KEYS}, _object({name: _list for name in EXTRA_FOLDER_KEYS})),
     "version_grouping": ("same_base", _choice("same_base", "any")),
     "hide_early_access_updates": (False, _bool),
     "hide_paid_updates": (False, _bool),

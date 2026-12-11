@@ -48,6 +48,8 @@ export const PATH_TEMPLATE_PRESETS = [
 
 export const OTHER_SUB_TYPES = ['vae', 'upscaler', 'text_encoder', 'clip_vision', 'controlnet'] as const
 
+const otherShown = (draft: Draft, sub: string): boolean => draft.enable_other_models === true && (draft.enabled_other_sub_types as string[]).includes(sub)
+
 function noOverlap(draft: Draft): { key: MessageKey } | null {
   const checkpoints = new Set(splitList(String(draft['extra_folder_paths.checkpoints'] ?? '')).map((p) => p.replace(/\\/g, '/').toLowerCase()))
   const overlap = splitList(String(draft['extra_folder_paths.unet'] ?? '')).some((p) => checkpoints.has(p.replace(/\\/g, '/').toLowerCase()))
@@ -150,10 +152,10 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
     id: 'library',
     title: 'set.section.library',
     fields: [
-      { key: 'default_lora_root', type: 'root', label: 'set.default_lora_root', rootsSource: 'loras', default: '' },
-      { key: 'default_checkpoint_root', type: 'root', label: 'set.default_checkpoint_root', rootsSource: 'checkpoints', default: '' },
-      { key: 'default_unet_root', type: 'root', label: 'set.default_unet_root', rootsSource: 'unet', default: '' },
-      { key: 'default_embedding_root', type: 'root', label: 'set.default_embedding_root', rootsSource: 'embeddings', default: '' },
+      { key: 'default_lora_root', type: 'root', label: 'set.default_lora_root', rootsSource: 'loras', extraKey: 'extra_folder_paths.loras', default: '' },
+      { key: 'default_checkpoint_root', type: 'root', label: 'set.default_checkpoint_root', rootsSource: 'checkpoints', extraKey: 'extra_folder_paths.checkpoints', default: '' },
+      { key: 'default_unet_root', type: 'root', label: 'set.default_unet_root', rootsSource: 'unet', extraKey: 'extra_folder_paths.unet', default: '' },
+      { key: 'default_embedding_root', type: 'root', label: 'set.default_embedding_root', rootsSource: 'embeddings', extraKey: 'extra_folder_paths.embeddings', default: '' },
       toggle('enable_other_models', 'set.enable_other_models', { hint: 'set.enable_other_models.hint', effect: 'rebuilds-roots', default: false }),
       { key: 'enabled_other_sub_types', type: 'checkboxes', label: 'set.enabled_other_sub_types', options: OTHER_SUB_TYPES.map((value) => ({ value, label: value.replace('_', ' ') })), default: ['vae', 'upscaler', 'text_encoder'], ...on('enable_other_models'), effect: 'rebuilds-roots' },
       ...OTHER_SUB_TYPES.map(
@@ -162,9 +164,10 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
           type: 'root',
           label: `set.default_other_roots.${sub}` as MessageKey,
           rootsSource: `other:${sub}`,
+          extraKey: `extra_folder_paths.${sub}`,
           default: '',
           parent: 'enabled_other_sub_types',
-          visibleWhen: (draft) => draft.enable_other_models === true && (draft.enabled_other_sub_types as string[]).includes(sub),
+          visibleWhen: (draft) => otherShown(draft, sub),
         }),
       ),
       toggle('enable_workflows', 'set.enable_workflows', { effect: 'rebuilds-roots', default: false }),
@@ -173,10 +176,22 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
       { key: 'wildcard_path', type: 'path', label: 'set.wildcard_path', default: '', ...on('enable_wildcards'), effect: 'rebuilds-roots' },
       { key: 'recipes_path', type: 'path', label: 'set.recipes_path', hint: 'set.recipes_path.hint', effect: 'moves-files', confirm: 'set.recipes_path.confirm', default: '' },
       { key: 'trash_retention_days', type: 'number', label: 'set.trash_retention_days', hint: 'set.trash_retention_days.hint', integer: true, min: 0, max: 3650, default: 0 },
-      { key: 'extra_folder_paths.loras', type: 'list', label: 'set.extra_folder_paths.loras', hint: 'set.extra_folder_paths.hint', effect: 'restart', default: [], editor: 'paths' },
-      { key: 'extra_folder_paths.checkpoints', type: 'list', label: 'set.extra_folder_paths.checkpoints', effect: 'restart', default: [], editor: 'paths', validate: (_v, draft) => noOverlap(draft) },
-      { key: 'extra_folder_paths.unet', type: 'list', label: 'set.extra_folder_paths.unet', effect: 'restart', default: [], editor: 'paths', validate: (_v, draft) => noOverlap(draft) },
-      { key: 'extra_folder_paths.embeddings', type: 'list', label: 'set.extra_folder_paths.embeddings', effect: 'restart', default: [], editor: 'paths' },
+      { key: 'extra_folder_paths.loras', type: 'list', label: 'set.extra_folder_paths.loras', hint: 'set.extra_folder_paths.hint', effect: 'rebuilds-roots', default: [], editor: 'paths' },
+      { key: 'extra_folder_paths.checkpoints', type: 'list', label: 'set.extra_folder_paths.checkpoints', effect: 'rebuilds-roots', default: [], editor: 'paths', validate: (_v, draft) => noOverlap(draft) },
+      { key: 'extra_folder_paths.unet', type: 'list', label: 'set.extra_folder_paths.unet', effect: 'rebuilds-roots', default: [], editor: 'paths', validate: (_v, draft) => noOverlap(draft) },
+      { key: 'extra_folder_paths.embeddings', type: 'list', label: 'set.extra_folder_paths.embeddings', effect: 'rebuilds-roots', default: [], editor: 'paths' },
+      ...OTHER_SUB_TYPES.map(
+        (sub): FieldDef => ({
+          key: `extra_folder_paths.${sub}`,
+          type: 'list',
+          label: `set.extra_folder_paths.${sub}` as MessageKey,
+          effect: 'rebuilds-roots',
+          default: [],
+          editor: 'paths',
+          parent: 'enabled_other_sub_types',
+          visibleWhen: (draft) => otherShown(draft, sub),
+        }),
+      ),
       { key: 'version_grouping', type: 'select', label: 'set.version_grouping', default: 'same_base', options: opts(['same_base', 'Same base model only'], ['any', 'Any base model']), keywords: 'update' },
       toggle('hide_early_access_updates', 'set.hide_early_access_updates', { default: false, keywords: 'update' }),
       toggle('hide_paid_updates', 'set.hide_paid_updates', { default: false, keywords: 'update' }),

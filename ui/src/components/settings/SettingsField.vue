@@ -18,7 +18,7 @@ import { directoriesApi, type PathCheck } from '@/api/directories'
 import { useDirectoryPicker } from '@/composables/useDirectoryPicker'
 import { checkMessage } from '@/utils/directories'
 import { canResetField, fieldDomId, formatDraftValue } from '@/utils/settingsTabs'
-import { resetToDefault, type DraftValue, type FieldDef, type SecretDraft, type ValidationError } from '@/utils/settingsModel'
+import { resetToDefault, samePath, type DraftValue, type FieldDef, type SecretDraft, type ValidationError } from '@/utils/settingsModel'
 import { t } from '@/i18n'
 
 const props = defineProps<{
@@ -30,6 +30,8 @@ const props = defineProps<{
   highlighted?: boolean
   /** root fields */
   rootOptions?: string[]
+  /** root fields: the extra folders of this model type in the draft. */
+  extraRoots?: string[]
   /** secret fields */
   configured?: boolean
   /** text fields: suggestions (datalist) */
@@ -39,7 +41,7 @@ const props = defineProps<{
   /** The card header already shows the effect chip. */
   hideChip?: boolean
 }>()
-const emit = defineEmits<{ update: [value: DraftValue]; reset: [] }>()
+const emit = defineEmits<{ update: [value: DraftValue]; reset: []; addRoot: [path: string] }>()
 
 const id = computed(() => fieldDomId(props.field.key))
 const labelId = computed(() => `${id.value}-label`)
@@ -109,6 +111,19 @@ const roots = computed(() => {
   const list = props.rootOptions ?? []
   return text.value && !list.includes(text.value) ? [text.value, ...list] : list
 })
+const ADD_ROOT = '\0add'
+/** What the full path under a root select says about an extra folder. */
+const rootNote = computed(() => {
+  if (!text.value || !(props.extraRoots ?? []).some((path) => samePath(path, text.value))) return null
+  return (props.rootOptions ?? []).includes(text.value) ? 'set.root.extra' : 'set.root.pending'
+})
+
+async function onRootChange(select: HTMLSelectElement): Promise<void> {
+  if (select.value !== ADD_ROOT) return emit('update', select.value)
+  select.value = text.value
+  const chosen = await pickDirectory(text.value)
+  if (chosen !== null) emit('addRoot', chosen)
+}
 /** Long values: the control takes the full row below the label and hint. */
 const WIDE_TYPES: FieldDef['type'][] = ['path', 'pathTemplate', 'filenameTemplate', 'list', 'map', 'textarea']
 const columns = computed(() => {
@@ -225,11 +240,13 @@ function toggleCheck(value: string, checked: boolean): void {
 
         <!-- root -->
         <template v-else-if="field.type === 'root'">
-          <select :id="id" class="lm-select" :value="text" :aria-describedby="describedBy" @change="emit('update', ($event.target as HTMLSelectElement).value)">
+          <select :id="id" class="lm-select" :value="text" :aria-describedby="describedBy" @change="onRootChange($event.target as HTMLSelectElement)">
             <option value="">{{ t('set.noRoot') }}</option>
             <option v-for="option in roots" :key="option" :value="option" :title="option">{{ rootLabels.get(option) }}</option>
+            <option v-if="field.extraKey" :value="ADD_ROOT">{{ t('set.root.add') }}</option>
           </select>
           <p v-if="text" class="font-mono text-xs text-muted wrap-anywhere" data-testid="root-full-path">{{ text }}</p>
+          <p v-if="rootNote" class="text-xs text-muted" data-testid="root-note">{{ t(rootNote) }}</p>
         </template>
 
         <!-- number -->

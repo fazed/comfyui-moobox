@@ -42,7 +42,9 @@ export interface TabDef {
   cards: CardDef[]
 }
 
-const OTHER = ['vae', 'upscaler', 'text_encoder', 'clip_vision', 'controlnet'].map((sub) => `default_other_roots.${sub}`)
+const OTHER_SUB_TYPES = ['vae', 'upscaler', 'text_encoder', 'clip_vision', 'controlnet']
+const OTHER = OTHER_SUB_TYPES.map((sub) => `default_other_roots.${sub}`)
+const OTHER_EXTRA = OTHER_SUB_TYPES.map((sub) => `extra_folder_paths.${sub}`)
 
 /** The model types of the "Where files go" card, in picker order (workflows only have a folder template). */
 export const TEMPLATE_TYPES = ['lora', 'checkpoint', 'embedding', 'workflow'] as const
@@ -96,8 +98,7 @@ export const SETTINGS_TABS: TabDef[] = [
         id: 'extra-paths',
         title: 'setCard.extraPaths',
         description: 'setCard.extraPaths.desc',
-        fields: ['extra_folder_paths.loras', 'extra_folder_paths.checkpoints', 'extra_folder_paths.unet', 'extra_folder_paths.embeddings'],
-        badge: 'restart',
+        fields: ['extra_folder_paths.loras', 'extra_folder_paths.checkpoints', 'extra_folder_paths.unet', 'extra_folder_paths.embeddings', ...OTHER_EXTRA],
       },
       { id: 'sidecar', title: 'sidecar.card', description: 'sidecar.card.desc', fields: [], panels: ['sidecarStorage'], badge: 'immediate', keywords: 'sidecar metadata json preview storage central alongside migrate move folder' },
       { id: 'recipes', title: 'setCard.recipes', description: 'setCard.recipes.desc', tone: 'danger', fields: ['recipes_path'] },

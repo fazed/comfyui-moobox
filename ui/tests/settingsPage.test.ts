@@ -12,6 +12,7 @@ import SettingsField from '@/components/settings/SettingsField.vue'
 import { ALL_FIELDS } from '@/config/settingsSchema'
 import { setFetch } from '@/api/http'
 import { routes } from '@/router'
+import { useDirectoryPicker } from '@/composables/useDirectoryPicker'
 import { useConfirm, useToasts } from '@/composables/useFeedback'
 import { t } from '@/i18n'
 
@@ -110,17 +111,16 @@ describe('settings page: saving', () => {
 
   it('a saved restart setting shows a notice until the server started again', async () => {
     const stop = watch(useConfirm().confirmState, (state) => state?.resolve(true))
-    await mountPage('/settings/library')
-    await wrapper!.get('#field-extra_folder_paths_loras').trigger('click')
-    await wrapper!.get('input#field-extra_folder_paths_loras').setValue('D:/more-loras')
+    await mountPage('/settings/example-images')
+    await wrapper!.get('input#field-example_images_path').setValue('D:/examples')
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }))
     await flushPromises()
-    expect(posts.at(-1)).toMatchObject({ extra_folder_paths: { loras: ['D:/more-loras'] } })
-    expect(wrapper!.get('[data-testid="restart-notice"]').text()).toContain(t('set.extra_folder_paths.loras'))
+    expect(Object.assign({}, ...posts)).toMatchObject({ example_images_path: 'D:/examples' })
+    expect(wrapper!.get('[data-testid="restart-notice"]').text()).toContain(t('set.example_images_path'))
     // Another page load against a restarted server: the notice is gone.
     wrapper!.unmount()
     started = 2000
-    await mountPage('/settings/library')
+    await mountPage('/settings/example-images')
     expect(wrapper!.find('[data-testid="restart-notice"]').exists()).toBe(false)
     stop()
   })
@@ -220,11 +220,12 @@ describe('settings page: search and cards', () => {
     expect(document.activeElement?.id).toBe('field-proxy_enabled')
   })
 
-  it('shows the card badges and leaves out the field chips under a restart badge', async () => {
+  it('shows the card badges; an extra folder needs no restart and says it rescans', async () => {
     await mountPage('/settings/library')
     const extra = wrapper!.get('#card-extra-paths')
-    expect(extra.get('[data-testid="card-badge"]').text()).toBe(t('set.restartBadge'))
-    expect(extra.findAll('.lm-badge--warning')).toHaveLength(1)
+    expect(extra.find('[data-testid="card-badge"]').exists()).toBe(false)
+    expect(extra.findAll('.lm-badge--warning')).toHaveLength(0)
+    expect(extra.get('#field-extra_folder_paths_loras-row .lm-badge').text()).toBe(t('set.chip.rescan'))
     expect(wrapper!.get('#card-sidecar [data-testid="card-badge"]').text()).toBe(t('setCard.badge.immediate'))
     expect(wrapper!.find('#card-trash').exists()).toBe(false)
   })
@@ -249,9 +250,36 @@ describe('settings page: search and cards', () => {
     await mountPage('/settings/library')
     expect(input('recipes_path').attributes('placeholder')).toBe('D:/models/loras/recipes')
     const root = wrapper!.get('#field-default_lora_root-row')
-    expect(root.findAll('option').map((o) => o.text())).toEqual([t('set.noRoot'), '…/models/loras'])
+    expect(root.findAll('option').map((o) => o.text())).toEqual([t('set.noRoot'), '…/models/loras', t('set.root.add')])
     expect(root.get('[data-testid="root-full-path"]').text()).toBe('D:/models/loras')
     // Every other row keeps its single control.
     expect(wrapper!.get('#field-enable_workflows-row').findAll('input')).toHaveLength(1)
+  })
+
+  it('"Add folder…" of a root adds the picked folder to the extra folders of that type and selects it', async () => {
+    stored = { ...stored, enable_other_models: true, enabled_other_sub_types: ['controlnet'] }
+    await mountPage('/settings/library')
+    const select = wrapper!.get('select#field-default_other_roots_controlnet')
+    const add = select.findAll('option').at(-1)!
+    expect(add.text()).toBe(t('set.root.add'))
+    await select.setValue(add.attributes('value'))
+    useDirectoryPicker().pickerState.value!.resolve('E:\\shared\\controlnet')
+    await flushPromises()
+    const row = wrapper!.get('#field-default_other_roots_controlnet-row')
+    expect(row.get('[data-testid="root-full-path"]').text()).toBe('E:/shared/controlnet')
+    expect(row.get('[data-testid="root-note"]').text()).toBe(t('set.root.pending'))
+    // A folder that is a root already is only selected.
+    const lora = wrapper!.get('select#field-default_lora_root')
+    await lora.setValue(lora.findAll('option').at(-1)!.attributes('value'))
+    useDirectoryPicker().pickerState.value!.resolve('d:\\models\\loras\\')
+    await flushPromises()
+    expect((lora.element as HTMLSelectElement).value).toBe('D:/models/loras')
+    const stop = watch(useConfirm().confirmState, (state) => state?.resolve(true))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }))
+    await flushPromises()
+    stop()
+    const sent = Object.assign({}, ...posts) as Record<string, Record<string, unknown>>
+    expect(sent).toMatchObject({ extra_folder_paths: { controlnet: ['E:/shared/controlnet'] }, default_other_roots: { controlnet: 'E:/shared/controlnet' }, default_lora_root: 'D:/models/loras' })
+    expect(sent.extra_folder_paths.loras ?? []).toEqual([])
   })
 })

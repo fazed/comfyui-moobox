@@ -378,6 +378,21 @@ class CheckpointAndOtherTests(LibraryTestCase):
         self.assertEqual([(item["file_name"], item["sub_type"]) for item in body["items"]], [("v", "vae")])
         self.assertEqual((await self.get("/api/lm/loras/list"))[1]["total"], 6)
 
+    async def test_extra_folders_of_other_models_become_roots(self):
+        norm = lambda path: str(path).replace("\\", "/")
+        more_vae, nets = self.tmp / "more_vae", self.tmp / "nets"
+        for folder in (more_vae, nets):
+            folder.mkdir()
+        (nets / "n.safetensors").write_bytes(b"1234")
+        await self.call("POST", "/api/lm/settings", json={"enable_other_models": True, "enabled_other_sub_types": ["vae", "controlnet"],
+                                                         "extra_folder_paths": {"vae": [str(more_vae), str(self.vae)], "controlnet": [str(nets)]}})
+        _, by_sub = await self.get("/api/lm/other/roots_by_subtype")
+        self.assertEqual(by_sub["roots_by_subtype"], {"vae": [norm(self.vae), norm(more_vae)], "controlnet": [norm(nets)]})
+        await self.call("POST", "/api/lm/first-scan/start", json={})
+        await self.wait_idle("other")
+        _, body = await self.get("/api/lm/other/list")
+        self.assertEqual(sorted((item["file_name"], item["sub_type"]) for item in body["items"]), [("n", "controlnet"), ("v", "vae")])
+
 
 @unittest.skipUnless(hasattr(os, "symlink"), "no symlinks")
 class SymlinkTests(LibraryTestCase):
