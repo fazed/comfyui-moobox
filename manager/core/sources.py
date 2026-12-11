@@ -308,7 +308,7 @@ def merge_openmodeldb(data: dict, defaults: dict, found_data: dict, now: float, 
     if sha:
         new["sha256"], new["hash_status"] = sha, "completed"
     if preview:
-        new["preview_url"], new["preview_nsfw_level"] = preview
+        new["preview_url"], new["preview_nsfw_level"] = os.path.basename(preview[0]), preview[1]
     return new
 
 

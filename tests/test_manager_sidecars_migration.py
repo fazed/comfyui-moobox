@@ -12,7 +12,7 @@ from library_support import LibraryTestCase, fixture, matches
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from manager.core import fsops  # noqa: E402
-from manager.core.sidecar import root_key  # noqa: E402
+from manager.core.sidecar import ROOT_FILE, root_key  # noqa: E402
 from manager.devserver import CONTEXT  # noqa: E402
 
 CASES = {case["name"]: case for case in fixture("migration_cases.json", "sidecars")["cases"]}
@@ -65,11 +65,12 @@ class MigrationCase(LibraryTestCase):
                 os.utime(path, (mtime, mtime))
 
     def tree(self) -> list[str]:
+        """The files of the root and the central folders; the root file is left out (test_manager_sidecars checks it)."""
         found = []
         for name in ("{L}", "{M}", "{N}"):
             base = Path(self.places[name])
             if base.exists():
-                found += [name + "/" + path.relative_to(base).as_posix() for path in base.rglob("*") if path.is_file()]
+                found += [name + "/" + path.relative_to(base).as_posix() for path in base.rglob("*") if path.is_file() and path.name != ROOT_FILE]
         return sorted(self.path(item) for item in found)
 
     def state(self) -> tuple:
@@ -237,6 +238,11 @@ class RelocateTests(MigrationCase):
         self.check_after(case, [])
         row = await self.service.read(lambda c: c.execute("SELECT preview_path FROM models").fetchone())
         self.assertEqual(row["preview_path"], self.path("{N}/{K}/a.jpeg"))
+
+    async def test_a_root_file_key_is_relocated(self):
+        self.places["{K}"] = "loras/shared-key"
+        Path(self.root, ROOT_FILE).write_text(json.dumps({"app": "moobox-lm", "key": "shared-key"}), encoding="utf-8")
+        await self.test_whole_folder_rename()
 
     async def test_file_by_file_merge(self):
         case = CASES["relocate_root on one volume renames the folders"]

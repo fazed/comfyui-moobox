@@ -23,7 +23,7 @@
       "answer": { "success": true, "preview_url": "/api/lm/previews?path={Q:{L}/beta2.webp}&v={V}", "preview_nsfw_level": 4 },
       "written": { "path": "beta2.webp", "format": "WEBP", "width": 480, "height": 320, "exif": false },
       "removed": ["beta2.png", "beta2.preview.png"],
-      "sidecar": "beta2.metadata.json", "patch": { "preview_url": "{L}/beta2.webp", "preview_nsfw_level": 4 },
+      "sidecar": "beta2.metadata.json", "patch": { "preview_url": "beta2.webp", "preview_nsfw_level": 4 },
       "_note": "the list item shows the new preview_url and level without a scan; a quick scan afterwards answers updated 0; GET of the answered preview_url serves image/webp"
     },
     {
@@ -32,7 +32,7 @@
       "answer": { "success": true, "preview_url": "/api/lm/previews?path={Q:{L}/beta2.webp}&v={V}", "preview_nsfw_level": 0 },
       "written": { "path": "beta2.webp", "format": "WEBP", "width": 200, "height": 300, "exif": false },
       "removed": ["beta2.png", "beta2.preview.png"],
-      "sidecar": "beta2.metadata.json", "patch": { "preview_url": "{L}/beta2.webp", "preview_nsfw_level": 0 }
+      "sidecar": "beta2.metadata.json", "patch": { "preview_url": "beta2.webp", "preview_nsfw_level": 0 }
     },
     {
       "name": "transparency is kept",
@@ -40,7 +40,7 @@
       "answer": { "success": true, "preview_url": "/api/lm/previews?path={Q:{L}/styles/9lives.webp}&v={V}", "preview_nsfw_level": 1 },
       "written": { "path": "styles/9lives.webp", "format": "WEBP", "width": 100, "height": 50, "has_alpha": true },
       "removed": [],
-      "sidecar": "styles/9lives.metadata.json", "equals": { "preview_url": "{L}/styles/9lives.webp", "preview_nsfw_level": 1 }
+      "sidecar": "styles/9lives.metadata.json", "equals": { "preview_url": "9lives.webp", "preview_nsfw_level": 1 }
     },
     {
       "name": "the target name already exists",
@@ -48,8 +48,8 @@
       "answer": { "success": true, "preview_url": "/api/lm/previews?path={Q:{L}/alpha.webp}&v={V}", "preview_nsfw_level": 2 },
       "written": { "path": "alpha.webp", "format": "WEBP", "width": 64, "height": 64 },
       "removed": [],
-      "sidecar": "alpha.metadata.json", "patch": { "preview_url": "{L}/alpha.webp", "preview_nsfw_level": 2 },
-      "_note": "the stale stored preview_url (X:/stale/place/alpha.webp) is replaced by the real path"
+      "sidecar": "alpha.metadata.json", "patch": { "preview_url": "alpha.webp", "preview_nsfw_level": 2 },
+      "_note": "the stale stored preview_url (X:/stale/place/alpha.webp) is replaced by the file name"
     },
     {
       "name": "GIF is kept byte for byte",
@@ -57,7 +57,7 @@
       "answer": { "success": true, "preview_url": "/api/lm/previews?path={Q:{L}/styles/ink.gif}&v={V}", "preview_nsfw_level": 0 },
       "written": { "path": "styles/ink.gif", "same_bytes": true },
       "removed": ["styles/ink.jpeg"],
-      "sidecar": "styles/ink.metadata.json", "patch": { "preview_url": "{L}/styles/ink.gif", "preview_nsfw_level": 0 }
+      "sidecar": "styles/ink.metadata.json", "patch": { "preview_url": "ink.gif", "preview_nsfw_level": 0 }
     },
     {
       "name": "animated WebP is kept byte for byte",

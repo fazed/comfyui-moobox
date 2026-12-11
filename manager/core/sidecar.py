@@ -10,7 +10,7 @@ import sys
 import tempfile
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 RENAME_RETRY_SECONDS = 1.0
 WINDOWS = sys.platform == "win32"
@@ -23,6 +23,10 @@ VIDEO_SUFFIXES = (".mp4", ".webm")
 MODES = ("alongside", "centralized")
 MARKER = "moobox-sidecars.json"
 MARKER_APP = "moobox-lm"
+# In a model root: the key of its mirror folder, so that every OS that reaches the root by another path finds the same mirror.
+ROOT_FILE = ".moobox-root.json"
+KEY_PATTERN = r"(?!\.\.?$)[A-Za-z0-9._-]{1,49}"
+PORTABLE_KEY = re.compile(KEY_PATTERN)
 DEFAULT_FOLDER = "sidecars"
 PACK_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -43,11 +47,13 @@ class DetailError(Exception):
 
 @dataclass(frozen=True)
 class Layout:
-    """The effective mode, the central folder and the (library, root) pairs; built from the settings and roots by the caller and passed down."""
+    """The effective mode, the central folder and the (library, root) pairs; built from the settings and roots by the caller and passed down.
+    `keys` maps a (library, root) pair to the key of its root file; a pair without one uses `root_key`."""
     mode: str
     central: str
     roots: tuple[tuple[str, str], ...] = ()
     folded: bool = WINDOWS
+    keys: dict[tuple[str, str], str] = field(default_factory=dict, hash=False)
 
     @property
     def centralized(self) -> bool:
@@ -79,8 +85,12 @@ def owner(path: str, layout: Layout) -> tuple[str, str] | None:
     return found
 
 
+def mirror_key(library: str, root: str, layout: Layout) -> str:
+    return layout.keys.get((library, root)) or root_key(root, layout.folded)
+
+
 def mirror_base(library: str, root: str, layout: Layout) -> str:
-    return f"{layout.central}/{library}/{root_key(root, layout.folded)}"
+    return f"{layout.central}/{library}/{mirror_key(library, root, layout)}"
 
 
 def mirror_of(directory: str, layout: Layout) -> str | None:
@@ -195,7 +205,10 @@ def prepare(model_path: str, layout: Layout) -> str:
             # An offline drive or share: writing next to the model instead would leave two diverging sets when it returns.
             raise OSError(f"The central metadata folder {layout.central} cannot be reached.")
         library, root = owner(directory, layout)
-        register(layout.central, {f"{library}/{root_key(root, layout.folded)}": {"library": library, "path": root}})
+        key = mirror_key(library, root, layout)
+        register(layout.central, {f"{library}/{key}": {"library": library}})
+        if read_root_key(root) is None:
+            write_root_file(root, key)
         os.makedirs(mirror, exist_ok=True)
     return mirror
 
@@ -218,14 +231,70 @@ def unmarked(central: str) -> bool:
     return os.path.isdir(central) and not os.path.isfile(os.path.join(central, MARKER))
 
 
-def build_layout(settings: dict, roots: dict[str, list], home: str, without_marker: bool) -> Layout:
+def build_layout(settings: dict, roots: dict[str, list], home: str, without_marker: bool, files: dict[str, str | None]) -> Layout:
     """A stored centralized mode whose central folder exists without the marker reads as alongside; `without_marker` is
-    `unmarked` of that folder, which the caller keeps so that no layout touches the disk."""
+    `unmarked` of that folder and `files` the `read_root_key` of every root, which the caller keeps so that no layout touches the disk."""
     central, _ = central_folder(settings, home)
     mode = settings["sidecar_storage_mode"]
     if mode == "centralized" and without_marker:
         mode = "alongside"
-    return Layout(mode, central, tuple((library, root.path) for library, group in roots.items() for root in group))
+    return Layout(mode, central, tuple((library, root.path) for library, group in roots.items() for root in group), keys=portable_keys(roots, files))
+
+
+def portable_keys(roots: dict[str, list], files: dict[str, str | None], folded: bool = WINDOWS) -> dict[tuple[str, str], str]:
+    """The root file keys that differ from the root's own `root_key`. A key that an earlier root of the library or the `root_key` of another
+    root has (a root folder copied with its file) is dropped, so that two roots never share a mirror."""
+    keys = {}
+    for library, group in roots.items():
+        claimed = {root_key(root.path, folded).casefold() for root in group}
+        for root in group:
+            key = files.get(root.path)
+            if key is not None and key.casefold() not in claimed:
+                claimed.add(key.casefold())
+                keys[(library, root.path)] = key
+    return keys
+
+
+def read_root_key(root: str) -> str | None:
+    """The key in the root file of a root, or None when there is no valid one. Blocking."""
+    try:
+        with open(os.path.join(root, ROOT_FILE), encoding="utf-8") as file:
+            data = json.load(file)
+    except (OSError, ValueError):
+        return None
+    key = data.get("key") if isinstance(data, dict) and data.get("app") == MARKER_APP else None
+    return key if isinstance(key, str) and PORTABLE_KEY.fullmatch(key) else None
+
+
+def write_root_file(root: str, key: str) -> bool:
+    """Record the key of a root in the root; False for a root that cannot be written (read-only, offline), which keeps its `root_key`."""
+    try:
+        atomic_write(os.path.join(root, ROOT_FILE), dumps({"app": MARKER_APP, "key": key}))
+    except OSError:
+        return False
+    return True
+
+
+def absorb(central: str, library: str, old_key: str, key: str) -> None:
+    """Move what the mirror under a root's own `root_key` holds into the mirror its root file names, then drop the emptied folder and its
+    marker entry. Of two files with one name the newer one stays. Blocking."""
+    old, new = f"{central}/{library}/{old_key}", f"{central}/{library}/{key}"
+    for directory, _, names in os.walk(old, topdown=False):
+        target_dir = new + directory.replace("\\", "/")[len(old):]
+        if names:
+            os.makedirs(target_dir, exist_ok=True)
+        for name in names:
+            source, target = f"{directory}/{name}", f"{target_dir}/{name}"
+            if os.path.exists(target) and os.stat(target).st_mtime_ns >= os.stat(source).st_mtime_ns:
+                os.remove(source)
+            else:
+                replace(source, target)
+        os.rmdir(directory)
+    with MARKER_LOCK:
+        current = read_marker(central)
+        if current and f"{library}/{old_key}" in current["roots"]:
+            roots = {entry: value for entry, value in current["roots"].items() if entry != f"{library}/{old_key}"}
+            write_marker(central, {f"{library}/{key}": {"library": library}, **roots})
 
 
 def check_central(value: str, blocked: list[str], home: str, windows: bool = WINDOWS) -> str:

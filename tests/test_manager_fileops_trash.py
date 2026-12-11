@@ -1,4 +1,5 @@
 """Kept trash: delete with retention, list, restore, purge and the folder rules."""
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -26,6 +27,21 @@ class TrashTests(FileopsCase):
         self.assertEqual((response.status, body["results"][0]["restored"]), (200, True))
         self.assertEqual(snapshot(self.tmp), self.fresh)
         self.assertEqual((await self.call("GET", "/api/lm/trash"))[1]["items"], [])
+
+    async def test_the_manifest_holds_the_file_name_and_an_absolute_original_of_either_os_restores(self):
+        for original in ("C:\\shared\\loras\\beta.safetensors", "/mnt/shared/loras/beta.safetensors"):
+            with self.subTest(original):
+                batch = await self.delete("beta.safetensors")
+                manifest = self.lib / ".lm-pending-delete" / batch / "manifest.json"
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+                self.assertEqual(data["items"][0]["original"], "beta.safetensors")
+                data["items"][0]["original"] = original
+                manifest.write_text(json.dumps(data), encoding="utf-8")
+                _, trash = await self.call("GET", "/api/lm/trash")
+                self.assertEqual([item["original_path"] for item in trash["items"]], [self.L + "/beta.safetensors"])
+                response, body = await self.post("trash/restore", {"items": [{"batch_id": batch}]})
+                self.assertEqual((response.status, body["results"][0]["restored"]), (200, True))
+                self.assertEqual(snapshot(self.tmp), self.fresh)
 
     async def test_restore_errors(self):
         batch = await self.delete("beta.safetensors")

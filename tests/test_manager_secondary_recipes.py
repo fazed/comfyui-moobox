@@ -308,6 +308,12 @@ class Duplicates(RecipesCase):
             response, body = await self.call("GET", request)
             self.assertEqual((len(body["duplicate_groups"]), body["duplicate_groups"][0]["count"]), (count, first_count), request)
 
+    async def test_an_absolute_source_and_its_library_reference_are_one_group(self):
+        self.put({"id": "s1", "source_path": f"{self.L}/sources/cabin.png", "loras": []})
+        self.put({"id": "s2", "source_path": "loras:sources/cabin.png", "loras": []})
+        groups_ = (await self.call("GET", "recipes/find-duplicates"))[1]["duplicate_groups"]
+        self.assertEqual([(group["key"], sorted(item["id"] for item in group["recipes"])) for group in groups_], [("src:loras:sources/cabin.png", ["s1", "s2"])])
+
     async def test_no_recipes_root(self):
         context = self.context
         context.recipes.root_of = lambda settings: None
@@ -370,6 +376,28 @@ class Reimport(RecipesCase):
         response, restored = await self.call("POST", "undo-delete", json={"batch_id": body["batch_id"]})
         self.assertEqual(response.status, 200, restored)
         self.assertTrue(Path(self.R, "portraits", "p1.recipe.json").exists())
+
+    async def test_a_source_in_a_library_is_stored_by_reference_and_an_absolute_one_still_resolves(self):
+        names = self.images()
+        source = next((name for name in names if "a1111" in name.lower() or "parameters" in name.lower()), names[0])
+        copy = Path(self.L, "sources", "cabin.png")
+        copy.parent.mkdir(parents=True)
+        shutil.copyfile(IMAGES / source, copy)
+        self.put({"id": "p1", "source_path": f"{self.L}/sources/cabin.png", "loras": []}, "portraits")
+        self.media("p1", source)
+        response, body = await self.call("POST", "recipe/p1/reimport")
+        if response.status == 400 and body.get("code") == "no_metadata":
+            self.skipTest("the chosen fixture image has no generation data")
+        self.assertEqual(response.status, 200, body)
+        new = self.record(body["recipe_id"], "portraits")
+        self.assertEqual((new["source_path"], new["file_path"]), ("loras:sources/cabin.png", f"{body['recipe_id']}.webp"))
+        copy.write_bytes(b"not an image")
+        response, again = await self.call("POST", f"recipe/{body['recipe_id']}/reimport")
+        self.assertEqual((response.status, again["code"]), (400, "unsupported_media"))
+        shutil.copyfile(IMAGES / source, copy)
+        response, again = await self.call("POST", f"recipe/{body['recipe_id']}/reimport")
+        self.assertEqual(response.status, 200, again)
+        self.assertEqual(self.record(again["recipe_id"], "portraits")["source_path"], "loras:sources/cabin.png")
 
 
 class BatchImport(RecipesCase):

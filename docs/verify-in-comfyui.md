@@ -20,6 +20,9 @@ run against a real ComfyUI frontend. Go through it once in **Nodes 2.0 (Vue)** a
 - [ ] Download from Hugging Face (`user/repo` URL), ModelScope and OpenModelDB: pick a small file, watch the queue, the file lands in the chosen folder with a sidecar.
       A ModelScope International URL is shown as a link only. (These providers were checked against live answers once on 2026-12-01.)
 - [ ] Workflows and Wildcards libraries: set the folders in Settings > Library, switch them on, scan.
+- [ ] Settings > Library: each **Default ... root** list ends with **Add folder…**. Pick a folder ComfyUI does not know, also for an other model type
+      such as ControlNet: it is selected, appears under **Extra folder paths** for that type, and after Save the line under the list says it is an
+      extra folder that ComfyUI's own loader nodes do not list. Picking a folder that is a root already only selects it.
 
 ## 1a. MooBox LM inside ComfyUI (overlay and sidebar panel)
 
@@ -122,6 +125,12 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] Diagnostics page (rail More menu, with Statistics, Assistant and Help): the report loads; Rebuild cache finishes; the support bundle downloads and holds no key, proxy or user folder name.
 - [ ] Settings > Backups: Download now gives a zip; restore it again: settings stay, a pre-restore snapshot appears in the list.
 - [ ] Settings > Metadata storage: switch to central on a small test library, run the move, check the mirror folder, move back.
+- [ ] One models folder used by two systems (for example Windows and Linux on one disk), sidecars next to the models: metadata fetched on one
+      system shows on the other after a scan, without a new hash run. A fetched sidecar holds file names in `file_path` and `preview_url`, no folder.
+      A model deleted to the trash on one system can be restored on the other; a recipe saved on one opens on the other.
+- [ ] The same with central metadata storage, the central folder on the shared disk too: each model root gets `.moobox-root.json`, both systems
+      use one folder per root in the central folder, and the root file is not listed as a model, workflow or wildcard. A second folder that the other
+      system made for the same root before this version is merged into the first at the next start (the newer of two files with one name stays).
 - [ ] With central metadata storage on: the picker thumbnails of Load Checkpoint, Load Combined, LoRA Loader + Triggers and Load LoRA Stack show the same previews as the manager (hover too), in Nodes 2.0 and the classic view.
 - [ ] With aria2c installed and `download_backend: aria2`: a small download runs through aria2c (label on the row); with a wrong `aria2c_path` the fallback notice shows and the built-in engine is used.
 - [ ] With a local OpenAI-compatible server (for example Ollama): Test and load models, Enrich metadata on one model, and one assistant chat with a confirmed change.
@@ -205,5 +214,6 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 
 - ModelScope International downloads are off (link only); CivArchive is a hash-lookup fallback only and its answers were never checked against the real site.
 - A stored centralized storage mode from before is used only after it is saved again in Settings (the central folder gets its marker file then).
+- Two systems that share a central metadata folder and run at the same time: the second one sees a new `.moobox-root.json` only after its next start.
 - The metadata archive is never used for lookups until its record format is checked against a real file; the Hugging Face and ModelScope README addresses for AI enrichment are not recorded yet, so those models are skipped.
 - The app's own update check was cut.

@@ -248,3 +248,23 @@ def lstat_size(path: str) -> int:
         return os.lstat(path).st_size
     except OSError:
         return 0
+
+
+def reference(roots: dict[str, list[str]], path: str) -> str | None:
+    """`<library>:<relative path>` of an absolute path below a root, or None."""
+    folded = path.replace("\\", "/").casefold()
+    for name, group in roots.items():
+        for root in group:
+            if folded.startswith(root.casefold().rstrip("/") + "/"):
+                return f"{name}:{path.replace(chr(92), '/')[len(root.rstrip('/')) + 1:]}"
+    return None
+
+
+def resolve_reference(roots: dict[str, list[str]], value: str) -> str:
+    """The absolute path of a `<library>:<relative path>`, below the root that holds the file (else the first root); any other value
+    comes back unchanged."""
+    library, colon, relative = value.partition(":")
+    if not colon or not roots.get(library) or "\\" in relative or any(part in ("", ".", "..") for part in relative.split("/")):
+        return value
+    paths = [f"{root.rstrip('/')}/{relative}" for root in roots[library]]
+    return next((path for path in paths if os.path.isfile(path)), paths[0])

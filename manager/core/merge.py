@@ -20,9 +20,9 @@ def merge_words(stored: list[str], fetched: list[str], same_version: bool) -> li
 
 
 def new_sidecar_defaults(path: str, size: int, modified: float, sub_type: str | None, preview: str) -> dict:
-    stem = os.path.splitext(os.path.basename(path))[0]
-    base = {"file_name": stem, "file_path": path, "size": size, "modified": modified, "notes": "", "usage_tips": "{}", "favorite": False, "exclude": False,
-            "skip_metadata_refresh": False, "preview_url": preview, "preview_nsfw_level": 0}
+    name = os.path.basename(path)
+    base = {"file_name": os.path.splitext(name)[0], "file_path": name, "size": size, "modified": modified, "notes": "", "usage_tips": "{}", "favorite": False, "exclude": False,
+            "skip_metadata_refresh": False, "preview_url": os.path.basename(preview), "preview_nsfw_level": 0}
     if sub_type:
         base["sub_type"] = sub_type
     return base
@@ -80,7 +80,7 @@ def merge_record(data: dict, version: dict, model: dict | None, *, source: str, 
     if sha:
         new["sha256"], new["hash_status"] = sha, "completed"
     if preview:
-        new["preview_url"], new["preview_nsfw_level"] = preview
+        new["preview_url"], new["preview_nsfw_level"] = os.path.basename(preview[0]), preview[1]
     return new
 
 

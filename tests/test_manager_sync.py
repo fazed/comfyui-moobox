@@ -115,7 +115,7 @@ class Merge(SyncCase):
         data = self.sidecar("homemade")
         self.assertEqual((data["file_name"], data["size"], data["sha256"], data["hash_status"]), ("homemade", 1000, A, "completed"))
         self.assertEqual((data["notes"], data["usage_tips"], data["favorite"], data["tags"]), ("", "{}", False, ["style", "anime", "fennec"]))
-        self.assertEqual(data["preview_url"], self.L + "/homemade.jpeg")
+        self.assertEqual((data["file_path"], data["preview_url"]), ("homemade.safetensors", "homemade.jpeg"))
         self.assertEqual(data["preview_nsfw_level"], 1)
         self.assertTrue((self.lib / "homemade.jpeg").is_file())
         self.assertEqual(data["civitai"]["trainedWords"], ["fennec girl", "big fluffy tail"])
@@ -428,7 +428,7 @@ class PreviewRedirects(SyncCase):
         self.fake.expect("version_by_hash_a", "model_1001", moved(BLOB, "first.jpeg"), preview("blobs.example.net"))
         response, body = await self.post("loras/fetch-civitai", {"file_path": self.path("fennec_style_v2")})
         self.assertTrue(body["success"], body)
-        self.assertEqual(self.sidecar("fennec_style_v2")["preview_url"], self.L + "/fennec_style_v2.jpeg")
+        self.assertEqual(self.sidecar("fennec_style_v2")["preview_url"], "fennec_style_v2.jpeg")
         self.assertTrue((self.lib / "fennec_style_v2.jpeg").is_file())
 
 

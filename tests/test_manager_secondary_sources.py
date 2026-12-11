@@ -386,7 +386,7 @@ class Chain(SourceCase):
             for part in dotted.split("."):
                 node = node.get(part) if isinstance(node, dict) else None
             self.assertIsNone(node, dotted)
-        self.assertTrue(data["preview_url"].endswith(".jpeg") or data["preview_url"])
+        self.assertEqual(data["preview_url"], "4x-AnimeSharp.jpeg")
         self.assertEqual(len(self.fake.items), 0)
 
     async def test_no_index_request_for_a_lora_or_with_the_setting_off(self):

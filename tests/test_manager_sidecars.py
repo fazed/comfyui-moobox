@@ -4,6 +4,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -16,6 +17,7 @@ from library_support import LibraryTestCase, fixture
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from manager.core import legacy, sidecar  # noqa: E402
+from manager.core.library import Root, walk  # noqa: E402
 from manager.core.sidecar import Layout, companion_dir, preview_target, root_key, sidecar_path  # noqa: E402
 from manager.devserver import CONTEXT  # noqa: E402
 
@@ -69,7 +71,57 @@ class LayoutTests(unittest.TestCase):
 
     def test_marker_shape(self):
         self.assertEqual(MARKER["marker"]["app"], sidecar.MARKER_APP)
-        self.assertEqual(set(MARKER["marker"]["roots"]), {f"{entry['library']}/{root_key(entry['path'], True)}" for entry in MARKER["marker"]["roots"].values()})
+        for key, entry in MARKER["marker"]["roots"].items():
+            library, name = key.split("/")
+            self.assertEqual((entry, bool(sidecar.PORTABLE_KEY.fullmatch(name))), ({"library": library}, True))
+
+    def root_with_file(self, folder: Path, text: str) -> str:
+        folder.mkdir(parents=True)
+        (folder / sidecar.ROOT_FILE).write_text(text, encoding="utf-8")
+        return folder.as_posix()
+
+    def test_a_root_file_names_the_mirror_on_every_path(self):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        central = (tmp / "central").as_posix()
+        text = json.dumps({"app": "moobox-lm", "key": "loras-0a1b2c3d"})
+        # One shared folder as a Windows and a Linux install spell it: here two folders that carry the same root file.
+        for path, folded in ((self.root_with_file(tmp / "one" / "loras", text), True), (self.root_with_file(tmp / "two" / "loras", text), False)):
+            with self.subTest(folded=folded):
+                keys = sidecar.portable_keys({"loras": [Root(path, "lora", False)]}, {path: sidecar.read_root_key(path)}, folded)
+                layout = Layout("centralized", central, (("loras", path),), folded, keys)
+                self.assertNotEqual(root_key(path, folded), "loras-0a1b2c3d")
+                self.assertEqual(sidecar.mirror_of(f"{path}/styles", layout), f"{central}/loras/loras-0a1b2c3d/styles")
+                self.assertEqual(sidecar.mirror_root(f"{path}/styles", layout), f"{central}/loras/loras-0a1b2c3d")
+                self.assertEqual(sidecar.model_dir_of(f"{central}/loras/loras-0a1b2c3d/styles", layout), f"{path}/styles")
+
+    def test_invalid_root_files_are_ignored(self):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+        def body(key, app="moobox-lm"):
+            return json.dumps({"app": app, "key": key})
+        cases = {"..": body(".."), ".": body("."), "slash": body("a/b"), "backslash": body("a\\b"), "too long": body("x" * 50), "newline": body("a\n"),
+                 "empty": body(""), "number": body(5), "other app": body("fine", "other"), "not JSON": "{", "a list": "[]"}
+        for index, (why, text) in enumerate(cases.items()):
+            with self.subTest(why):
+                self.assertIsNone(sidecar.read_root_key(self.root_with_file(tmp / str(index), text)))
+        self.assertEqual(sidecar.read_root_key(self.root_with_file(tmp / "fine", body("x" * 49))), "x" * 49)
+        self.assertIsNone(sidecar.read_root_key((tmp / "missing").as_posix()))
+
+    def test_two_roots_never_share_a_mirror(self):
+        first, copy, other = "D:/a/loras", "D:/b/loras", "D:/c/loras"
+        roots = {"loras": [Root(first, "lora", False), Root(copy, "lora", False), Root(other, "lora", False)], "embeddings": [Root("D:/a/embeddings", "embedding", False)]}
+        files = {first: "copied", copy: "COPIED", other: root_key(first, True), "D:/a/embeddings": "copied"}
+        self.assertEqual(sidecar.portable_keys(roots, files, True), {("loras", first): "copied", ("embeddings", "D:/a/embeddings"): "copied"})
+
+    def test_the_root_file_is_no_item(self):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for library, sub_type in (("workflows", "workflow"), ("wildcards", "wildcard")):
+            with self.subTest(library):
+                root = self.root_with_file(tmp / library, json.dumps({"app": "moobox-lm", "key": "files"}))
+                Path(root, "a.json").write_text("{}", encoding="utf-8")
+                layout = Layout("centralized", (tmp / "central").as_posix(), ((library, root),), keys={(library, root): "files"})
+                listed = [os.path.basename(info.path) for listing in walk(root, "", Root(root, sub_type, False).holds, set(), layout) for info in listing.files]
+                self.assertEqual(listed, ["a.json"])
 
 
 class LegacyTests(unittest.TestCase):
@@ -278,7 +330,7 @@ class CentralizedTests(SidecarCase):
         self.assertEqual(body["new_preview_path"], f"{self.mirror}/omega.webp")
         self.assertTrue({"omega.metadata.json", "omega.webp", "omega.poster.jpeg"} <= set(self.mirrored()))
         self.assertTrue((self.lib / "alpha.civitai.info").exists())
-        self.assertEqual(json.loads(Path(self.mirror, "omega.metadata.json").read_text(encoding="utf-8"))["file_path"], f"{self.root}/omega.safetensors")
+        self.assertEqual(json.loads(Path(self.mirror, "omega.metadata.json").read_text(encoding="utf-8"))["file_path"], "omega.safetensors")
         response, body = await self.post("/api/lm/loras/move_model", {"file_path": f"{self.root}/omega.safetensors", "target_path": f"{self.root}/moved"})
         self.assertEqual(response.status, 200, body)
         self.assertTrue({"moved/omega.metadata.json", "moved/omega.webp", "moved/omega.poster.jpeg"} <= set(self.mirrored()))
@@ -335,6 +387,83 @@ class FallbackTests(SidecarCase):
         await self.settings(sidecar_storage_path=self.central)
         await self.first_scan()
         self.assertNotEqual((await self.row("beta2.safetensors"))["model_name"], "Mirror")
+
+
+class RootFileTests(SidecarCase):
+    """The root file keeps the mirror of a root for a second system that reaches the root by another path."""
+
+    def root_file(self):
+        path = self.lib / sidecar.ROOT_FILE
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+    async def test_centralizing_records_the_key_the_root_has(self):
+        await self.centralize()
+        self.assertEqual(self.root_file(), {"app": "moobox-lm", "key": root_key(self.root)})
+        self.assertIn("alpha.metadata.json", self.mirrored())
+        self.assertEqual(sidecar.read_marker(self.central)["roots"], {self.key: {"library": "loras"}})
+
+    async def test_an_existing_mirror_gets_the_file_at_start_and_stays_in_use(self):
+        await self.centralize()
+        (self.lib / sidecar.ROOT_FILE).unlink()
+        await self.start()
+        await self.get("/api/lm/loras/scan?full_rebuild=true")
+        await self.wait_idle("loras")
+        self.assertEqual(self.root_file(), {"app": "moobox-lm", "key": root_key(self.root)})
+        self.assertEqual((await self.row("alpha.safetensors"))["preview_path"], f"{self.mirror}/alpha.webp")
+
+    async def test_a_key_from_another_system_is_used(self):
+        (self.lib / sidecar.ROOT_FILE).write_text(json.dumps({"app": "moobox-lm", "key": "shared-loras"}), encoding="utf-8")
+        await self.centralize()
+        self.mirror = f"{self.central}/loras/shared-loras"
+        self.assertIn("alpha.metadata.json", self.mirrored())
+        self.assertEqual(os.listdir(f"{self.central}/loras"), ["shared-loras"])
+        self.assertEqual(self.root_file()["key"], "shared-loras")
+        self.assertEqual(set(sidecar.read_marker(self.central)["roots"]), {"loras/shared-loras"})
+        self.assertEqual((await self.row("alpha.safetensors"))["preview_path"], f"{self.mirror}/alpha.webp")
+
+    async def test_the_mirror_made_before_the_root_file_is_merged_into_the_named_one(self):
+        await self.centralize()
+        own, shared = Path(self.mirror), Path(self.central) / "loras" / "shared-loras"
+        (shared / "styles").mkdir(parents=True)
+        # The other system has an older sidecar of alpha, a newer preview of it and a file this one lacks.
+        (shared / "alpha.metadata.json").write_text('{"notes": "older"}', encoding="utf-8")
+        os.utime(shared / "alpha.metadata.json", (1, 1))
+        (shared / "alpha.webp").write_bytes(b"newer")
+        os.utime(shared / "alpha.webp", (4102444800, 4102444800))
+        (shared / "styles" / "only-there.metadata.json").write_text("{}", encoding="utf-8")
+        mine = sorted(str(path.relative_to(own)).replace("\\", "/") for path in own.rglob("*") if path.is_file())
+        sidecar_before = (own / "alpha.metadata.json").read_bytes()
+        (self.lib / sidecar.ROOT_FILE).write_text(json.dumps({"app": "moobox-lm", "key": "shared-loras"}), encoding="utf-8")
+        await self.start()
+        await self.get("/api/lm/loras/scan?full_rebuild=true")
+        await self.wait_idle("loras")
+        self.assertEqual(os.listdir(f"{self.central}/loras"), ["shared-loras"])
+        self.mirror = str(shared).replace("\\", "/")
+        self.assertEqual(self.mirrored(), sorted({*mine, "styles/only-there.metadata.json"}))
+        self.assertEqual((shared / "alpha.metadata.json").read_bytes(), sidecar_before)
+        self.assertEqual((shared / "alpha.webp").read_bytes(), b"newer")
+        self.assertEqual(sidecar.read_marker(self.central)["roots"], {"loras/shared-loras": {"library": "loras"}})
+        self.assertEqual((await self.row("alpha.safetensors"))["preview_path"], f"{self.mirror}/alpha.webp")
+
+    async def test_an_unwritable_root_keeps_its_hash_key(self):
+        write = sidecar.atomic_write
+
+        def refuse(path, content):
+            if os.path.basename(path) == sidecar.ROOT_FILE:
+                raise PermissionError(13, "Permission denied")
+            write(path, content)
+        with mock.patch.object(sidecar, "atomic_write", refuse):
+            await self.centralize()
+        self.assertIsNone(self.root_file())
+        self.assertIn("alpha.metadata.json", self.mirrored())
+
+    async def test_alongside_writes_no_root_file(self):
+        await self.first_scan()
+        response, body = await self.post("/api/lm/loras/save-metadata", {"file_path": f"{self.root}/alpha.safetensors", "notes": "n"})
+        self.assertEqual(response.status, 200, body)
+        await self.settings(sidecar_storage_path=self.central)
+        self.service.mark_roots(await self.context.settings.get())
+        self.assertIsNone(self.root_file())
 
 
 class ProgressTests(SidecarCase):

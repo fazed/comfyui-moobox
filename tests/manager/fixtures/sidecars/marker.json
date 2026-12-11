@@ -5,12 +5,10 @@
     "app": "moobox-lm",
     "roots": {
       "loras/loras-ca01f48a": {
-        "library": "loras",
-        "path": "D:/models/loras"
+        "library": "loras"
       },
       "checkpoints/checkpoints-51a5da03": {
-        "library": "checkpoints",
-        "path": "D:/models/checkpoints"
+        "library": "checkpoints"
       }
     }
   }

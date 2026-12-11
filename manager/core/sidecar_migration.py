@@ -11,13 +11,13 @@ from collections.abc import Callable
 from .fsops import fold, is_cross_device, listing, move_file, owned_in, remove_empty, rename_noreplace
 from .library import FILE_TYPES, LIBRARIES, enabled_libraries
 from .settings import SettingsError, validate_patch
-from .sidecar import (MARKER, PACK_DIR, DetailError, Layout, atomic_write, central_folder, check_central, dumps, inside, is_companion_name,
-                      is_sidecar_name, mirror_of, mirror_root, owned_names, prepare, read_marker, read_strict, register, root_key)
+from .sidecar import (KEY_PATTERN, MARKER, PACK_DIR, DetailError, Layout, atomic_write, central_folder, check_central, dumps, inside, is_companion_name,
+                      is_sidecar_name, mirror_key, mirror_of, mirror_root, owned_names, prepare, read_marker, read_strict, register)
 
 NEEDS = {"to_centralized": "centralized", "to_alongside": "alongside", "relocate_root": "centralized"}
 MAX_ERRORS = 200
 UNRESOLVED = "cannot resolve the centralized sidecar root"
-ENTRY = re.compile(rf"^({'|'.join(LIBRARIES)})/[A-Za-z0-9._-]+-[0-9a-f]{{8}}$")
+ENTRY = re.compile(rf"^({'|'.join(LIBRARIES)})/{KEY_PATTERN}$")
 
 
 def idle_progress() -> dict:
@@ -378,7 +378,7 @@ class SidecarService:
             remove_empty(old_root, os.path.dirname(old_root))
         layout = self.library.layout(settings)
         for row in self.rows(settings):
-            if f"{row['library']}/{root_key(row['root'], layout.folded)}" in entries and os.path.isfile(row["file_path"]):
+            if f"{row['library']}/{mirror_key(row['library'], row['root'], layout)}" in entries and os.path.isfile(row["file_path"]):
                 self.fileops.refresh_sidecar(row["file_path"], None, layout)
                 self.detail._refresh(row, layout)
 

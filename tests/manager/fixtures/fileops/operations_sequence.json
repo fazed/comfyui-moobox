@@ -107,11 +107,11 @@
         "equals": {
           "file_name": "omega",
           "model_name": "Alpha Style",
-          "file_path": "{L}/omega.safetensors",
+          "file_path": "omega.safetensors",
           "size": 1000,
           "sha256": "{A64}",
           "base_model": "SDXL 1.0",
-          "preview_url": "{L}/omega.preview.png",
+          "preview_url": "omega.preview.png",
           "tags": ["style"],
           "x_custom": { "keep": 1 },
           "original_file_name": "alpha"
@@ -149,7 +149,7 @@
       },
       "sidecar": {
         "path": "{L}/chars/alpha-aaaa.metadata.json",
-        "subset": { "file_name": "alpha-aaaa", "file_path": "{L}/chars/alpha-aaaa.safetensors", "preview_url": "{L}/chars/alpha-aaaa.preview.png", "sha256": "{A64}", "x_custom": { "keep": 1 } },
+        "subset": { "file_name": "alpha-aaaa", "file_path": "alpha-aaaa.safetensors", "preview_url": "alpha-aaaa.preview.png", "sha256": "{A64}", "x_custom": { "keep": 1 } },
         "absent_keys": ["original_file_name"]
       },
       "list_item_subset": { "file_path": "{L}/chars/alpha-aaaa.safetensors", "folder": "chars", "sha256": "{A64}" },

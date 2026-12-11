@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import os
 import threading
@@ -19,6 +20,7 @@ from . import sidecar
 from .sidecar import Layout
 from .usage import fold_pending
 
+log = logging.getLogger(__name__)
 COUNT_CACHE_SECONDS = 30
 
 
@@ -64,6 +66,7 @@ class LibraryService:
         self._tasks: set[asyncio.Task] = set()
         self._rebuild: asyncio.Task | None = None
         self._unmarked: dict[str, bool] = {}
+        self._root_files: dict[str, str | None] = {}
 
     # ------------------------------------------------------------------ state
 
@@ -76,7 +79,7 @@ class LibraryService:
                 upgraded = await asyncio.to_thread(self.database.init)
                 self.first_run, self.scanned = await asyncio.to_thread(self.database.load_state)
                 settings = await self.settings.get()
-                await asyncio.to_thread(self.unmarked, sidecar.central_folder(settings, self.home)[0])
+                await asyncio.to_thread(self.mark_roots, settings)
                 self._loaded = True
                 if upgraded:
                     self._rebuild = asyncio.create_task(self._rebuild_after_upgrade())
@@ -93,7 +96,9 @@ class LibraryService:
         """Where the sidecars and previews of the current roots live; built wherever the settings and roots are read."""
         central = sidecar.central_folder(settings, self.home)[0]
         without_marker = settings["sidecar_storage_mode"] == "centralized" and self.unmarked(central)
-        return sidecar.build_layout(settings, self.roots(settings), self.home, without_marker)
+        roots = self.roots(settings)
+        files = {root.path: self.root_file(root.path) for group in roots.values() for root in group}
+        return sidecar.build_layout(settings, roots, self.home, without_marker, files)
 
     def unmarked(self, central: str) -> bool:
         """`sidecar.unmarked` of a central folder, checked once and then kept: the marker only appears through ensure_central or a migration.
@@ -104,6 +109,33 @@ class LibraryService:
 
     def marked(self, central: str) -> None:
         self._unmarked[central] = False
+
+    def root_file(self, root: str) -> str | None:
+        """`sidecar.read_root_key` of a root, kept like `unmarked`; read again by `mark_roots` in a thread at start and when the setting is saved."""
+        if root not in self._root_files:
+            self._root_files[root] = sidecar.read_root_key(root)
+        return self._root_files[root]
+
+    def mark_roots(self, settings: dict) -> None:
+        """Read the root files again; in an effective centralized mode, write the root file of every root that has none with the key the root
+        has now, so that an existing mirror stays in use and another OS that reaches the root by another path finds it. A root whose file names
+        another mirror than the one this system made before has that older mirror merged into it. Blocking."""
+        for group in self.roots(settings).values():
+            for root in group:
+                self._root_files[root.path] = sidecar.read_root_key(root.path)
+        layout = self.layout(settings)
+        if not layout.centralized:
+            return
+        for library, root in layout.roots:
+            key, own = sidecar.mirror_key(library, root, layout), sidecar.root_key(root, layout.folded)
+            if self._root_files[root] is None:
+                self._root_files[root] = key if sidecar.write_root_file(root, key) else None
+            elif key != own and os.path.isdir(f"{layout.central}/{library}/{own}"):
+                # The mirror this system used before the root file named another one.
+                try:
+                    sidecar.absorb(layout.central, library, own, key)
+                except OSError as error:
+                    log.warning("MooBox LM could not merge the metadata folder %s/%s into %s, trying again at the next start: %s", library, own, key, error)
 
     def check_central(self, settings: dict, value: str) -> str:
         """A stored central folder against the roots, the recipes root, the example images folder and the manager's own folder."""
@@ -119,6 +151,7 @@ class LibraryService:
             central = sidecar.central_folder(settings, self.home)[0]
             sidecar.register(central, {})
             self.marked(central)
+            self.mark_roots(settings)
 
     def _rebuilding(self) -> bool:
         """The rebuild after an upgrade has been started and has not ended; it has not registered its scan jobs yet in the first moments."""

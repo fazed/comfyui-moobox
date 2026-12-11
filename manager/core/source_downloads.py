@@ -203,7 +203,7 @@ class SourceDownloads:
             defaults = merge.new_sidecar_defaults(final, stat.st_size, stat.st_mtime, None if library == "loras" else root.sub_type, preview[0] if preview else "")
             data = {**defaults, **data}
             if preview:
-                data["preview_url"], data["preview_nsfw_level"] = preview
+                data["preview_url"], data["preview_nsfw_level"] = os.path.basename(preview[0]), preview[1]
             layout = self.library.layout(settings)
             await asyncio.to_thread(prepare, final, layout)
             await asyncio.to_thread(atomic_write, sidecar_path(final, layout), dumps(data))

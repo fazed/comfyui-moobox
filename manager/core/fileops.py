@@ -335,10 +335,10 @@ class FileOps:
             return
         stem = os.path.splitext(os.path.basename(model_path))[0]
         new = dict(data)
-        new["file_name"], new["file_path"] = stem, model_path
+        new["file_name"], new["file_path"] = stem, os.path.basename(model_path)
         preview = next((entry for entry in owned_paths(model_path, layout) if not is_sidecar_name(entry)), None)
         if preview:
-            new["preview_url"] = preview
+            new["preview_url"] = os.path.basename(preview)
         if old_stem is not None and "original_file_name" not in new:
             new["original_file_name"] = old_stem
         if new != data:

@@ -48,8 +48,8 @@
       "sidecar_after": {
         "{M}/{K}/a.metadata.json": {
           "notes": "n",
-          "file_path": "{L}/a.safetensors",
-          "preview_url": "{M}/{K}/a.jpeg"
+          "file_path": "a.safetensors",
+          "preview_url": "a.jpeg"
         }
       },
       "list_after": {

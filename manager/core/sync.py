@@ -864,7 +864,7 @@ class SyncService:
                 else:
                     preview = await self.fetch_preview(row, version, BULK)
                     if preview:
-                        await self.detail.edit(row, lambda data: ({**merge.fill_rating(data, version), "preview_url": preview[0], "preview_nsfw_level": preview[1]}, {}))
+                        await self.detail.edit(row, lambda data: ({**merge.fill_rating(data, version), "preview_url": os.path.basename(preview[0]), "preview_nsfw_level": preview[1]}, {}))
                     done = bool(preview)
         except DetailError:
             done = False

@@ -286,7 +286,7 @@ class Loopback(DownloadCase):
         self.assertEqual((data["sha256"], data["hash_status"], data["original_file_name"], data["model_name"], data["base_model"]), (DIGESTS["file_a"], "completed", "fennec_tail_v2", "Fennec Tail", "Illustrious"))
         self.assertEqual(data["civitai"]["trainedWords"], ["fennec tail", "big fluffy tail"])
         self.assertNotIn("trainedWords", data)
-        self.assertEqual((data["preview_url"], data["preview_nsfw_level"], data["tags"]), (f"{self.L}/characters/fennec_tail_v2.jpeg", 1, ["character", "anime", "fennec"]))
+        self.assertEqual((data["preview_url"], data["preview_nsfw_level"], data["tags"]), ("fennec_tail_v2.jpeg", 1, ["character", "anime", "fennec"]))
         listed = (await self.get("/api/lm/loras/list"))["items"]
         self.assertEqual([item["file_path"] for item in listed], [row["file_path"]])
         self.assertEqual(listed[0]["sha256"], DIGESTS["file_a"])

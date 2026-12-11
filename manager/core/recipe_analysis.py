@@ -418,9 +418,10 @@ class RecipeAnalysis:
         loras = [self.reduce_lora(entry) for entry in meta.get("loras", []) if isinstance(entry, dict)] if isinstance(meta.get("loras"), list) else []
         level = meta.get("preview_nsfw_level")
         media = f"{root}/{recipe_id}.webp"
-        record = {"id": recipe_id, "file_path": media, "title": fields["name"], "modified": now, "created_date": now, "base_model": meta["base_model"] if isinstance(meta.get("base_model"), str) else "",
+        source = recipes.source_reference(await recipes.library.settings.get(), meta["source_path"]) if isinstance(meta.get("source_path"), str) else ""
+        record = {"id": recipe_id, "file_path": os.path.basename(media), "title": fields["name"], "modified": now, "created_date": now, "base_model": meta["base_model"] if isinstance(meta.get("base_model"), str) else "",
                   "loras": loras, "checkpoint": self.reduce_checkpoint(meta.get("checkpoint")), "gen_params": meta["gen_params"] if isinstance(meta.get("gen_params"), dict) else {}, "tags": fields["tags"],
-                  "favorite": False, "fingerprint": entry_fingerprint(loras), "source_path": meta["source_path"] if isinstance(meta.get("source_path"), str) else "",
+                  "favorite": False, "fingerprint": entry_fingerprint(loras), "source_path": source,
                   "preview_nsfw_level": level if isinstance(level, int) and not isinstance(level, bool) and level in LEVELS else 0, "has_workflow": found.get("workflow") is not None}
         await recipes.acquire()
         try:

@@ -27,7 +27,7 @@
     { "name": "relative target, created when missing", "request": { "method": "POST", "url": "recipe/move", "body": { "recipe_id": "<r1>", "target_path": "landscapes/new" } },
       "answer": { "success": true, "recipe_id": "<r1>", "folder": "landscapes/new", "new_file_path": "{R}/landscapes/new/<r1>.webp" },
       "present": ["landscapes/new/<r1>.webp", "landscapes/new/<r1>.recipe.json"], "absent": ["<r1>.webp", "<r1>.recipe.json"],
-      "file": { "path": "landscapes/new/<r1>.recipe.json", "contains": { "folder": "landscapes/new", "file_path": "{R}/landscapes/new/<r1>.webp", "modified": 1700000200, "x_custom": { "keep": true } } },
+      "file": { "path": "landscapes/new/<r1>.recipe.json", "contains": { "folder": "landscapes/new", "file_path": "<r1>.webp", "modified": 1700000200, "x_custom": { "keep": true } } },
       "then": { "url": "recipes?folder=landscapes", "ids": ["r1"] } },
     { "name": "back to the root as its absolute path, backslashes accepted; the image bytes are the same", "request": { "method": "POST", "url": "recipe/move", "body": { "recipe_id": "<r1>", "target_path": "{R_BACKSLASH}" } }, "answer": { "success": true, "folder": "", "new_file_path": "{R}/<r1>.webp" }, "same_bytes_as_fixture": { "<r1>.webp": "images/recipe_r1.webp" } },
     { "name": "same folder is a success without a change", "request": { "method": "POST", "url": "recipe/move", "body": { "recipe_id": "<r2>", "target_path": "portraits" } }, "answer": { "success": true, "folder": "portraits" }, "unchanged_bytes": ["portraits/<r2>.recipe.json"] },

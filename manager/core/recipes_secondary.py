@@ -14,6 +14,7 @@ import uuid
 from dataclasses import dataclass, field
 
 from . import genmeta
+from .fsops import resolve_reference
 from .library import MODEL_EXTENSIONS, GGUF
 from .natural import natural_key
 from .recipes import Matcher, SUFFIX, entry_fingerprint, invalid, not_found, preview_link
@@ -556,8 +557,9 @@ class RecipeSecondary:
             temp, meta, level = await self.analysis.fetch_url(source)
             return temp, meta, level, True, "url"
         if source:
+            roots = self.recipes.library_roots(await self.recipes.library.settings.get())
             try:
-                return await self.analysis.local_path(source), None, None, False, "local"
+                return await self.analysis.local_path(await asyncio.to_thread(resolve_reference, roots, source)), None, None, False, "local"
             except DetailError as error:
                 if error.code not in ("not_found",):
                     raise
@@ -572,10 +574,11 @@ class RecipeSecondary:
         directory = os.path.dirname(row["json_path"])
         new_id, now = str(uuid.uuid4()), self.clock()
         loras = [self.analysis.reduce_lora(entry) for entry in answer.get("loras") or [] if isinstance(entry, dict)]
-        record = {"id": new_id, "file_path": f"{directory}/{new_id}.webp", "title": old["title"], "modified": now, "created_date": row["created"], "base_model": answer.get("base_model") or "", "loras": loras,
-                  "checkpoint": self.analysis.reduce_checkpoint(answer.get("checkpoint")), "gen_params": answer.get("gen_params") if isinstance(answer.get("gen_params"), dict) else {}, "tags": old["tags"],
-                  "favorite": old["favorite"], "fingerprint": entry_fingerprint(loras), "source_path": old["source_path"], "preview_nsfw_level": old["preview_nsfw_level"], "has_workflow": found.get("workflow") is not None}
         settings = await self.recipes.library.settings.get()
+        record = {"id": new_id, "file_path": f"{new_id}.webp", "title": old["title"], "modified": now, "created_date": row["created"], "base_model": answer.get("base_model") or "", "loras": loras,
+                  "checkpoint": self.analysis.reduce_checkpoint(answer.get("checkpoint")), "gen_params": answer.get("gen_params") if isinstance(answer.get("gen_params"), dict) else {}, "tags": old["tags"],
+                  "favorite": old["favorite"], "fingerprint": entry_fingerprint(loras), "source_path": self.recipes.source_reference(settings, old["source_path"]), "preview_nsfw_level": old["preview_nsfw_level"],
+                  "has_workflow": found.get("workflow") is not None}
         await self.recipes.acquire()
         try:
             def write():
@@ -609,11 +612,12 @@ class RecipeSecondary:
         await self.recipes.library.ensure()
         await self.recipes.ensure_scanned()
         rows = await self.recipes.library.read(lambda c: c.execute("SELECT id, title, media_path, media_mtime_ns, modified, created, lora_count, fingerprint, record FROM recipes").fetchall())
+        settings = await self.recipes.library.settings.get()
         members = []
         for row in rows:
             stored = json.loads(row["record"])
             prompt = stored["gen_params"].get("prompt") if isinstance(stored["gen_params"].get("prompt"), str) else ""
-            members.append((row, stored["source_path"].strip(), " ".join(prompt.split()).casefold()))
+            members.append((row, self.recipes.source_reference(settings, stored["source_path"].strip()), " ".join(prompt.split()).casefold()))
         members.sort(key=lambda item: (-item[0]["modified"], item[0]["id"]))
         item_of = lambda row: {"id": row["id"], "title": row["title"], "file_url": preview_link(row["media_path"], row["media_mtime_ns"]), "modified": row["modified"], "created_date": row["created"], "lora_count": row["lora_count"]}
         by_print: dict[str, list] = {}

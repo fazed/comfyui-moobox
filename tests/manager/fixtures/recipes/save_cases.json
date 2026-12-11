@@ -27,7 +27,7 @@
       "image": { "format": "WEBP", "width": 480, "height": 320 },
       "record_exact_keys": ["id", "file_path", "title", "modified", "created_date", "base_model", "loras", "checkpoint", "gen_params", "tags", "favorite", "fingerprint", "source_path", "preview_nsfw_level", "has_workflow"],
       "record": {
-        "id": "<id>", "file_path": "{R}/<id>.webp", "title": "Harbour", "modified": 1700040000, "created_date": 1700040000, "base_model": "SDXL 1.0",
+        "id": "<id>", "file_path": "<id>.webp", "title": "Harbour", "modified": 1700040000, "created_date": 1700040000, "base_model": "SDXL 1.0",
         "loras": [
           { "file_name": "film_grain", "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "strength": 0.8, "modelVersionId": 111, "modelName": "Film Grain", "modelVersionName": "v2", "isDeleted": false, "hashInvalid": false, "exclude": false },
           { "file_name": "ghost_v3", "hash": "0123456789ab", "strength": 1.2, "modelVersionId": 0, "modelName": "ghost_v3", "modelVersionName": "", "isDeleted": false, "hashInvalid": false, "exclude": false }

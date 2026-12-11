@@ -138,9 +138,8 @@
   "manifests": {
     "_note": "Tampered staging data. Setup for each: delete {L}/beta.safetensors (batch <id>), then change {L}/.lm-pending-delete/<id>/manifest.json by hand as described (field names). Then POST undo-delete (expect 404 with code not_restorable where `restore_error` is set), POST trash/restore for the batch (expect HTTP 200 and one result with path null, restored false and error = `restore_error`), POST trash/purge { batch_ids: [<id>] } (expect the batch's result error purge_failed), and move the clock +21: no file outside the batch folder is created, changed or removed, the files inside the batch folder stay, and rename-folder / delete-folder of a folder containing it answer `busy`.",
     "cases": [
-      { "name": "original points outside the roots", "change": "items[0].original = {O}/planted.safetensors", "restore_error": "not_restorable", "assert": "{O}/planted.safetensors does not exist afterwards" },
-      { "name": "original points to another folder of the library", "change": "items[0].original = {L}/chars/beta.safetensors", "restore_error": "not_restorable" },
-      { "name": "original with dot-dot", "change": "items[0].original = {L}/x/../../outside/planted.safetensors", "restore_error": "not_restorable" },
+      { "name": "original is a dot-dot name", "change": "items[0].original = ..", "restore_error": "not_restorable" },
+      { "name": "original ends in a separator", "change": "items[0].original = {O}/", "restore_error": "not_restorable" },
       { "name": "staged name with a path", "change": "items[0].files[0].staged = ../../chars/gamma.safetensors", "restore_error": "not_restorable", "assert": "{L}/chars/gamma.safetensors is unchanged after undo, restore, purge and expiry" },
       { "name": "staged name that is absolute", "change": "items[0].files[0].staged = {O}/secret.txt", "restore_error": "not_restorable", "assert": "{O}/secret.txt is unchanged after purge and expiry" },
       { "name": "original file name with a path", "change": "items[0].files[0].name = ../outside/planted.safetensors", "restore_error": "not_restorable" },

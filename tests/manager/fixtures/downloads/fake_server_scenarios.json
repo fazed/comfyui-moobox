@@ -241,11 +241,11 @@
       "expect": {
         "files_in_destination": ["fennec_tail_v2.safetensors", "fennec_tail_v2.metadata.json", "fennec_tail_v2.jpeg"],
         "sidecar": {
-          "file_name": "fennec_tail_v2", "file_path": "{L}/characters/fennec_tail_v2.safetensors", "size": 3145851,
+          "file_name": "fennec_tail_v2", "file_path": "fennec_tail_v2.safetensors", "size": 3145851,
           "sha256": "f375c3b921117fba5f6dba4abc3fee657247bb5c11ef3fd44aa7149f290c399b", "hash_status": "completed", "original_file_name": "fennec_tail_v2",
           "model_name": "Fennec Tail", "base_model": "Illustrious", "from_civitai": true, "civitai_deleted": false, "metadata_source": "civitai_api",
           "tags": ["character", "anime", "fennec"], "modelDescription": "<p>A LoRA for the mascot's big fluffy tail.</p>",
-          "preview_url": "{L}/characters/fennec_tail_v2.jpeg", "preview_nsfw_level": 1,
+          "preview_url": "fennec_tail_v2.jpeg", "preview_nsfw_level": 1,
           "favorite": false, "exclude": false, "notes": "", "usage_tips": "{}"
         },
         "sidecar_civitai": { "id": 7002, "modelId": 7001, "name": "v2.0", "trainedWords": ["fennec tail", "big fluffy tail"], "model.name": "Fennec Tail", "model.type": "LORA", "creator.username": "mascot_fan" },

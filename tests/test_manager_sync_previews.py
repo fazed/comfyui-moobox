@@ -39,7 +39,7 @@ class FetchMissingPreviews(SyncCase):
         self.fake.expect("version_by_id_2002", preview("first.jpeg"))
         await self.post(ROUTE, {"file_paths": [self.path("fennec_style_v2")]})
         after = self.sidecar("fennec_style_v2")
-        self.assertEqual((after["preview_url"], after["preview_nsfw_level"]), (self.L + "/fennec_style_v2.jpeg", 1))
+        self.assertEqual((after["preview_url"], after["preview_nsfw_level"]), ("fennec_style_v2.jpeg", 1))
         rated = {**EDITED, "civitai": {**EDITED["civitai"], "nsfwLevel": 3, "model": {"nsfw": False}}}
         self.assertEqual({key: value for key, value in after.items() if not key.startswith("preview_")}, {key: value for key, value in rated.items() if not key.startswith("preview_")})
         item = await self.listed("fennec_style_v2")
@@ -86,12 +86,12 @@ class FetchMissingPreviews(SyncCase):
         self.fake.expect("version_by_id_2002", Reply(301, b"", {"Location": BLOB}, "first.jpeg"), preview("blobs.example.net"), "version_by_id_2001")
         body = (await self.post(ROUTE, {}))[1]
         self.assertEqual(body["updated"], 1)
-        self.assertEqual(self.sidecar("fennec_style_v2")["preview_url"], self.L + "/fennec_style_v2.jpeg")
+        self.assertEqual(self.sidecar("fennec_style_v2")["preview_url"], "fennec_style_v2.jpeg")
 
     async def test_an_original_with_a_generic_content_type_is_named_by_its_extension(self):
         self.fake.expect("version_by_id_2002", preview("original=true/first.jpeg", content_type="binary/octet-stream"), "version_by_id_2001")
         self.assertEqual((await self.post(ROUTE, {}))[1]["updated"], 1)
-        self.assertEqual(self.sidecar("fennec_style_v2")["preview_url"], self.L + "/fennec_style_v2.jpeg")
+        self.assertEqual(self.sidecar("fennec_style_v2")["preview_url"], "fennec_style_v2.jpeg")
 
     async def test_429_waits_and_resumes(self):
         shots = []

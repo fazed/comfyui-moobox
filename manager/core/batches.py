@@ -20,17 +20,24 @@ def staging_dir(directory: str, batch_id: str) -> str:
     return os.path.join(directory, STAGING, batch_id)
 
 
+def last_segment(path: str) -> str:
+    """The file name of a path written on either OS."""
+    return re.split(r"[\\/]", path)[-1]
+
+
 def write_manifest(folder: str, manifest: dict) -> None:
+    """The model is stored by file name only, so a models folder shared between operating systems reads the same manifest."""
     temp = os.path.join(folder, ".manifest.tmp")
     with open(temp, "w", encoding="utf-8") as file:
-        json.dump(manifest, file, ensure_ascii=False)
+        json.dump({**manifest, "items": [{**item, "original": last_segment(item["original"])} for item in manifest["items"]]}, file, ensure_ascii=False)
         file.flush()
         os.fsync(file.fileno())
     os.replace(temp, os.path.join(folder, "manifest.json"))
 
 
 def read_manifest(folder: str, roots: list[str]) -> dict | None:
-    """The manifest of a batch folder, or None when it is missing, not of the known shape or names anything unsafe."""
+    """The manifest of a batch folder, or None when it is missing, not of the known shape or names anything unsafe. Each `original` becomes the
+    full path beside the staging folder; an older manifest holds the absolute path, of which only the file name is used."""
     if os.path.islink(folder):
         return None
     try:
@@ -41,9 +48,11 @@ def read_manifest(folder: str, roots: list[str]) -> dict | None:
             return None
         parent = os.path.dirname(os.path.dirname(folder)).replace("\\", "/")
         for item in items:
-            validate_path(item["original"], roots)
-            if os.path.dirname(item["original"]).casefold() != parent.casefold() and os.path.dirname(item["original"]) != parent:
+            name = last_segment(item["original"])
+            if not name:
                 return None
+            item["original"] = f"{parent}/{name}"
+            validate_path(item["original"], roots)
             for entry in item["files"]:
                 for key in ("staged", "name"):
                     if not isinstance(entry[key], str) or entry[key] in ("", ".", "..") or "/" in entry[key] or "\\" in entry[key]:

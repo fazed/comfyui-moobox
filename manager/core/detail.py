@@ -376,7 +376,7 @@ class DetailService:
             prepare(row["file_path"], layout)
             previews.place(target, temp, data)
             previews.remove_others(row["file_path"], target, layout)
-        await self.edit(row, lambda sidecar: ({**sidecar, "preview_url": target.replace("\\", "/"), "preview_nsfw_level": level}, {}), before)
+        await self.edit(row, lambda sidecar: ({**sidecar, "preview_url": os.path.basename(target), "preview_nsfw_level": level}, {}), before)
         fresh = await self.lookup(row["library"], row["file_path"])
         return {"preview_url": preview_url(fresh), "preview_nsfw_level": level}
 

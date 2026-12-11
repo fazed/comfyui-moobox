@@ -15,6 +15,7 @@ from typing import Any
 from . import editing, stats
 from .batches import UNDO_SECONDS
 from .doctor import folder_namer
+from .fsops import reference
 from .listing import ParamError
 from .sidecar import DetailError
 
@@ -204,16 +205,6 @@ class Tools:
         error texts, where `scrub` cannot see them."""
         return folder_namer(self.doctor.private_folders(await self.library.settings.get()))
 
-    @staticmethod
-    def reference(roots: dict[str, list[str]], path: str) -> str | None:
-        """`<library>:<relative path>` of an absolute path below a root, or None."""
-        folded = path.replace("\\", "/").casefold()
-        for name, group in roots.items():
-            for root in group:
-                if folded.startswith(root.casefold().rstrip("/") + "/"):
-                    return f"{name}:{path.replace(chr(92), '/')[len(root.rstrip('/')) + 1:]}"
-        return None
-
     async def resolve(self, value: str):
         """(library, cache row) of a library-relative model path."""
         library, relative = split_path(value)
@@ -239,7 +230,7 @@ class Tools:
         if isinstance(value, list):
             return [item for item in (self.scrub(item, roots) for item in value) if item is not None]
         if isinstance(value, str) and ABSOLUTE.match(value):
-            return self.reference(roots, value)
+            return reference(roots, value)
         return value
 
     @staticmethod
@@ -279,7 +270,7 @@ class Tools:
             query["favorites_only"] = "true"
         answer = await self.library.list(args["library"], query)
         roots = await self.roots()
-        items = [self.listed(item, self.reference(roots, item["file_path"]) or "") for item in answer["items"]]
+        items = [self.listed(item, reference(roots, item["file_path"]) or "") for item in answer["items"]]
         return Outcome({"total": answer["total"], "shown": len(items), "more": max(0, answer["total"] - len(items)), "items": items}, plural(answer["total"], "model"))
 
     async def read_get_model(self, args: dict) -> Outcome:
@@ -313,7 +304,7 @@ class Tools:
     async def groups(self, library: str, kind: str, label: str) -> Outcome:
         groups = await self.library.tool_list(library, kind)
         roots = await self.roots()
-        reduced = [{label: group.get(label), "models": [self.reference(roots, item["file_path"]) for item in group["models"]]} for group in groups[:LIST_ITEMS]]
+        reduced = [{label: group.get(label), "models": [reference(roots, item["file_path"]) for item in group["models"]]} for group in groups[:LIST_ITEMS]]
         return Outcome({"total": len(groups), "groups": reduced, "more": max(0, len(groups) - LIST_ITEMS)}, plural(len(groups), "group"))
 
     async def read_find_duplicates(self, args: dict) -> Outcome:
@@ -417,7 +408,7 @@ class Tools:
         library, target = await self.move_target(args, found)
         answer = await self.fileops.move(library, {"file_paths": [row["file_path"] for _, row in found], "target_path": target, "dry_run": True}, True)
         roots = await self.roots()
-        conflicts = [f"Not moved: {self.reference(roots, item['source']) or os.path.basename(item['source'])} ({item['reason']})" for item in answer["plan"] if item["status"] in ("conflict", "error")]
+        conflicts = [f"Not moved: {reference(roots, item['source']) or os.path.basename(item['source'])} ({item['reason']})" for item in answer["plan"] if item["status"] in ("conflict", "error")]
         return Confirm(f"Move {plural(len(found), 'model')}?", [f"{plural(len(found), 'model')} to {args['target_folder']}", *self.names(found), *conflicts])
 
     async def plan_delete_models(self, args: dict) -> Confirm:
@@ -426,7 +417,7 @@ class Tools:
         days = settings["trash_retention_days"]
         total = sum(row["size"] for _, row in found)
         roots = await self.roots()
-        shown = [self.reference(roots, row["file_path"]).partition(":")[2] for _, row in found[:NAMES_SHOWN]]
+        shown = [reference(roots, row["file_path"]).partition(":")[2] for _, row in found[:NAMES_SHOWN]]
         more = [f"and {len(found) - NAMES_SHOWN} more"] if len(found) > NAMES_SHOWN else []
         undo = f"They can be restored for {UNDO_SECONDS} seconds." if days <= 0 else f"They stay in the trash for {plural(days, 'day')}."
         return Confirm(f"Delete {plural(len(found), 'model')}?", [f"{plural(len(found), 'model')}, {size_words(total)} in total", *shown, *more, undo])
@@ -492,15 +483,15 @@ class Tools:
     async def write_rename_model(self, args: dict) -> Outcome:
         library, row = await self.resolve(args["path"])
         answer = await self.fileops.rename(library, {"file_path": row["file_path"], "new_file_name": args["new_file_name"]})
-        reference = self.reference(await self.roots(), answer["new_file_path"])
-        return Outcome({"new_path": reference}, f"renamed to {os.path.basename(answer['new_file_path'])}", [library])
+        renamed = reference(await self.roots(), answer["new_file_path"])
+        return Outcome({"new_path": renamed}, f"renamed to {os.path.basename(answer['new_file_path'])}", [library])
 
     async def write_move_models(self, args: dict) -> Outcome:
         found = await self.resolve_all(args["paths"])
         library, target = await self.move_target(args, found)
         answer = await self.fileops.move(library, {"file_paths": [row["file_path"] for _, row in found], "target_path": target}, True)
         roots = await self.roots()
-        results = [{"path": self.reference(roots, item["original_file_path"]), "new_path": self.reference(roots, item["new_file_path"]) if item["new_file_path"] else None,
+        results = [{"path": reference(roots, item["original_file_path"]), "new_path": reference(roots, item["new_file_path"]) if item["new_file_path"] else None,
                     "moved": item["success"], "message": item["message"]} for item in answer["results"]]
         return Outcome(self.scrub({"results": results}, roots), f"{plural(answer['success_count'], 'model')} moved", [library])
 
@@ -526,7 +517,7 @@ class Tools:
         results = []
         for library, row in found:
             answer = await self.sync.fetch(library, {"file_path": row["file_path"]})
-            results.append({"path": self.reference(roots, row["file_path"]), "found": answer["success"], "error": answer.get("error")})
+            results.append({"path": reference(roots, row["file_path"]), "found": answer["success"], "error": answer.get("error")})
         found_count = sum(1 for item in results if item["found"])
         return Outcome({"results": results}, f"metadata found for {found_count} of {plural(len(found), 'model')}", sorted(self.by_library(found)))
 

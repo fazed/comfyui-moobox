@@ -189,6 +189,13 @@ class RecipeService:
     async def root(self) -> str | None:
         return self.root_of(await self.library.settings.get())
 
+    def library_roots(self, settings: dict) -> dict[str, list[str]]:
+        return {name: [root.path for root in group] for name, group in self.library.roots(settings).items()}
+
+    def source_reference(self, settings: dict, source: str) -> str:
+        """A local source below a library root is stored as `<library>:<relative path>`, the same on every OS that shares the folder."""
+        return fsops.reference(self.library_roots(settings), source) or source
+
     async def need_root(self) -> str:
         root = await self.root()
         if root is None:
@@ -667,6 +674,8 @@ class RecipeService:
         row = await self.require(recipe_id)
         changes = self.validate_update(body)
         root = await self.need_root()
+        if "source_path" in changes:
+            changes["source_path"] = self.source_reference(await self.library.settings.get(), changes["source_path"])
         async with self.lock(recipe_id):
             updated = await asyncio.to_thread(self.edit_sync, row, changes, root)
         return {"recipe_id": recipe_id, "updated": updated}
@@ -765,10 +774,8 @@ class RecipeService:
         new_media = pairs[1][1] if len(pairs) > 1 else None
         data = self.read_strict(new_json)
         data["folder"] = folder
-        if "file_path" in data and new_media:
-            data["file_path"] = new_media
-        elif new_media:
-            data["file_path"] = new_media
+        if new_media:
+            data["file_path"] = os.path.basename(new_media)
         atomic_write(new_json, dumps(data))
         self.index_paths([new_json, row["json_path"]], root)
         return {"folder": folder, "new_file_path": new_media}

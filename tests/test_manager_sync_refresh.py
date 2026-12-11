@@ -82,7 +82,7 @@ class RefreshMetadata(SyncCase):
         body = (await self.post(ROUTE, {"file_paths": [self.path("fennec_style_v2")]}))[1]
         self.assertEqual(body["updated"], 1)
         after = self.sidecar("fennec_style_v2")
-        self.assertEqual((after["preview_url"], after["preview_nsfw_level"]), (self.L + "/fennec_style_v2.jpeg", 1))
+        self.assertEqual((after["preview_url"], after["preview_nsfw_level"]), ("fennec_style_v2.jpeg", 1))
         self.assertTrue((self.lib / "fennec_style_v2.jpeg").is_file())
 
     async def test_a_shared_version_is_asked_once(self):

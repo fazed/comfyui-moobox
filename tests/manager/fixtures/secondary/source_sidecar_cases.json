@@ -5,7 +5,7 @@
   "cases": [
     { "name": "huggingface download", "via": "POST download-model-source {platform: huggingface, repo: user/repo, filename: small.safetensors, revision: main, model_root: {L}, relative_path: x/y}",
       "file": "{L}/x/y/small.metadata.json",
-      "expect": { "file_name": "small", "file_path": "{L}/x/y/small.safetensors", "size": 1048576, "sha256": "<digest>", "hash_status": "completed", "original_file_name": "small",
+      "expect": { "file_name": "small", "file_path": "small.safetensors", "size": 1048576, "sha256": "<digest>", "hash_status": "completed", "original_file_name": "small",
         "model_name": "small", "base_model": "", "tags": [], "modelDescription": "", "notes": "", "favorite": false, "exclude": false,
         "from_civitai": false, "civitai_deleted": false, "last_checked_at": "<now>", "metadata_source": "source:huggingface",
         "source_url": "https://huggingface.co/user/repo", "source_platform": "huggingface", "hf_url": "https://huggingface.co/user/repo",
