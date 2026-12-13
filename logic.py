@@ -101,15 +101,17 @@ def join_prompt(first: str, second: str) -> str:
     return "".join(parts)
 
 
+# The quality, aesthetic, resolution and period tags of Illustrious, NoobAI and Animagine.
 QUALITY_TAGS = {
-    "masterpiece", "best_quality", "amazing_quality", "great_quality", "good_quality", "normal_quality", "low_quality", "worst_quality",
-    "very_aesthetic", "aesthetic", "displeasing", "very_displeasing", "absurdres", "highres", "newest", "recent", "mid", "early", "old", "oldest",
-    "general", "safe", "sensitive", "questionable", "nsfw", "explicit",
+    "masterpiece", "best_quality", "amazing_quality", "great_quality", "good_quality", "average_quality", "normal_quality", "bad_quality", "low_quality", "worst_quality",
+    "very_awa", "very_aesthetic", "aesthetic", "displeasing", "very_displeasing", "worst_aesthetic", "absurdres", "highres", "lowres",
+    "newest", "recent", "modern", "mid", "early", "old", "oldest",
 }
+RATING_TAGS = {"general", "safe", "sensitive", "questionable", "nsfw", "explicit"}
 COUNT_TAG = re.compile(r"\d+\+?(girls?|boys?|others?)|solo|no_humans|multiple_(girls|boys|others)")
 YEAR_TAG = re.compile(r"year_\d{4}")
 # Danbooru category ids from the tag list: 0 general, 1 artist, 3 copyright, 4 character, 5 meta.
-CATEGORY_BUCKET = {1: 4, 3: 3, 4: 2, 5: 6}
+CATEGORY_BUCKET = {1: 6, 3: 3, 4: 2, 5: 8}
 
 
 def tag_key(tag: str) -> str:
@@ -127,16 +129,48 @@ def read_categories(text: str) -> dict[str, int]:
     return categories
 
 
-def order_illustrious(text: str, categories: dict[str, int], quality_first: bool = True) -> str:
+def order_illustrious(text: str, categories: dict[str, int], quality_first: bool = True, unknown_early: bool = False, artist_last: bool = False) -> str:
+    """Count, character, series, rating, artist, general, meta, as the Illustrious and NoobAI captions were ordered, with the quality and year tags in front or at the end.
+    Tags missing from the tag list (LoRA trigger words) go after the meta tags, or before the artist with `unknown_early`.
+    NoobAI had the artist before the general tags, Illustrious after them (`artist_last`)."""
     def bucket(tag: str) -> int:
         key = tag_key(tag)
         if key in QUALITY_TAGS or YEAR_TAG.fullmatch(key):
-            return 0 if quality_first else 8
+            return 0 if quality_first else 10
         if COUNT_TAG.fullmatch(key):
             return 1
-        return CATEGORY_BUCKET.get(categories[key], 5) if key in categories else 7
+        if key in RATING_TAGS:
+            return 4
+        if key not in categories:
+            return 5 if unknown_early else 9
+        return 7.5 if artist_last and categories[key] == 1 else CATEGORY_BUCKET.get(categories[key], 7)
 
     return ", ".join(sorted(split_words(format_tags(text)), key=bucket))
+
+
+SCORE_TAG = re.compile(r"score_\d(_up)?")
+
+
+def order_anima(text: str, categories: dict[str, int], unknown_early: bool = False, sort: bool = True) -> str:
+    """The order of the Anima model card: quality, score, meta, year and rating, then count, character, series, artist and general tags.
+    Anima only follows an artist written as `@name`, so artists of the tag list that lack the @ get it.
+    Tags missing from the tag list (LoRA trigger words, sentences) go last, or before the artist with `unknown_early`."""
+    def bucket(tag: str) -> int:
+        key = tag_key(tag)
+        if key.startswith("@"):
+            return 5
+        if key in QUALITY_TAGS or key in RATING_TAGS or YEAR_TAG.fullmatch(key) or SCORE_TAG.fullmatch(key):
+            return 0
+        if COUNT_TAG.fullmatch(key):
+            return 1
+        if key not in categories:
+            return 4 if unknown_early else 7
+        return {4: 2, 3: 3, 1: 5, 5: 0}.get(categories[key], 6)
+
+    tags = split_words(format_tags(text))
+    if sort:
+        tags.sort(key=bucket)
+    return ", ".join(re.sub(r"^\(*", r"\g<0>@", tag) if categories.get(tag_key(tag)) == 1 else tag for tag in tags)
 
 
 # Checked in order: the specific layouts first, then the shared SD/SDXL UNet names.

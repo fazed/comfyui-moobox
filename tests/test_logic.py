@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from logic import chain_stack, lora_stack_entries, stack_entries, stack_rows, stack_words, filter_groups, filter_words, format_tags, is_anima, join_prompt, listed_name, preview_file, order_illustrious, krea2_shift, read_categories, resolve_lora_name, lora_tag, merge_words, header_words, sidecar_words, split_sigmas, split_words
+from logic import chain_stack, lora_stack_entries, stack_entries, stack_rows, stack_words, filter_groups, filter_words, format_tags, is_anima, join_prompt, listed_name, preview_file, order_anima, order_illustrious, krea2_shift, read_categories, resolve_lora_name, lora_tag, merge_words, header_words, sidecar_words, split_sigmas, split_words
 from migrate_workflow import convert_workflow
 
 
@@ -143,6 +143,13 @@ class PromptOrderTests(unittest.TestCase):
         self.assertEqual(join_prompt("a woman on a beach", "  \n"), "a woman on a beach")
         self.assertEqual(join_prompt("", ""), "")
 
+    def test_anima_order(self):
+        text = "long hair, wlop, score_7, vocaloid, translated, hatsune miku, safe, 1girl, (smile:2), masterpiece, year 2025, mylora"
+        self.assertEqual(order_anima(text, self.categories), "score_7, translated, safe, masterpiece, year 2025, 1girl, hatsune miku, vocaloid, @wlop, long hair, (smile:2), mylora")
+        self.assertEqual(order_anima("long hair, (wlop:1.5), @someone new, mylora, vocaloid", self.categories, unknown_early=True), "vocaloid, mylora, (@wlop:1.5), @someone new, long hair")
+        self.assertEqual(order_anima("long hair, wlop, 1girl", self.categories, sort=False), "long hair, @wlop, 1girl")
+        self.assertEqual(order_anima("@wlop, 1girl", self.categories), "1girl, @wlop")
+
     def test_illustrious_order(self):
         text = "long hair, wlop, vocaloid, translated, hatsune miku, 1girl, (smile:1.2), masterpiece, solo, year 2024"
         self.assertEqual(
@@ -152,6 +159,12 @@ class PromptOrderTests(unittest.TestCase):
         self.assertEqual(order_illustrious("masterpiece, 1girl, long_hair", self.categories, quality_first=False), "1girl, long_hair, masterpiece")
         self.assertEqual(order_illustrious("(hatsune miku:1.1), 1girl", self.categories), "1girl, (hatsune miku:1.1)")
         self.assertEqual(order_illustrious("imonetstyle, masterpiece, long_hair", self.categories, quality_first=False), "long_hair, imonetstyle, masterpiece")
+        # The quality, aesthetic and period tags of Illustrious and NoobAI stay together; a rating follows the series.
+        self.assertEqual(order_illustrious("long hair, modern, very awa, sensitive, bad quality, wlop, lowres, vocaloid, worst aesthetic, 1girl", self.categories),
+                         "modern, very awa, bad quality, lowres, worst aesthetic, 1girl, vocaloid, sensitive, wlop, long hair")
+        self.assertEqual(order_illustrious("long hair, imonetstyle, wlop, translated, hatsune miku, explicit, 1girl, masterpiece", self.categories, unknown_early=True),
+                         "masterpiece, 1girl, hatsune miku, explicit, imonetstyle, wlop, long hair, translated")
+        self.assertEqual(order_illustrious("translated, wlop, long hair, 1girl, masterpiece", self.categories, quality_first=False, artist_last=True), "1girl, long hair, wlop, translated, masterpiece")
 
 
 class FormatParityTests(unittest.TestCase):

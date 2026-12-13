@@ -6,7 +6,7 @@ import re
 from collections import Counter, deque
 from datetime import datetime
 
-from .logic import filter_words, format_tags, join_prompt, merge_words, order_illustrious, read_state, stack_entries
+from .logic import filter_words, format_tags, join_prompt, merge_words, order_anima, order_illustrious, read_state, stack_entries
 
 # Reads the API prompt graph to describe how an image was made, and plans file names for MooBox Save Image.
 # Nothing here imports ComfyUI, so it runs in the tests as is.
@@ -54,7 +54,19 @@ def tag_text_prompt(graph, inputs, index):
 
 def illustrious_tags(graph, inputs, index):
     tags, words = graph.text(inputs.get("tags", "")), graph.text(inputs.get("trigger_words", ""))
-    return None if tags is None or words is None else order_illustrious(join_prompt(tags, words), graph.categories, inputs.get("quality_tags") != "end")
+    if tags is None or words is None:
+        return None
+    text = join_prompt(tags, words)
+    if inputs.get("sort") is False:
+        return format_tags(text)
+    return order_illustrious(text, graph.categories, inputs.get("quality_tags") != "end", inputs.get("unknown_tags") == "after series", inputs.get("artist_tags") == "after general")
+
+
+def anima_tags(graph, inputs, index):
+    tags, words = graph.text(inputs.get("tags", "")), graph.text(inputs.get("trigger_words", ""))
+    if tags is None or words is None:
+        return None
+    return order_anima(join_prompt(tags, words), graph.categories, inputs.get("unknown_tags") == "after series", inputs.get("sort") is not False)
 
 
 def trigger_words(graph, inputs, index):
@@ -104,6 +116,7 @@ VALUE_NODES = {
     "MooBoxTagPrompt": lambda graph, inputs, index: None if (tags := graph.text(inputs.get("tags", ""))) is None else format_tags(tags),
     "MooBoxTagTextPrompt": tag_text_prompt,
     "MooBoxIllustriousTags": illustrious_tags,
+    "MooBoxAnimaTags": anima_tags,
     "MooBoxTriggerWords": trigger_words,
     "MooBoxLoraLoader": loader_words,
     "MooBoxLoraTriggers": lora_trigger_words,

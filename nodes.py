@@ -15,7 +15,7 @@ from comfy.cldm.control_types import UNION_CONTROLNET_TYPES
 import nodes
 from comfy_api.latest import io
 
-from .logic import ILLUSTRIOUS_RESOLUTIONS, chain_stack, filter_words, format_tags, header_words, join_prompt, lora_stack_entries, lora_tag, merge_words, order_illustrious, read_categories, krea2_shift, read_state, resolve_lora_name, sidecar_words, split_sigmas, stack_entries, stack_rows, stack_words
+from .logic import ILLUSTRIOUS_RESOLUTIONS, chain_stack, filter_words, format_tags, header_words, join_prompt, lora_stack_entries, lora_tag, merge_words, order_anima, order_illustrious, read_categories, krea2_shift, read_state, resolve_lora_name, sidecar_words, split_sigmas, stack_entries, stack_rows, stack_words
 from .manager import active_wildcards, sidecar_of, wildcards_revision
 from .manager.core.expand import expand
 
@@ -314,15 +314,42 @@ class MooBoxIllustriousTags(io.ComfyNode):
             category="MooBox/Prompt",
             inputs=[
                 io.String.Input("tags", default="", extra_dict={"widgetType": "MOOBOX_TAGS"}),
-                io.Combo.Input("quality_tags", options=["front", "end"], tooltip="Where quality, year and rating tags go. The rest is ordered: count, character, series, artist, general, meta, then tags missing from the tag list (such as LoRA trigger words)."),
+                io.Combo.Input("quality_tags", options=["front", "end"], tooltip="Where quality and year tags go. The rest is ordered: count, character, series, rating, artist, general, meta."),
+                io.String.Input("trigger_words", optional=True, force_input=True),
+                io.Combo.Input("unknown_tags", options=["end", "after series"], optional=True, tooltip="Where tags missing from the tag list go, such as LoRA trigger words: after the meta tags, or before the artist, where a model weighs them more."),
+                io.Combo.Input("artist_tags", options=["before general", "after general"], optional=True, tooltip="NoobAI was trained with the artist before the general tags, Illustrious with the artist after them."),
+                io.Boolean.Input("sort", default=True, optional=True, tooltip="Off: the tags keep the order you wrote them in; doubles are still removed."),
+            ],
+            outputs=[io.String.Output("tags")],
+        )
+
+    @classmethod
+    def execute(cls, tags, quality_tags, trigger_words=None, unknown_tags="end", artist_tags="before general", sort=True):
+        text = join_prompt(tags, trigger_words or "")
+        if not sort:
+            return io.NodeOutput(format_tags(text))
+        return io.NodeOutput(order_illustrious(text, tag_categories(), quality_tags == "front", unknown_tags == "after series", artist_tags == "after general"))
+
+
+class MooBoxAnimaTags(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="MooBoxAnimaTags",
+            display_name="Anima Tags (MooBox)",
+            category="MooBox/Prompt",
+            inputs=[
+                io.String.Input("tags", default="", extra_dict={"widgetType": "MOOBOX_TAGS"}),
+                io.Combo.Input("unknown_tags", options=["end", "after series"], tooltip="Where tags missing from the tag list go, such as LoRA trigger words: last, or before the artist, where a model weighs them more."),
+                io.Boolean.Input("sort", default=True, tooltip="The order of the Anima model card: quality, score, meta, year and rating, then count, character, series, artist, general. Off: the tags keep the order you wrote them in. Artists of the tag list are written as @name either way; Anima barely follows an artist without the @."),
                 io.String.Input("trigger_words", optional=True, force_input=True),
             ],
             outputs=[io.String.Output("tags")],
         )
 
     @classmethod
-    def execute(cls, tags, quality_tags, trigger_words=None):
-        return io.NodeOutput(order_illustrious(join_prompt(tags, trigger_words or ""), tag_categories(), quality_tags == "front"))
+    def execute(cls, tags, unknown_tags, sort, trigger_words=None):
+        return io.NodeOutput(order_anima(join_prompt(tags, trigger_words or ""), tag_categories(), unknown_tags == "after series", sort))
 
 
 class MooBoxPromptEncode(io.ComfyNode):
