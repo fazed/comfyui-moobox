@@ -226,6 +226,13 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
       says "Searching names and descriptions"; adding a tag writes it as before. **Most used** and an empty filter look as before.
 - [ ] Without a catalog, and with `MOOBOX_MANAGER=0`: the same filter searches names only, shows no error, and with the manager off the browser makes no `/lm/` request.
 
+## 12. Tag nodes and autocomplete
+
+- [ ] **Illustrious Tags**, Nodes 2.0 and the classic view: a workflow saved before this release loads with `unknown_tags` *end*, `artist_tags` *before general* and `sort` on. `bad quality, very awa, modern` stay with the quality tags and `sensitive` follows the series.
+- [ ] With `unknown_tags` *after series* a LoRA trigger word moves before the artist; with `artist_tags` *after general* the artist follows the general tags; with `sort` off the tags keep their order and only doubles go.
+- [ ] **Anima Tags**, both views: `wlop, score_7, 1girl, (kantoku:1.5)` gives `score_7, 1girl, @wlop, (@kantoku:1.5)`. A saved image made through either node holds the same ordered prompt in its metadata.
+- [ ] Autocomplete: type `(@wlo` and accept: the field holds `(@wlop` without a comma. Type `hatsune miku \(voc` and accept: the whole tag is replaced, not doubled.
+
 ## Known limits to expect
 
 - ModelScope International downloads are off (link only); CivArchive is a hash-lookup fallback only and its answers were never checked against the real site.
