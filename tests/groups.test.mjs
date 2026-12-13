@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { groupIsOn, nodesInside, nodesToSwitch, parseColors, pickGroups } from '../web/groupstate.js';
+import { groupIsOn, listLines, nodesInside, nodesToSwitch, parseColors, pickGroups } from '../web/groupstate.js';
 
 const groups = [
   { group: { title: 'B  Detailers', color: '#3F789E', pos: [0, 400] }, order: 0, path: [] },
@@ -60,4 +60,11 @@ test('finds nodes by centre from pos and size, ignoring boundingRect', () => {
   assert.equal(nodesInside([-40, -110, 1540, 954], nodes, 30).length, 1);
   assert.equal(nodesInside([-600, -110, 600, 954], nodes, 30).length, 1);
   assert.equal(nodesInside([1460, -110, 1540, 954], nodes, 30).length, 1);
+});
+
+test('counts a heading for every change of subgraph path, none for the root', () => {
+  const entry = (...path) => ({ path });
+  assert.deepEqual(listLines([]), { rows: 1, headings: 0 });
+  assert.deepEqual(listLines([entry(), entry()]), { rows: 2, headings: 0 });
+  assert.deepEqual(listLines([entry('A'), entry('A'), entry('A', 'B'), entry('C')]), { rows: 4, headings: 3 });
 });

@@ -1,11 +1,12 @@
 import { app } from "../../scripts/app.js";
-import { ALL, groupIsOn, nodesInside, nodesToSwitch, OFF_MODE, parseColors, pickGroups } from "./groupstate.js";
+import { ALL, groupIsOn, listLines, nodesInside, nodesToSwitch, OFF_MODE, parseColors, pickGroups } from "./groupstate.js";
 import { glyph } from "./icons.js";
 import "./styles.js";
 
 const GROUPS = "MooBoxGroupsToggle";
 const ROW_HEIGHT = 30;
 const BAR_HEIGHT = 34;
+const HEADING_HEIGHT = 34;
 const FILTERS = ["match_title", "match_colors", "sort", "root_graph", "match_subgraph"];
 const refreshers = new Map();
 
@@ -45,9 +46,14 @@ function groupsWidget(node) {
   list.className = "mb-groups-list";
   root.append(bar, list);
   let signature = "";
-  let rows = 0;
+  let height = BAR_HEIGHT + ROW_HEIGHT + 16;
 
   const value = (name) => node.widgets.find((widget) => widget.name === name)?.value;
+  // The node never shrinks below its content and keeps a size the user made larger.
+  const fit = () => {
+    const size = node.computeSize();
+    if (node.size[1] < size[1]) node.setSize([node.size[0], size[1]]);
+  };
   const refresh = () => {
     if (!node.graph) return;
     const rootMode = value("root_graph") !== false;
@@ -60,14 +66,13 @@ function groupsWidget(node) {
       if (values.join("|") !== chooser.options.values.join("|")) chooser.options.values = values;
       if (Boolean(chooser.hidden) !== rootMode) {
         chooser.hidden = rootMode;
-        node.setSize([node.size[0], node.computeSize()[1]]);
       }
     }
     const listed = everything.filter(({ path }) => (path.length === 0) === rootMode);
     const picked = pickGroups(listed, { title: value("match_title") ?? "", colors: parseColors(value("match_colors") ?? "", LGraphCanvas.node_colors), sort: value("sort"), subgraph: rootMode ? ALL : value("match_subgraph") ?? ALL });
     const entries = picked.map((entry) => ({ ...entry, nodes: nodesIn(entry.group, node) }));
     const next = JSON.stringify(entries.map(({ group, path, nodes }) => [path, group.title, group.color, groupIsOn(nodes)]));
-    if (next === signature) return;
+    if (next === signature) return fit();
     signature = next;
     list.replaceChildren();
     if (!entries.length) {
@@ -135,13 +140,13 @@ function groupsWidget(node) {
       list.append(row);
     }
     badge.textContent = `${active}/${entries.length} on`;
-    rows = Math.max(entries.length, 1);
-    const size = node.computeSize();
-    if (node.size[1] < size[1]) node.setSize([node.size[0], size[1]]);
+    const lines = listLines(entries);
+    height = lines.rows * ROW_HEIGHT + lines.headings * HEADING_HEIGHT + BAR_HEIGHT + 16;
+    fit();
   };
 
-  const widget = node.addDOMWidget("groups", "custom", root, { serialize: false, hideInPanel: true, getMinHeight: () => rows * ROW_HEIGHT + BAR_HEIGHT + 16 });
-  widget.computeLayoutSize = () => ({ minHeight: rows * ROW_HEIGHT + BAR_HEIGHT + 16, minWidth: 220 });
+  const widget = node.addDOMWidget("groups", "custom", root, { serialize: false, hideInPanel: true, getMinHeight: () => height });
+  widget.computeLayoutSize = () => ({ minHeight: height, minWidth: 220 });
   // ComfyUI reports no change to groups, node positions or modes, so the list is read on creation, on load, after each filter change and when Refresh is pressed.
   for (const widgetName of FILTERS) {
     const filter = node.widgets.find((item) => item.name === widgetName);

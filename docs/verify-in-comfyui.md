@@ -115,6 +115,11 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] Switch the pack off: the node runs again on the next queue and leaves the key as written.
 - [ ] With `MOOBOX_MANAGER=0` the text passes through unchanged.
 
+## 5b. Groups Toggle height
+
+- [ ] Add **Groups Toggle (MooBox)** in a graph with groups inside a subgraph. Switch **root graph** off and pick a subgraph: the node grows so the whole groups box, with its section titles, sits inside it. Add or remove groups, press Refresh, save and reload: never a box that sticks out below the node.
+- [ ] Make the node taller by hand: it keeps that height after Refresh, a filter change and a reload. Check in Nodes 2.0 and in the classic view.
+
 ## 6. Usage counting
 
 - [ ] After a run, the models used (LoRAs of the MooBox loader, checkpoint, VAE, embeddings in prompts) get a count; a repeat of the same prompt id is counted once.

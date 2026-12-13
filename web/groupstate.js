@@ -27,6 +27,18 @@ export function pickGroups(entries, { title = "", colors = [], sort = "position"
 }
 
 // A group counts as on while at least one of its nodes is active (mode 0).
+// Lines of the list: one per group (or one for the empty note) and one heading each time the subgraph path changes.
+export function listLines(entries) {
+  let headings = 0;
+  let heading;
+  for (const { path } of entries) {
+    const where = path.join(" › ");
+    if (where !== heading && where) headings++;
+    heading = where;
+  }
+  return { rows: Math.max(entries.length, 1), headings };
+}
+
 export const groupIsOn = (nodes) => nodes.some((node) => node.mode === 0);
 export const OFF_MODE = { bypass: 4, mute: 2 };
 
