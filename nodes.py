@@ -391,7 +391,7 @@ class MooBoxGroupsToggle(io.ComfyNode):
             description="One switch per group to bypass or mute all nodes in it. Frontend only; never runs.",
             inputs=[
                 io.Combo.Input("action", options=["bypass", "mute"], tooltip="What switching a group off does to its nodes."),
-                io.String.Input("match_title", default="", tooltip="Only show groups whose title matches this text or regular expression."),
+                io.String.Input("match_title", default="", tooltip="Only show groups whose title matches this text or regular expression.", advanced=True),
                 io.String.Input("match_colors", default="", tooltip="Only show groups with these colors: ComfyUI color names or hex values, comma separated.", advanced=True),
                 io.Combo.Input("sort", options=["position", "alphanumeric"], advanced=True),
                 io.Boolean.Input("root_graph", display_name="root graph", default=True, tooltip="On: list the groups of the graph this node is in. Off: list the groups inside subgraphs instead and choose one below."),
