@@ -1,0 +1,104 @@
+query	expected	area	split
+a strand of hair sticking upwards	ahoge	hair	test
+hair covering one eye	hair_over_one_eye	hair	test
+hair tied into two bunches on either side of the head	twintails	hair	test
+hair tied in one bunch at the back of the head	ponytail	hair	test
+short fringe cut straight across the forehead	blunt_bangs	hair	test
+hair gathered into a bun	hair_bun,single_hair_bun,double_bun	hair	dev
+hair woven into a plait	braid,single_braid	hair	dev
+hair split into two different colors down the middle	split-color_hair	hair	dev
+hair color that fades from one color into another	gradient_hair	hair	dev
+long locks of hair framing the face in front of the ears	sidelocks	hair	dev
+tight spiral curls like a drill	drill_hair	hair	test
+untidy uncombed hair	messy_hair	hair	dev
+hair that reaches the floor	absurdly_long_hair	hair	dev
+strands of hair hanging between the eyes	hair_between_eyes	hair	dev
+running fingers through hair or twirling a lock	playing_with_own_hair,twirling_hair	hair	test
+looking bored or unimpressed	jitome	expression	test
+cheeks turning red from embarrassment	blush	expression	test
+self-satisfied grin	smug	expression	dev
+tears running down the face	tears,crying,streaming_tears	expression	test
+sticking the tongue out	tongue_out	expression	dev
+puffing out the cheeks while sulking	pout,:t,puffy_cheeks	expression	test
+eyes closed while smiling happily	closed_eyes,^_^	expression	test
+winking	one_eye_closed	expression	dev
+shouting with the mouth wide open	shouting,open_mouth	expression	test
+a little pointed tooth showing in the mouth	fang,skin_fang	expression	dev
+dull lifeless eyes without any shine	empty_eyes	expression	dev
+each eye a different color	heterochromia	expression	dev
+furious face with frowning eyebrows	angry,v-shaped_eyebrows	expression	test
+cat-like w shaped mouth	:3	expression	test
+raising one eyebrow	raised_eyebrow	expression	test
+frightened and shaking	scared,trembling	expression	dev
+face showing no emotion at all	expressionless	expression	dev
+saliva dripping from the mouth	drooling,saliva	expression	dev
+wicked grin of someone plotting	evil_smile	expression	test
+eyes with upturned outer corners giving a sharp look	tsurime	expression	test
+gentle droopy eyes	tareme	expression	dev
+eyes wide open in shock	wide-eyed,surprised	expression	dev
+sitting on the knees with the feet tucked under the bottom	seiza	pose	dev
+sitting on the floor with the legs splayed out to both sides	wariza	pose	dev
+sitting while hugging the knees to the chest	hugging_own_legs	pose	test
+both hands clasped behind the head	arms_behind_head	pose	test
+peace sign with two fingers	v	pose	dev
+stretching a hand out toward the viewer	reaching_towards_viewer,outstretched_hand,outstretched_arm	pose	test
+lying face down	on_stomach	pose	dev
+lying face up	on_back	pose	test
+balancing on one foot	standing_on_one_leg	pose	test
+bending the upper body forward	leaning_forward	pose	test
+arms folded across the chest	crossed_arms	pose	test
+hand resting on the waist	hand_on_own_hip	pose	test
+kneeling on a single knee	on_one_knee	pose	test
+crouching down low	squatting	pose	dev
+holding an umbrella	holding_umbrella	pose	dev
+stretching the arms up after waking	stretching	pose	test
+covering the mouth with a hand	covering_mouth,hand_over_own_mouth	pose	test
+camera looking upwards at the subject	from_below	camera	dev
+looking down at the character from high up	from_above	camera	test
+character seen from the back	from_behind	camera	dev
+side view of the face	profile,from_side	camera	test
+picture showing only the chest and head	upper_body	camera	test
+the whole body from head to toe in the picture	full_body	camera	test
+close-up of the face	portrait,close-up,face	camera	test
+tilted camera angle	dutch_angle	camera	test
+character making eye contact with the viewer	looking_at_viewer	camera	dev
+glancing back over the shoulder	looking_back	camera	test
+strong wide-angle lens distortion	fisheye	camera	test
+background out of focus	blurry_background,depth_of_field	camera	dev
+the same character drawn several times in one image	multiple_views	camera	test
+taking a picture of oneself with a phone	selfie	camera	dev
+top of the head cut off by the picture edge	head_out_of_frame	camera	dev
+framed from the thighs up	cowboy_shot	camera	dev
+light coming from behind the subject	backlighting	lighting	dev
+beams of light shining through gaps	light_rays,sunbeam	lighting	dev
+orange sky as the sun goes down	sunset,evening	lighting	dev
+scene lit by the moon	moonlight	lighting	dev
+soft glow spreading around bright lights	bloom	lighting	dev
+bright streaks and circles from the sun hitting the lens	lens_flare	lighting	test
+face lit from underneath like telling a ghost story	underlighting	lighting	dev
+patches of sunlight through tree leaves	dappled_sunlight	lighting	dev
+eyes emitting light	glowing_eyes	lighting	test
+dark outline of a figure against a bright background	silhouette	lighting	dev
+school uniform with a sailor collar	serafuku,sailor_collar	clothing	test
+socks that go above the knee	thighhighs	clothing	test
+sheer tights covering the legs up to the waist	pantyhose	clothing	dev
+bare skin between the skirt hem and the stockings	zettai_ryouiki	clothing	test
+frilly housekeeper outfit	maid	clothing	dev
+skirt with folds	pleated_skirt	clothing	dev
+sleeves not attached to the top	detached_sleeves	clothing	dev
+sleeves so long they cover the hands	sleeves_past_wrists,sleeves_past_fingers	clothing	dev
+shirt several sizes too big	oversized_shirt	clothing	dev
+top slipping off the shoulders	off_shoulder,off-shoulder_shirt	clothing	test
+tight Chinese dress with a high collar and side slits	china_dress	clothing	test
+pointy hat a witch wears	witch_hat	clothing	dev
+glasses with a frame only on the top	semi-rimless_eyewear	clothing	test
+dress with the back left open	backless_dress,backless_outfit	clothing	test
+clothes see-through because they are soaked	wet_clothes,see-through_clothes	clothing	test
+a drop of sweat on the head when feeling awkward	sweatdrop	hard	test
+cross-shaped vein mark showing irritation	anger_vein	hard	test
+pink ovals on the cheeks	blush_stickers	hard	test
+pulling down an eyelid and sticking the tongue out	akanbe	hard	dev
+back of the neck	nape	hard	dev
+black and white image	monochrome,greyscale	hard	test
+rough unfinished drawing	sketch	hard	test
+tiny cute character with a big head	chibi	hard	test

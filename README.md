@@ -58,6 +58,11 @@ copies the old settings and usage counts once on its first start and leaves the 
 Open MooBox LM with its button in ComfyUI's top bar, or go to your ComfyUI address followed by `/lm-ui/`, for example
 `http://127.0.0.1:8188/lm-ui/`. The [wiki](https://github.com/fazed/comfyui-moobox/wiki/MooBox-LM-Web-UI) lists every page and its address.
 
+The **Tags** page finds a Danbooru tag when you only know what it looks like: type "hair covering one eye" and it shows `hair_over_one_eye` with its
+description. Select tags and copy them as a prompt. It needs a tag catalog, which the page downloads (about 145 MB from Hugging Face) and builds
+on your computer when you press **Download and build tag catalog**; searching happens locally and in English. With a catalog, the **Browse tags**
+window of the tag prompt nodes searches descriptions too.
+
 You do not need a second browser tab. MooBox LM shows inside ComfyUI in two ways, and the arrow next to the top bar button lets you
 pick one of them or a browser tab each time:
 
@@ -103,6 +108,7 @@ MooBox also adds eight schedulers to the scheduler list of ComfyUI's samplers (w
 | [**Tag Prompt (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Tag-Prompt) | `MooBoxTagPrompt` | Tags with suggestions; the output is tidy and has no duplicates. |
 | [**Tag + Text Prompt (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Tag-Text-Prompt) | `MooBoxTagTextPrompt` | Tags plus a normal sentence, in the order you choose. |
 | [**Illustrious Tags (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Illustrious-Tags) | `MooBoxIllustriousTags` | Puts tags in the order Illustrious models expect. |
+| [**Anima Tags (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Anima-Tags) | `MooBoxAnimaTags` | Puts tags in the order Anima expects and writes artists as `@name`. |
 | [**Prompt Encode (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Prompt-Encode) | `MooBoxPromptEncode` | Turns prompt and trigger words into positive and negative conditioning. |
 | [**Wildcards (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Wildcards-Node) | `MooBoxWildcards` | Fills in `__name__` from your wildcard lists and picks from `{this\|that}`. |
 

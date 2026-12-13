@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { completion, currentToken, parseTags, searchTags, tidyWhitespace } from "./tags.js";
+import { completion, currentToken, inGroup, parseTags, searchTags, tidyWhitespace } from "./tags.js";
 import "./styles.js";
 
 const PREFIX = "MooBox.TagAutocomplete.";
@@ -107,7 +107,8 @@ function accept(index) {
   if (!hit || !field) return;
   const textarea = field;
   const after = textarea.value.slice(range.end);
-  const text = prefix + completion(after, hit.tag, insertOptions(textarea));
+  const options = insertOptions(textarea);
+  const text = prefix + completion(after, hit.tag, { ...options, comma: options.comma && !inGroup(textarea.value.slice(0, range.start)) });
   if (textarea.dataset.mbTagPicker) addPicked(textarea, text);
   else {
     textarea.setRangeText(text, range.start, range.end, "end");

@@ -3,10 +3,16 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import * as tagsModule from '../web/tags.js';
-import { browseTags, bumpUsage, completion, currentToken, formatTags, parseTags, promptTags, searchTags, tidyWhitespace, toggleTag } from '../web/tags.js';
+import { browseTags, bumpUsage, catalogReady, catalogRows, completion, currentToken, formatTags, inGroup, parseTags, promptTags, searchTags, tagSearchPath, tidyWhitespace, toggleTag } from '../web/tags.js';
 
 test('formatTags matches the Python format_tags on the shared cases', async () => {
   for (const [text, expected] of JSON.parse(await readFile(new URL('./format_cases.json', import.meta.url), 'utf8'))) assert.equal(formatTags(text), expected);
+});
+
+test('completion matches the web app on the shared tag format cases', async () => {
+  for (const { tag, spaces, escape, expected } of JSON.parse(await readFile(new URL('./fixtures/tag-format.json', import.meta.url), 'utf8'))) {
+    assert.equal(completion('', tag, { spaces, escape, comma: false }), expected, `${tag} spaces=${spaces} escape=${escape}`);
+  }
 });
 
 const entries = parseTags('long_hair,0,200,"nagahair,lh"\n1girl,0,900,\nsolo,50\nhair_ornament,0,10,null\nlong_sleeves\n"quoted,tag",5');
@@ -39,6 +45,19 @@ test('finds the token before the caret and skips lora syntax and weights', () =>
   assert.equal(currentToken('1girl, '), null);
   assert.equal(currentToken('<lora:abc'), null);
   assert.equal(currentToken('(solo:1.'), null);
+  assert.deepEqual(currentToken('(@gre'), { token: '@gre', start: 1 });
+  assert.deepEqual(currentToken('1girl, hatsune miku \\(voc'), { token: 'hatsune miku \\(voc', start: 7 });
+});
+
+test('finds a tag typed with escaped brackets and adds no comma inside a weight group', () => {
+  const list = parseTags('hatsune_miku_(vocaloid),4,50,\nwlop,1,90,');
+  assert.deepEqual(searchTags(list, 'hatsune miku \\(voc', 5).map((hit) => hit.tag), ['hatsune_miku_(vocaloid)']);
+  assert.equal(inGroup('1girl, (@wl'), true);
+  assert.equal(inGroup('(solo:1.2), wl'), false);
+  assert.equal(inGroup('miku \\(vocaloid\\), wl'), false);
+  const on = { spaces: true, escape: true, comma: true };
+  assert.equal(completion(':1.5)', 'wlop', on), 'wlop');
+  assert.equal(completion(')', 'wlop', on), 'wlop');
 });
 
 test('tidies spaces around commas and at line edges without touching tags or line breaks', () => {
@@ -61,6 +80,10 @@ test('browses the most popular tags, filtered and in the prompt format', () => {
   const format = (tag) => tag.replaceAll('_', ' ');
   assert.deepEqual(browseTags(entries, {}, '', false, 2, format), [{ text: '1girl', count: 900 }, { text: 'long hair', count: 200 }]);
   assert.deepEqual(browseTags(entries, {}, ' hair', false, 5, format).map((hit) => hit.text), ['hair ornament', 'long hair']);
+  assert.deepEqual(browseTags(entries, {}, 'hair', false, 5, format, 'popular').map((hit) => hit.text), ['long hair', 'hair ornament']);
+  assert.deepEqual(browseTags(entries, {}, 'hair', false, 5, format, 'rare').map((hit) => hit.text), ['hair ornament', 'long hair']);
+  assert.deepEqual(browseTags(entries, {}, '', false, 2, format, 'rare').map((hit) => hit.count), [0, 5]);
+  assert.equal(entries[0].tag, '1girl');
 });
 
 test('browses the most used tags by count and filters them', () => {
@@ -92,7 +115,11 @@ class Element extends EventTarget {
   append(...items) { items.forEach((item) => { item.parentNode = this; }); this.children.push(...items); }
   replaceChildren(...items) { this.children = []; this.append(...items); }
   remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((child) => child !== this); }
-  setAttribute() {}
+  attributes = {};
+  classList = { add() {}, remove() {} };
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  getAttribute(name) { return this.attributes[name] ?? null; }
+  focus() {}
   closest() { return null; }
   contains(target) { return this === target; }
   scrollIntoView() {}
@@ -102,7 +129,7 @@ class HTMLTextAreaElement extends Element {}
 class HTMLInputElement extends Element {}
 
 // Loads a web/ module with a fake document that records its document listeners and counts the timers it starts.
-async function load(file, mocks) {
+async function load(file, mocks, globals) {
   const listeners = [];
   const timers = [];
   const document = {
@@ -113,7 +140,7 @@ async function load(file, mocks) {
   };
   const timer = (kind) => (...args) => { timers.push(kind); return setTimeout(...args); };
   const context = vm.createContext({ document, HTMLTextAreaElement, HTMLInputElement, Event, CustomEvent, getComputedStyle: () => ({}), innerWidth: 1200, innerHeight: 800,
-    setTimeout: timer('timeout'), setInterval: timer('interval'), requestAnimationFrame: timer('frame') });
+    setTimeout: timer('timeout'), setInterval: timer('interval'), requestAnimationFrame: timer('frame'), ...globals });
   const url = new URL(`../web/${file}`, import.meta.url);
   const module = new vm.SourceTextModule(await readFile(url, 'utf8'), { context, initializeImportMeta: (meta) => { meta.url = url.href; } });
   await module.link((specifier) => new vm.SyntheticModule(Object.keys(mocks[specifier]), function () {
@@ -175,4 +202,192 @@ test('removing a tag prompt widget releases its fields and closes its tag browse
   assert.deepEqual(released, [picker, area]);
   assert.deepEqual(closed, [area]);
   assert.deepEqual([listeners, timers], [[], []]);
+});
+
+test('the catalog search asks for general tags by relevance, one page at an offset', () => {
+  assert.equal(tagSearchPath(' looking back ', 96, 0), '/lm/tags/search?q=looking+back&category=all&sort=relevance&limit=96&offset=0');
+  assert.equal(tagSearchPath('a&b', 96, 96), '/lm/tags/search?q=a%26b&category=all&sort=relevance&limit=96&offset=96');
+});
+
+test('only a ready or outdated catalog answers the filter', () => {
+  assert.deepEqual(['missing', 'building', 'ready', 'outdated'].map((state) => catalogReady({ success: true, state })), [false, false, true, true]);
+  assert.equal(catalogReady(undefined), false);
+});
+
+test('catalog hits become browser rows in the prompt format', () => {
+  const items = [{ name: 'looking_back', category: 'general', postCount: 7, summary: 'Head turned to the viewer.' }, { name: 'solo', summary: null }];
+  assert.deepEqual(catalogRows(items, (tag) => tag.replaceAll('_', ' ')), [{ text: 'looking back', count: 7, summary: 'Head turned to the viewer.' }, { text: 'solo', count: 0, summary: '' }]);
+});
+
+const answer = (body, status = 200) => ({ ok: status < 300, status, json: async () => body });
+const found = (...names) => answer({ success: true, items: names.map((name) => ({ name, postCount: 3, summary: `About ${name}.` })), hasMore: false });
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+// Opens the tag browser over the local list `entries`; `search` answers the catalog search and the debounce runs when `type` is called.
+async function tagBrowser({ manager = true, state = 'ready', search = () => found('looking_back') } = {}) {
+  const requests = [];
+  const pending = new Map();
+  let lastTimer = 0;
+  const { module, document } = await load('tagmodal.js', {
+    '../../scripts/api.js': { api: { fetchApi: async (path, { signal }) => {
+      requests.push({ path, signal });
+      return path === '/lm/tag-catalog/status' ? answer({ success: true, state }) : search(path, signal);
+    } } },
+    './autocomplete.js': { tagList: async () => entries, tagText: (tag) => tag.replaceAll('_', ' ') },
+    './bridge.js': { managerAvailable: async () => manager },
+    './icons.js': { glyph: () => new Element() },
+    './tags.js': tagsModule,
+    './styles.js': {},
+  }, { AbortController, URLSearchParams, localStorage: { getItem: () => null, setItem() {} }, getComputedStyle: () => ({ gridTemplateColumns: '1fr 1fr' }),
+    setTimeout: (run) => { pending.set(++lastTimer, run); return lastTimer; }, clearTimeout: (id) => pending.delete(id) });
+  const area = { value: '' };
+  module.openTagBrowser({ id: 1, setDirtyCanvas() {} }, area, new Element());
+  await settle();
+  const [, tabs, tools, list, foot] = document.body.children[0].children[0].children;
+  const input = tools.children[0].children[0];
+  const edit = (text) => { input.value = text; input.dispatchEvent(new Event('input')); };
+  return {
+    module, document, area, requests, pending, input, tabs, edit,
+    chips: () => list.children[0].children,
+    names: () => list.children[0].children.map((chip) => chip.children[0].textContent),
+    status: () => foot.children[0].textContent,
+    async type(text) {
+      edit(text);
+      for (const run of [...pending.values()]) run();
+      pending.clear();
+      await settle();
+    },
+  };
+}
+
+test('the tag browser filters the local list when the manager is off', async () => {
+  const browser = await tagBrowser({ manager: false });
+  await browser.type('hair');
+  assert.deepEqual(browser.names(), ['hair ornament', 'long hair']);
+  assert.match(browser.status(), /· Searching names$/);
+  assert.deepEqual(browser.requests, []);
+});
+
+test('the tag browser filters the local list while the catalog is missing or building', async () => {
+  for (const state of ['missing', 'building']) {
+    const browser = await tagBrowser({ state });
+    await browser.type('hair');
+    assert.deepEqual(browser.names(), ['hair ornament', 'long hair']);
+    assert.match(browser.status(), /· Searching names$/);
+    assert.deepEqual(browser.requests.map(({ path }) => path), ['/lm/tag-catalog/status']);
+  }
+});
+
+test('with a catalog the Popular filter shows the search hits with their summary and adds them as before', async () => {
+  const browser = await tagBrowser({ state: 'outdated' });
+  assert.deepEqual(browser.names().slice(0, 2), ['1girl', 'long hair']);
+  assert.doesNotMatch(browser.status(), /Searching/);
+  await browser.type('turned head');
+  assert.deepEqual(browser.requests.map(({ path }) => path), ['/lm/tag-catalog/status', '/lm/tags/search?q=turned+head&category=all&sort=relevance&limit=96&offset=0']);
+  assert.deepEqual(browser.names(), ['looking back']);
+  const [chip] = browser.chips();
+  assert.deepEqual([chip.title, chip.children[2].textContent, chip.children[2].className], ['About looking_back.', 'About looking_back.', 'mb-tag-summary']);
+  assert.match(browser.status(), /^1 shown · 0 in prompt · Searching names and descriptions$/);
+  chip.dispatchEvent(new Event('click'));
+  assert.equal(browser.area.value, 'looking back');
+  assert.equal(chip.getAttribute('aria-pressed'), 'true');
+  browser.input.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Enter' }));
+  assert.equal(browser.area.value, '');
+
+  browser.tabs.children[1].dispatchEvent(new Event('click'));
+  await browser.type('');
+  browser.tabs.children[0].dispatchEvent(new Event('click'));
+  assert.equal(browser.requests.length, 2, 'Most used and an empty filter never ask the manager');
+  assert.deepEqual(browser.names().slice(0, 2), ['1girl', 'long hair']);
+});
+
+test('the next page of catalog hits is asked for once while hasMore is set', async () => {
+  const page = (name, hasMore) => answer({ success: true, items: [{ name, postCount: 1, summary: '' }], hasMore });
+  const browser = await tagBrowser({ search: (path) => (path.endsWith('offset=0') ? page('long_hair', true) : page('solo', false)) });
+  await browser.type('x');
+  const right = () => browser.input.dispatchEvent(Object.assign(new Event('keydown'), { key: 'ArrowRight' }));
+  right();
+  right();
+  await settle();
+  assert.deepEqual(browser.requests.slice(2).map(({ path }) => path), ['/lm/tags/search?q=x&category=all&sort=relevance&limit=96&offset=1']);
+  assert.deepEqual(browser.names(), ['long hair', 'solo']);
+  right();
+  await settle();
+  assert.equal(browser.requests.length, 3);
+});
+
+test('a 409 answer or a failed request falls back to the local list without an error', async () => {
+  const gone = await tagBrowser({ search: () => answer({ success: false, code: 'no_catalog' }, 409) });
+  await gone.type('hair');
+  assert.deepEqual(gone.names(), ['hair ornament', 'long hair']);
+  assert.match(gone.status(), /· Searching names$/);
+  await gone.type('long');
+  assert.equal(gone.requests.length, 2, 'without a catalog the search is not asked again');
+
+  for (const search of [() => { throw new TypeError('network'); }, () => answer({}, 500), () => answer({ success: false })]) {
+    const failed = await tagBrowser({ search });
+    await failed.type('hair');
+    assert.deepEqual(failed.names(), ['hair ornament', 'long hair']);
+    assert.match(failed.status(), /· Searching names$/);
+  }
+});
+
+test('an answer to an older filter or from before a tab switch is dropped', async () => {
+  const waiting = [];
+  const browser = await tagBrowser({ search: () => new Promise((resolve) => waiting.push(resolve)) });
+  await browser.type('first');
+  await browser.type('second');
+  assert.equal(browser.requests[1].signal.aborted, true);
+  waiting[1](found('solo'));
+  await settle();
+  waiting[0](found('long_hair'));
+  await settle();
+  assert.deepEqual(browser.names(), ['solo']);
+
+  await browser.type('third');
+  browser.tabs.children[1].dispatchEvent(new Event('click'));
+  assert.equal(browser.requests[3].signal.aborted, true);
+  waiting[2](found('long_hair'));
+  await settle();
+  assert.match(browser.status(), /^0 shown · 0 in prompt$/);
+});
+
+test('closing the tag browser clears its timer and aborts the request in flight', async () => {
+  let late;
+  const browser = await tagBrowser({ search: () => new Promise((resolve) => { late = resolve; }) });
+  await browser.type('first');
+  browser.edit('second');
+  assert.equal(browser.pending.size, 1);
+  const before = browser.chips();
+  browser.module.closeTagBrowser(browser.area);
+  assert.equal(browser.pending.size, 0);
+  assert.equal(browser.requests[1].signal.aborted, true);
+  assert.deepEqual(browser.document.body.children, []);
+  late(found('solo'));
+  await settle();
+  assert.equal(browser.chips(), before);
+  assert.equal(browser.requests.length, 2);
+});
+
+test('closing the tag browser before the catalog status answered starts nothing', async () => {
+  const requests = [];
+  let reply;
+  const { module, document } = await load('tagmodal.js', {
+    '../../scripts/api.js': { api: { fetchApi: (path, { signal }) => { requests.push({ path, signal }); return new Promise((resolve) => { reply = resolve; }); } } },
+    './autocomplete.js': { tagList: async () => entries, tagText: String },
+    './bridge.js': { managerAvailable: async () => true },
+    './icons.js': { glyph: () => new Element() },
+    './tags.js': tagsModule,
+    './styles.js': {},
+  }, { AbortController, URLSearchParams, localStorage: { getItem: () => null, setItem() {} }, clearTimeout });
+  const area = { value: '' };
+  module.openTagBrowser({ id: 1, setDirtyCanvas() {} }, area, new Element());
+  await settle();
+  const input = document.body.children[0].children[0].children[2].children[0].children[0];
+  input.value = 'hair';
+  module.closeTagBrowser(area);
+  assert.equal(requests[0].signal.aborted, true);
+  reply(answer({ success: true, state: 'ready' }));
+  await settle();
+  assert.equal(requests.length, 1);
 });

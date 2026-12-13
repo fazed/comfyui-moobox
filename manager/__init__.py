@@ -27,6 +27,7 @@ from .core.updates import UpdateService
 from .core.usage import UsageService
 from .core.service import LibraryService
 from .core.sync import SyncService
+from .core.tagcatalog import TagCatalog
 from .core.settings import SettingsStore
 from .core.sidecar import PACK_DIR, VIDEO_SUFFIXES, companion_dirs, preview_names, sidecar_source
 from .core.sidecar_migration import SidecarService
@@ -68,7 +69,7 @@ def make_context(user_dir: str, folders: Callable[[str], list[str]], standalone:
     agent = AgentService(library, detail, sync, Tools(library, detail, fileops, sync, downloads, recipes, updates, doctor))
     return Context(settings, themes, os.path.join(PACK_DIR, "ui", "dist"), library, detail, fileops, sync, downloads, recipes, analysis, updates, usage, examples, example_downloads, secondary, bridge=Bridge(bridge_transport),
                    workflows=WorkflowService(library, fileops, sync, downloads), wildcards=WildcardService(library, fileops, detail.temp_path),
-                   sidecars=sidecars, backups=backups, doctor=doctor, agent=agent, stacks=StackService(library, lambda: fileops.clock()))
+                   sidecars=sidecars, backups=backups, doctor=doctor, agent=agent, stacks=StackService(library, lambda: fileops.clock()), tags=TagCatalog(folder, library, downloads))
 
 
 def clear_folder(folder: str) -> None:
@@ -103,6 +104,7 @@ def attach(app: web.Application, context: Context, legacy_dirs: list[str] | None
     async def stop(_: web.Application) -> None:
         context.background.cancel()
         await context.agent.close()
+        await context.tags.shutdown()
         await context.backups.close()
         await context.recipes_secondary.close()
         await context.example_downloads.close()

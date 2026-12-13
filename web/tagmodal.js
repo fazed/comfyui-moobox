@@ -1,12 +1,15 @@
+import { api } from "../../scripts/api.js";
 import { tagList, tagText } from "./autocomplete.js";
+import { managerAvailable } from "./bridge.js";
 import { glyph } from "./icons.js";
-import { browseTags, bumpUsage, promptTags, toggleTag } from "./tags.js";
+import { TAG_SORTS, browseTags, bumpUsage, catalogReady, catalogRows, promptTags, tagSearchPath, toggleTag } from "./tags.js";
 import "./styles.js";
 
 const USAGE_KEY = "moobox.tagUsage";
 const USAGE_CAP = 300;
 const PAGE = 96;
 const MODES = [["popular", "Popular"], ["used", "Most used"]];
+const NAMES = "Searching names", DESCRIBED = "Searching names and descriptions";
 const HINTS = "Type to filter · Arrows Move · Enter Add/Remove · Tab Popular/Most used · Esc Close";
 // One tag browser at a time, appended to the body; it closes on Escape, its close button, the backdrop or node removal.
 let browser;
@@ -42,6 +45,9 @@ export function closeTagBrowser(owner) {
 export function openTagBrowser(node, area, anchor) {
   browser?.close();
   let mode = "popular", shown = PAGE, hits = [], chips = [], active = 0, entries = [], timer, closed = false, ready = false;
+  // With the manager's tag catalog the filter of Popular is answered by its search; `request` is the one still in flight.
+  let catalog = false, source = "", hasMore = false, request;
+  const opened = new AbortController();
   const backdrop = element("div", "mb-popup mb-quick-backdrop");
   const dialog = element("div", "mb-quick");
   dialog.setAttribute("role", "dialog");
@@ -65,8 +71,20 @@ export function openTagBrowser(node, area, anchor) {
   input.autocomplete = "off";
   input.placeholder = "Filter tags…";
   input.setAttribute("aria-label", "Filter tags");
+  // Orders Popular by post count; Most used keeps its own order.
+  const order = element("select", "mb-input");
+  order.title = "Sort";
+  order.setAttribute("aria-label", "Sort");
+  for (const [value, text] of TAG_SORTS) {
+    const option = element("option", "", text);
+    option.value = value;
+    order.append(option);
+  }
+  order.value = "relevance";
+  const filter = element("div", "mb-joined");
+  filter.append(input, order);
   const tools = element("div", "mb-quick-tools");
-  tools.append(input);
+  tools.append(filter);
   const grid = element("div", "mb-tag-grid");
   const list = element("div", "mb-quick-list");
   list.append(grid);
@@ -82,23 +100,30 @@ export function openTagBrowser(node, area, anchor) {
     closed = true;
     browser = undefined;
     clearTimeout(timer);
+    opened.abort();
+    request?.abort();
+    request = undefined;
     backdrop.remove();
     anchor.setAttribute("aria-expanded", "false");
   };
 
   const updateStatus = () => {
     const total = mode === "popular" && !input.value.trim() ? ` of ${entries.length.toLocaleString("en")}` : "";
-    status.textContent = ready ? `${hits.length.toLocaleString("en")}${total} shown · ${promptTags(area.value).length} in prompt` : "Loading tags…";
+    status.textContent = ready ? `${hits.length.toLocaleString("en")}${total} shown · ${promptTags(area.value).length} in prompt${source && ` · ${source}`}` : "Loading tags…";
   };
 
   const fill = (from) => {
     const current = new Set(promptTags(area.value).map((tag) => tag.toLowerCase()));
     const added = hits.slice(from).map((hit, offset) => {
-      const chip = element("button", "mb-btn mb-tag-chip");
+      const chip = element("button", hit.summary ? "mb-btn mb-tag-chip mb-tag-described" : "mb-btn mb-tag-chip");
       chip.type = "button";
       chip.tabIndex = -1;
       chip.setAttribute("aria-pressed", String(current.has(hit.text.toLowerCase())));
       chip.append(element("span", "mb-quick-name", hit.text), element("span", "mb-muted", hit.count.toLocaleString("en")));
+      if (hit.summary) {
+        chip.title = hit.summary;
+        chip.append(element("span", "mb-tag-summary", hit.summary));
+      }
       chip.addEventListener("mousedown", (event) => event.preventDefault());
       chip.addEventListener("click", () => { setActive(from + offset); toggle(from + offset); input.focus(); });
       return chip;
@@ -107,10 +132,11 @@ export function openTagBrowser(node, area, anchor) {
     grid.append(...added);
   };
 
-  const render = () => {
+  const show = (rows, hint) => {
     shown = PAGE;
     active = 0;
-    hits = browseTags(entries, readUsage(), input.value, mode === "used", shown, tagText);
+    hits = rows;
+    source = hint;
     chips = [];
     grid.replaceChildren();
     if (!hits.length && ready) {
@@ -122,8 +148,48 @@ export function openTagBrowser(node, area, anchor) {
     updateStatus();
   };
 
+  const local = () => show(browseTags(entries, readUsage(), input.value, mode === "used", PAGE, tagText, order.value), mode === "popular" && input.value.trim() ? NAMES : "");
+
+  // An answer that is no longer the newest request is dropped; without a usable answer the local list is searched.
+  const search = async (offset) => {
+    const abort = request = new AbortController();
+    let answer;
+    try {
+      const response = await api.fetchApi(tagSearchPath(input.value, PAGE, offset), { signal: abort.signal });
+      if (response.status === 409) catalog = false;
+      else if (response.ok) answer = await response.json();
+    } catch {
+      // Handled below like an answer without success.
+    }
+    if (request !== abort) return;
+    request = undefined;
+    if (!answer?.success) {
+      if (offset) hasMore = false;
+      else local();
+      return;
+    }
+    const rows = catalogRows(answer.items, tagText);
+    hasMore = answer.hasMore && rows.length > 0;
+    if (!offset) return show(rows, DESCRIBED);
+    const from = hits.length;
+    hits = hits.concat(rows);
+    fill(from);
+    updateStatus();
+  };
+
+  const render = () => {
+    request?.abort();
+    request = undefined;
+    if (catalog && mode === "popular" && order.value === "relevance" && input.value.trim()) search(0);
+    else local();
+  };
+
   const more = () => {
-    const next = browseTags(entries, readUsage(), input.value, mode === "used", shown + PAGE, tagText);
+    if (source === DESCRIBED) {
+      if (hasMore && !request) search(hits.length);
+      return false;
+    }
+    const next = browseTags(entries, readUsage(), input.value, mode === "used", shown + PAGE, tagText, order.value);
     if (next.length === hits.length) return false;
     shown += PAGE;
     const from = hits.length;
@@ -156,6 +222,7 @@ export function openTagBrowser(node, area, anchor) {
   const setMode = (name) => {
     mode = name;
     for (const choice of tabs.children) choice.setAttribute("aria-selected", String(choice.dataset.mode === name));
+    order.disabled = name === "used";
     render();
   };
   for (const [name, text] of MODES) {
@@ -181,6 +248,7 @@ export function openTagBrowser(node, area, anchor) {
     else return;
     event.preventDefault();
   });
+  order.addEventListener("change", () => { render(); input.focus(); });
   list.addEventListener("scroll", () => {
     if (list.scrollTop + list.clientHeight > list.scrollHeight - 200) more();
   });
@@ -203,5 +271,13 @@ export function openTagBrowser(node, area, anchor) {
     entries = all;
     ready = true;
     render();
+  });
+  managerAvailable().then(async (found) => {
+    if (!found || closed) return;
+    const response = await api.fetchApi("/lm/tag-catalog/status", { signal: opened.signal });
+    catalog = response.ok && catalogReady(await response.json());
+    if (catalog && !closed && input.value.trim()) render();
+  }).catch(() => {
+    // Without the catalog status the filter keeps searching the local list.
   });
 }

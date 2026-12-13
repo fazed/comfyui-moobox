@@ -24,6 +24,7 @@ import { settingsUxMessages } from './settingsUxMessages'
 import { sourceMessages } from './sourceMessages'
 import { sidecarMessages } from './sidecarMessages'
 import { stacksMessages } from './stacksMessages'
+import { tagMessages } from './tagMessages'
 import { trashMessages } from './trashMessages'
 import { updatesMessages } from './updatesMessages'
 import { versionMessages } from './versionMessages'
@@ -48,6 +49,7 @@ export const messages = {
   ...sourceMessages,
   ...sidecarMessages,
   ...stacksMessages,
+  ...tagMessages,
   ...trashMessages,
   ...updatesMessages,
   ...versionMessages,

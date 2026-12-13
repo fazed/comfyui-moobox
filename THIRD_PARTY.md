@@ -53,3 +53,14 @@ The license texts with their copyright lines are in [LICENSES/icons.txt](LICENSE
 | Tabler Icons | https://tabler.io/icons | Copyright (c) 2020-2026 Paweł Kuna | MIT |
 
 The images under `tests/manager/fixtures/recipes/images/` are generated test data.
+
+## Data downloaded on request (not bundled)
+
+The Tags page of MooBox LM builds its catalog from two datasets that the user downloads from Hugging Face; nothing of them is committed here.
+
+| Dataset | Use | License |
+| --- | --- | --- |
+| [Danbooru wiki 2026-04-28](https://huggingface.co/datasets/kierarkia/danbooru-wiki-2026) by kierarkia | Tag descriptions, other names, post counts | WTFPL |
+| [Danbooru Tag Taxonomy](https://huggingface.co/datasets/Mexes/danbooru-tag-taxonomy) by Mexes | Aliases, slots, post counts | CC BY 4.0 |
+
+Tag names, aliases, wiki texts and post counts originate from [Danbooru](https://danbooru.donmai.us).

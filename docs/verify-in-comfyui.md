@@ -210,6 +210,22 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] Upscale Refine: `upscale` sits under `image`. Off with `refine` on: only the refine pass runs on the unscaled image. Off with `refine` off: the image passes through unchanged. A workflow saved before 0.3.0 loads with its values in the right place; one saved with `enabled` off now has `upscale` off and still refines.
 - [ ] Image Compare in Blink mode alternates the two images with ComfyUI's **disable animations** setting on, and stops when the node is removed.
 
+## 11. Tags page and tag catalog
+
+- [ ] `/lm-ui/tags` without a catalog explains the download and names both sources with their license. **Download and build tag catalog** asks first, shows the progress of both
+      downloads and the build in Activity, and ends with the tag count and the description coverage. The folder `user/moobox/tags/` then holds `catalog.sqlite` and `sources/`.
+- [ ] Search "hair covering one eye": `hair_over_one_eye` is first, with its description. "jito" finds `jitome` while typing. The category chips, **Popular** and **Favourites** change the list.
+- [ ] **Min. posts** starts at 100 and is remembered after a reload. With 1,000, general tags with fewer posts leave the list; a tag typed by its exact name and the favourites still show. Hover a post count: the tooltip explains it.
+- [ ] Select three tags and press **Copy**: the clipboard holds them comma-separated, written like the autocomplete writes them. Switch off **Insert spaces instead of underscores**
+      in ComfyUI's settings, reload the page and copy again: the underscores stay.
+- [ ] Open a tag, mark it as favourite, add a note and your own search words (a word you would use for it) and save. The word finds the tag. **Rebuild** keeps all three; a backup and restore keeps them too.
+- [ ] **Remove** deletes the catalog and the downloads; the page shows the download text again and the favourites are still there after a new build.
+- [ ] The page works in the overlay and in the sidebar panel, in the dark and the light theme, and on a phone-width window (Tags is in the More sheet).
+- [ ] **Browse tags**: the sort next to the filter orders the Popular tab by *Most posts* or *Fewest posts*, with and without a filter (by posts the filter matches tag names only, also with a catalog); it is greyed out on **Most used**.
+- [ ] Tag Prompt node, Nodes 2.0 and the classic view: **Browse tags**, type "light coming from behind" on the Popular tab. With a catalog the hits show a description line and the hint
+      says "Searching names and descriptions"; adding a tag writes it as before. **Most used** and an empty filter look as before.
+- [ ] Without a catalog, and with `MOOBOX_MANAGER=0`: the same filter searches names only, shows no error, and with the manager off the browser makes no `/lm/` request.
+
 ## Known limits to expect
 
 - ModelScope International downloads are off (link only); CivArchive is a hash-lookup fallback only and its answers were never checked against the real site.

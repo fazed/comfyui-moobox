@@ -42,7 +42,8 @@
     "recipe_opened",
     "wc_activation",
     "lora_stacks",
-    "kv"
+    "kv",
+    "tag_notes"
   ],
   "never_in_state_db": [
     "models",

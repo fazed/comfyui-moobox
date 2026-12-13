@@ -27,6 +27,7 @@ from ..core.service import LibraryService
 from ..core.sidecar_migration import SidecarService
 from ..core.stacks import StackService
 from ..core.sync import SyncService
+from ..core.tagcatalog import TagCatalog
 from ..core.settings import SettingsError, SettingsStore, public_view
 from ..core.ui_files import BUILD_HINT, THEME_FILE, inject_base, inside, list_themes
 from ..core.version import version_info
@@ -54,6 +55,7 @@ from .fileops_routes import register_fileops
 from .filter_routes import register_filters
 from .library_routes import register_library
 from .sync_routes import register_sync
+from .tag_routes import register_tags
 from .wildcard_routes import register_wildcards
 from .workflow_routes import register_workflows
 
@@ -87,6 +89,7 @@ class Context:
     doctor: DoctorService
     agent: AgentService
     stacks: StackService
+    tags: TagCatalog
     background: asyncio.Task | None = None
 
 
@@ -162,6 +165,7 @@ def register(target: web.RouteTableDef, context: Context) -> None:
     register_backups(routes, context)
     register_doctor(routes, context)
     register_archive(routes, context)
+    register_tags(routes, context)
     register_agent(routes, context)
 
     @routes.get("/lm/ui/themes")

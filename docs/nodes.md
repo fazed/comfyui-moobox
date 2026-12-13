@@ -232,7 +232,8 @@ The tag list is loaded the first time you type in such a field, not on page load
   freely editable and formats itself when you leave it: comma + space, no double spaces,
   empty tags and duplicate tags removed. The output is the same formatted text;
   bracket groups such as `(a, b:1.2)` stay intact. The **Browse** button next to the
-  input opens a window with the tags of your list: **Popular** (highest count first) and
+  input opens a window with the tags of your list: **Popular** (highest count first; the sort next to the filter switches between *Best
+  match*, *Most posts* and *Fewest posts*; by posts the filter looks at tag names only) and
   **Most used** (the tags you added most often from the input or this window; the counts
   are kept in this browser only). Type to filter, ↑/↓/←/→ moves, Enter or a click adds
   or removes a tag, Tab switches between the two lists, Esc closes. Only the first
@@ -241,12 +242,25 @@ The tag list is loaded the first time you type in such a field, not on page load
   autocomplete) and an `order` choice: *tags first* or *text first*. Outputs: `prompt`
   (combined), `tags` and `natural_language`. The parts are joined with `, `, or with a
   space if the first part ends in `.`, `!` or `?`.
-- **Illustrious Tags (MooBox)**: puts tags in a fixed order: quality/year/rating,
-  count (`1girl`, `solo`), character, series, artist, general, meta. Your order is kept
-  within a group; `quality_tags` chooses *front* or *end*. Character/series/artist/meta
+- **Illustrious Tags (MooBox)**: puts tags in the order of the Illustrious and NoobAI
+  training captions: quality/year, count (`1girl`, `solo`), character, series, rating
+  (`sensitive`, `explicit`), artist, general, meta. Your order is kept within a group;
+  `quality_tags` chooses *front* or *end* for the quality, aesthetic and period tags of
+  both families (`bad quality`, `very awa`, `modern`, `year 2024`, ...). `unknown_tags`
+  puts tags missing from the tag list *end* (after meta) or *after series*, where LoRA
+  trigger words weigh more. `artist_tags` puts the artist *before general* (NoobAI) or
+  *after general* (Illustrious). With `sort` off the tags keep your order and only
+  doubles are removed. Character/series/artist/meta
   come from the `type` column of the loaded tag list (a1111 format); without that list,
   unknown tags (such as LoRA trigger words) go last, before the quality tags if those
   are at the end. The optional `trigger_words` input is sorted along.
+- **Anima Tags (MooBox)**: the same for Anima, in the order of its model card: quality,
+  score (`score_7`), meta, year and rating first, then count, character, series, artist,
+  general. Anima barely follows an artist without `@`, so artists of
+  the tag list are written as `@name` (also inside a weight, `(@name:1.5)`); a tag you
+  wrote with `@` always counts as an artist. `unknown_tags` and `sort` work as on
+  Illustrious Tags. Sentences are split at their commas and treated as unknown tags; use
+  Tag + Text Prompt for a prompt with sentences.
 - **Prompt Encode (MooBox)**: replaces text → concatenate trigger words → CLIP Text
   Encode → negative. `text` and the optional `trigger_words` input are joined like Tag +
   Text Prompt (empty trigger words add nothing) and encoded with ComfyUI's own CLIP Text
@@ -313,6 +327,11 @@ The list is stored locally in `user/moobox/tags.csv`. Fill it through the
 a1111-tagcomplete `danbooru.csv`; an address on your own network or computer is refused, also after a redirect). Formats: `tag`, `tag,count` or
 `tag,type,count,"alias1,alias2"`. A list larger than 256 KB is not shown in the setting;
 paste a complete new list to replace it.
+
+The **Browse tags** window also searches tag descriptions once MooBox LM has a tag catalog (its **Tags** page builds one): type what the tag
+looks like in the filter on the **Popular** tab and each hit shows a line of description. The line under the filter says which search answered,
+"Searching names and descriptions" or "Searching names". Without a catalog, with MooBox LM switched off or when the search fails, the filter
+searches the names of the local list as before. The suggestions while you type always use the local list.
 
 ## LoRA loader details
 

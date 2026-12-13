@@ -1,0 +1,11 @@
+[
+  { "tag": "hair_over_one_eye", "spaces": true, "escape": true, "expected": "hair over one eye" },
+  { "tag": "hair_over_one_eye", "spaces": false, "escape": true, "expected": "hair_over_one_eye" },
+  { "tag": "score_9_up", "spaces": true, "escape": true, "expected": "score_9_up" },
+  { "tag": "^_^", "spaces": true, "escape": true, "expected": "^_^" },
+  { "tag": "o_o", "spaces": true, "escape": false, "expected": "o_o" },
+  { "tag": "fate_(series)", "spaces": true, "escape": true, "expected": "fate \\(series\\)" },
+  { "tag": "fate_(series)", "spaces": true, "escape": false, "expected": "fate (series)" },
+  { "tag": "fate_(series)", "spaces": false, "escape": true, "expected": "fate_\\(series\\)" },
+  { "tag": ":3", "spaces": true, "escape": true, "expected": ":3" }
+]

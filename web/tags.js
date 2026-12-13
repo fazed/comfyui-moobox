@@ -35,7 +35,7 @@ export function parseTags(text) {
 }
 
 export function searchTags(entries, query, limit, artistOnly = false) {
-  const q = query.trimStart().toLowerCase().replaceAll(" ", "_");
+  const q = query.trimStart().toLowerCase().replaceAll(" ", "_").replace(/\\([()])/g, "$1");
   if (!q) return [];
   const starts = [], contains = [];
   for (const { tag, key, count, aliases, artist } of entries) {
@@ -52,14 +52,32 @@ export function searchTags(entries, query, limit, artistOnly = false) {
   return starts.concat(contains).slice(0, limit);
 }
 
+// The orders of the tag browser. By posts it filters on tag names only: descriptions match too loosely to order by count.
+export const TAG_SORTS = [["relevance", "Best match"], ["popular", "Most posts"], ["rare", "Fewest posts"]];
+
 // A page of the tag browser: the most popular tags of the list, or the tags the user added most often (`usage` maps prompt text to a count).
-export function browseTags(entries, usage, query, used, limit, format) {
+// `sort` orders the tags of the list by post count instead of by how well they match.
+export function browseTags(entries, usage, query, used, limit, format, sort = "relevance") {
   const q = query.trim().toLowerCase();
   if (used) {
     return Object.entries(usage).filter(([text]) => text.toLowerCase().includes(q)).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([text, count]) => ({ text, count }));
   }
-  const hits = q ? searchTags(entries, q, limit) : entries.slice(0, limit);
+  let hits;
+  if (sort === "relevance") hits = q ? searchTags(entries, q, limit) : entries.slice(0, limit);
+  else hits = (q ? searchTags(entries, q, Infinity) : [...entries]).sort((a, b) => (sort === "rare" ? a.count - b.count : b.count - a.count)).slice(0, limit);
   return hits.map(({ tag, count }) => ({ text: format(tag), count }));
+}
+
+// The manager's tag catalog also searches descriptions; an outdated one still answers.
+export const catalogReady = (status) => status?.state === "ready" || status?.state === "outdated";
+
+export function tagSearchPath(query, limit, offset) {
+  return `/lm/tags/search?${new URLSearchParams({ q: query.trim(), category: "all", sort: "relevance", limit, offset })}`;
+}
+
+// Catalog hits as rows of the tag browser; `name` is in the form of the local list.
+export function catalogRows(items, format) {
+  return items.map(({ name, postCount, summary }) => ({ text: format(name), count: postCount || 0, summary: summary || "" }));
 }
 
 export function bumpUsage(usage, text, cap) {
@@ -80,15 +98,23 @@ export function toggleTag(text, tag) {
 
 export function currentToken(before) {
   if (/<[^>]*$/.test(before)) return null;
-  const token = /[^,\n()[\]{}|:]*$/.exec(before)[0].trimStart();
+  // An escaped bracket belongs to the tag: "hatsune miku \(voc" is one token.
+  const token = /(?:\\[()]|[^,\n()[\]{}|:])*$/.exec(before)[0].trimStart();
   if (!token || /^[\d.]+$/.test(token)) return null;
   return { token, start: before.length - token.length };
 }
 
+// True inside a weight group that is still open, as in "(long ha" or "(@artist".
+export function inGroup(before) {
+  const open = before.replace(/\\[()]/g, "");
+  return open.split("(").length > open.split(")").length;
+}
+
+// No comma is added where one follows, nor before the weight or the closing bracket of a group.
 export function completion(after, tag, { spaces, escape, comma }) {
   let text = spaces && !/^score_|^\S{1,2}_\S{1,2}$/.test(tag) ? tag.replaceAll("_", " ") : tag;
   if (escape) text = text.replace(/[()]/g, "\\$&");
-  return comma && !/^[ \t]*,/.test(after) ? `${text}, ` : text;
+  return comma && !/^[ \t]*[,:)]/.test(after) ? `${text}, ` : text;
 }
 
 // Whitespace cleanup for plain prompt fields: one space after a comma, none before it or at line edges. Tags, order and line breaks stay.
