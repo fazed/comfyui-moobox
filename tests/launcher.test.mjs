@@ -6,8 +6,8 @@ import { createDocument, find, frames, text } from './dom_support.mjs';
 import * as embedpanel from '../web/embedpanel.js';
 import * as launchermenu from '../web/launchermenu.js';
 
-const { closeOverlay, overlayOpen } = embedpanel;
-const { BUTTON_MODES, buttonMode, closeMenu, menuOpen, menuPosition, toggleMenu } = launchermenu;
+const { closeOverlay, mountPanel, overlayOpen } = embedpanel;
+const { BUTTON_MODES, REOPEN_MODES, buttonMode, closeMenu, menuOpen, menuPosition, toggleMenu } = launchermenu;
 const MODULE = 'http://127.0.0.1:8188/extensions/comfyui-moobox/launcher.js';
 const URL_ROOT = 'http://127.0.0.1:8188/lm-ui/?embed=1';
 const TAB_ARGS = ['http://127.0.0.1:8188/lm-ui/', '_blank', 'noopener'];
@@ -22,6 +22,8 @@ beforeEach(() => {
 afterEach(() => {
   closeMenu();
   closeOverlay();
+  // Opening without keep drops a frame that a test left parked.
+  mountPanel(document.createElement('div'), URL_ROOT, false)();
   globalThis.document = saved.document;
   globalThis.window = saved.window;
 });
@@ -159,12 +161,12 @@ test('the menu starts no timer and keeps its document listener only while it is 
 });
 
 // launcher.js in a realm of its own, with ComfyUI's app and api replaced.
-async function launcher({ found = true, mode } = {}) {
+async function launcher({ found = true, mode, reopen } = {}) {
   const registered = [], tabs = [], opened = [], apiListeners = [], toggled = [];
   const menu = document.createElement('div');
   const app = {
     registerExtension: (extension) => registered.push(extension),
-    ui: { menuContainer: menu, settings: { getSettingValue: () => mode } },
+    ui: { menuContainer: menu, settings: { getSettingValue: (id) => (id === 'MooBox.Manager.Reopen' ? reopen : mode) } },
     extensionManager: { registerSidebarTab: (tab) => tabs.push(tab), sidebarTab: { toggleSidebarTab: (id) => toggled.push(id) } },
   };
   const api = {
@@ -201,18 +203,23 @@ test('without the manager there is no button, panel, command or setting', async 
   assert.equal(menu.children.length, 0);
 });
 
-test('with the manager: the button and its options button, classic ones too, a sidebar panel, two commands and the setting', async () => {
+test('with the manager: the button and its options button, classic ones too, a sidebar panel, two commands and two settings', async () => {
   const { registered, tabs, menu } = await launcher();
   const [, extension] = registered;
   // The arrays were made in the launcher's realm, so they are copied before they are compared.
   assert.deepEqual([...extension.actionBarButtons].map((button) => button.icon), ['mb-logo', 'mb-chevron']);
   assert.ok([...extension.actionBarButtons].every((button) => button.tooltip && typeof button.onClick === 'function'));
   assert.deepEqual([...extension.commands].map((command) => command.id), ['MooBox.Manager.ToggleOverlay', 'MooBox.Manager.OpenTab']);
-  const [setting] = extension.settings;
+  const [setting, reopen] = extension.settings;
+  assert.equal(extension.settings.length, 2);
   assert.equal(setting.id, 'MooBox.Manager.Button');
   assert.equal(setting.type, 'combo');
   assert.deepEqual([...setting.options], ['Overlay', 'Sidebar', 'New tab']);
   assert.equal(setting.defaultValue, 'Overlay');
+  assert.equal(reopen.id, 'MooBox.Manager.Reopen');
+  assert.equal(reopen.type, 'combo');
+  assert.deepEqual([...reopen.options], REOPEN_MODES);
+  assert.equal(reopen.defaultValue, 'Continue where I left off');
   const classic = find(menu, (item) => item.tagName === 'button');
   assert.equal(classic.length, 2);
   assert.equal(classic[1].attributes['aria-haspopup'], 'menu');
@@ -242,7 +249,7 @@ test('a workflow that the manager opens in this tab closes the overlay', async (
   apiListeners[0].listener({ detail: { request_id: 'r1' } });
   assert.equal(overlayOpen(), false);
   assert.equal(apiListeners.length, 0);
-  assert.equal(frames(document.body).length, 0);
+  assert.equal(find(document.body, (item) => item.attributes.role === 'dialog').length, 0);
 });
 
 test('with the setting on "New tab" the buttons open lm-ui/ in a browser tab and leave the canvas alone', async () => {
@@ -331,6 +338,7 @@ test('the sidebar panel mounts the frame on render and removes it on destroy, in
   const { tabs } = await launcher();
   const [tab] = tabs;
   const el = document.createElement('div');
+  document.body.append(el);
   tab.destroy();
   const cleanup = tab.render(el);
   const [frame] = frames(el);
@@ -345,4 +353,50 @@ test('the sidebar panel mounts the frame on render and removes it on destroy, in
   assert.equal(frames(el).length, 1);
   tab.render(el)();
   assert.equal(frames(el).length, 0);
+});
+
+test('the reopen setting has two values', () => {
+  assert.deepEqual(REOPEN_MODES, ['Continue where I left off', 'Start on the home page']);
+});
+
+test('by default, and with an unknown value, the overlay and the sidebar panel keep one app between them', async () => {
+  for (const reopen of [undefined, 'Continue where I left off', 'something else']) {
+    const { main, tabs } = await launcher({ reopen });
+    main.onClick();
+    const [frame] = frames(document.body);
+    assert.equal(frame.src, URL_ROOT);
+    main.onClick();
+    assert.equal(overlayOpen(), false);
+    assert.deepEqual(frames(document.body), [frame]);
+    const el = document.createElement('div');
+    document.body.append(el);
+    tabs[0].render(el);
+    assert.deepEqual(frames(el), [frame]);
+    tabs[0].destroy();
+    assert.deepEqual(frames(document.body), [frame]);
+    assert.equal(frames(el).length, 0);
+    main.onClick();
+    assert.deepEqual(frames(document.body), [frame]);
+    main.onClick();
+    mountPanel(document.createElement('div'), URL_ROOT, false)();
+    el.remove();
+  }
+});
+
+test('with the setting on "Start on the home page" a closed overlay or panel leaves no frame and the next one starts fresh', async () => {
+  const { main, tabs } = await launcher({ reopen: 'Start on the home page' });
+  main.onClick();
+  const [first] = frames(document.body);
+  assert.equal(first.src, `${URL_ROOT}&fresh=1`);
+  main.onClick();
+  assert.equal(document.body.children.length, 0);
+  const el = document.createElement('div');
+  document.body.append(el);
+  tabs[0].render(el);
+  const [second] = frames(el);
+  assert.notEqual(second, first);
+  assert.equal(second.src, `${URL_ROOT}&fresh=1`);
+  tabs[0].destroy();
+  assert.deepEqual(document.body.children, [el]);
+  assert.equal(el.children.length, 0);
 });

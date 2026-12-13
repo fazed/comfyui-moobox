@@ -1,16 +1,17 @@
 /**
  * Embed mode (the app inside ComfyUI's MooBox LM panel): when it is on, the start route, the in-memory router that
- * leaves the tab's history alone, the remembered page and the "open in a browser tab" link of the status bar and the
- * phone sheet.
+ * leaves the tab's history alone, the remembered page, the pause while the frame is off screen and the "open in a
+ * browser tab" link of the status bar and the phone sheet.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import AppRail from '@/components/AppRail.vue'
 import StatusBar from '@/components/StatusBar.vue'
 import { setFetch } from '@/api/http'
+import { createPoller } from '@/composables/usePolling'
 import { createAppRouter } from '@/router'
 import { setBasePathsForTesting } from '@/utils/basePath'
-import { EMBED_ROUTE_KEY, embedStartRoute, isEmbedPage, rememberEmbedRoute, setEmbeddedForTesting, validRoute } from '@/utils/embed'
+import { EMBED_ROUTE_KEY, embedOnScreen, embedStartRoute, isEmbedPage, onEmbedScreenChange, rememberEmbedRoute, setEmbeddedForTesting, validRoute, watchEmbedOnScreen } from '@/utils/embed'
 
 const at = (pathname: string, search = '', hash = '') => ({ pathname, search, hash })
 
@@ -61,6 +62,14 @@ describe('start route', () => {
     expect(embedStartRoute(at('/lm-ui/settings/library', '?embed=1', '#folders'), '/lm-ui/', '/stats')).toBe('/settings/library#folders')
     expect(embedStartRoute(at('/lm-ui/', '?embed=1&q=ink'), '/lm-ui/', '/stats')).toBe('/?q=ink')
     expect(embedStartRoute(at('/lm-ui/', '?embed=1', '#top'), '/lm-ui/', '/stats')).toBe('/#top')
+  })
+
+  it('starts on the first page, whatever is remembered, when a fresh start is asked for', () => {
+    expect(embedStartRoute(at('/lm-ui/', '?embed=1&fresh=1'), '/lm-ui/', '/checkpoints?open=a.safetensors')).toBe('/')
+    expect(embedStartRoute(at('/lm-ui/stats', '?embed=1&fresh=1'), '/lm-ui/', '/checkpoints')).toBe('/stats')
+    for (const search of ['?embed=1&fresh=0', '?embed=1&fresh', '?embed=1&fresh=true']) {
+      expect(embedStartRoute(at('/lm-ui/', search), '/lm-ui/', '/checkpoints')).toBe('/checkpoints')
+    }
   })
 
   it('keeps working behind a reverse-proxy prefix', () => {
@@ -136,6 +145,77 @@ describe('router', () => {
   it('does not remember a route that is not a path inside the app', () => {
     rememberEmbedRoute('//evil.example/x')
     expect(window.sessionStorage.getItem(EMBED_ROUTE_KEY)).toBeNull()
+  })
+})
+
+describe('frame off screen', () => {
+  type Report = (entries: Array<{ isIntersecting: boolean }>) => void
+  let report: Report
+  let observed: Element[]
+
+  beforeEach(() => {
+    observed = []
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: Report) {
+        report = callback
+      }
+      observe(target: Element) {
+        observed.push(target)
+      }
+    })
+    watchEmbedOnScreen()
+  })
+
+  afterEach(() => {
+    report([{ isIntersecting: true }])
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it('watches the page itself against the window around the frame and tells its listeners about every change once', () => {
+    expect(observed).toEqual([document.documentElement])
+    const changes: boolean[] = []
+    const stop = onEmbedScreenChange(() => changes.push(embedOnScreen()))
+    expect(embedOnScreen()).toBe(true)
+    report([{ isIntersecting: true }])
+    report([{ isIntersecting: false }])
+    report([{ isIntersecting: false }])
+    expect(embedOnScreen()).toBe(false)
+    report([{ isIntersecting: false }, { isIntersecting: true }])
+    expect(changes).toEqual([false, true])
+    stop()
+    report([{ isIntersecting: false }])
+    expect(changes).toEqual([false, true])
+  })
+
+  it('pauses polling until the frame is back, then polls at once', async () => {
+    vi.useFakeTimers()
+    const task = vi.fn()
+    const poller = createPoller(task, 1000)
+    poller.start()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(task).toHaveBeenCalledTimes(2)
+    report([{ isIntersecting: false }])
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(task).toHaveBeenCalledTimes(2)
+    report([{ isIntersecting: true }])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(task).toHaveBeenCalledTimes(3)
+    poller.stop()
+  })
+
+  it('a poller that starts off screen waits, and a stopped one no longer listens', async () => {
+    vi.useFakeTimers()
+    report([{ isIntersecting: false }])
+    const task = vi.fn()
+    const poller = createPoller(task, 1000)
+    poller.start()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(task).not.toHaveBeenCalled()
+    poller.stop()
+    report([{ isIntersecting: true }])
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(task).not.toHaveBeenCalled()
   })
 })
 

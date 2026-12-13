@@ -30,12 +30,19 @@ Checked on 2026-12-07 in a real ComfyUI (Comfy Desktop, frontend with Nodes 2.0,
 
 - [x] The top bar button opens the overlay with the full layout. The close button, a click on the dark edge and the button again close it. Escape closes it
       while the focus is on the overlay's own header, and does nothing to the overlay while the focus is inside MooBox LM.
-- [x] After closing, the page has no `iframe` left (Elements panel) and the Network panel shows no more `/api/lm/` requests.
+- [x] After closing, the Network panel shows no more `/api/lm/` requests. With the setting below on **Continue where I left off** (the default) the one
+      `iframe` waits in `div.mb-embed-park` on the body (Elements panel); with **Start on the home page** the page has no `iframe` left.
 - [x] Browse a few pages in the overlay, close it, and press the browser's Back button: ComfyUI does not step through MooBox LM pages.
-- [x] Reopen the overlay: it is on the page where you closed it. (A second ComfyUI tab keeping its own last page: not checked.)
+- [x] Open a library in the overlay, search, set a filter, scroll down and open a dialog. Close the overlay and open it again: everything is as you left
+      it. Open the sidebar panel instead: the same search, filter and dialog in the compact layout. Close the panel, open the overlay: still the same.
+- [x] With the sidebar panel open, open the overlay: the app moves to the overlay (the panel behind it is empty) and goes back to the panel when the
+      overlay closes, without reloading.
+- [x] Settings > MooBox > MooBox LM > **When the overlay or sidebar panel opens again** = **Start on the home page**: the overlay and the panel open on the
+      LoRAs page every time, whatever was open before. Back on **Continue where I left off** the next opening shows the page that was open last.
+- [x] Reload the ComfyUI tab and open the overlay: it is on the page where you closed it. (A second ComfyUI tab keeping its own last page: not checked.)
 - [x] The **MooBox LM** sidebar tab is listed (does the `mb-logo` icon show there, in both themes?). It opens the compact layout; resizing the sidebar keeps
       the same frame (the app does not reload: type something in the search box first). Switching to another sidebar tab and back, and closing the
-      sidebar, remove the frame. Note how often ComfyUI calls `render` and whether it calls `destroy` or the function `render` returns.
+      sidebar, park the frame and bring the same one back. Note how often ComfyUI calls `render` and whether it calls `destroy` or the function `render` returns.
 - [x] **Send to ComfyUI** from the panel and from the overlay reaches this tab's loader, with a second ComfyUI tab open too.
 - [x] Workflows library, **Open in ComfyUI** from the overlay: the workflow opens and the overlay closes.
 - [x] **Open in a browser tab** (status bar; **More** in the compact layout) opens the current page in a new tab without `embed=1`.
@@ -54,6 +61,13 @@ Findings (2026-12-07): the setting, both commands and the sidebar tab are regist
 sidebar tab's `render` once and `destroy` on closing or switching tabs; the function `render` returns is never called. Widening the sidebar keeps the same frame
 and its typed text. A **Send to ComfyUI** only finds a loader after the bridge has registered the nodes (graphChanged, focus); a node added with `app.graph.add`
 in a script is not seen until then. Not checked: Send from the sidebar panel itself (same code path as the overlay).
+
+Findings (2026-12-13, an isolated ComfyUI on the CPU with 80 dummy LoRAs, Chromium 156, classic view and Nodes 2.0, new menu): the overlay and the sidebar panel show
+one frame; search text, scroll position and the open page survive closing and reopening either of them and switching between them. A parked frame sent no request
+in 8 seconds, a shown one polled `/api/lm/downloads/queue`. ComfyUI calls `render` before the container is in the page (a frame cannot move there yet, so the
+panel takes it a moment later) and `destroy` while it still is. Both values of the setting work, also when it changes while a frame is parked. Not checked:
+Firefox and Safari, a browser without `moveBefore` (covered by the tests only), the classic menu, the light theme, a reverse proxy, a second ComfyUI tab,
+`MOOBOX_MANAGER=0` and a dialog left open while closed.
 
 ## 1b. Messages (toasts) and the Activity dialog
 

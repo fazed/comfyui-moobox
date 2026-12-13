@@ -1,41 +1,82 @@
 // MooBox LM inside ComfyUI: the web app (lm-ui/) in an iframe, as a sidebar panel and as an overlay. No ComfyUI imports.
 //
-// The frame is made when a panel opens and removed when it closes. The app pauses its own refreshing only while the
-// whole browser tab is hidden, so a frame that is merely hidden would keep working in the background. The app itself
-// remembers its last page (ui/src/utils/embed.ts), so a panel opens where it was closed.
+// There is one frame. The overlay shows it while it is open, otherwise the sidebar panel does, and it goes from one to
+// the other with moveBefore, which keeps the app in it running. When both are closed the frame is removed or, with keep,
+// parked off screen in a holder on the body, so the next opening finds the app as it was left. The app pauses its
+// refreshing while its frame is off screen (ui/src/utils/embed.ts). A browser without moveBefore cannot move a frame
+// without reloading it: there every opening makes a new frame, and the app itself opens its last page again.
 import { glyph } from "./icons.js";
 
 const TITLE = "MooBox LM";
 
 // moduleUrl is import.meta.url of a script in this folder, which ComfyUI serves two levels below its root; the relative
-// path keeps a reverse-proxy prefix. ?embed=1 switches the app to embed mode.
-export const embedUrl = (moduleUrl) => new URL("../../lm-ui/?embed=1", moduleUrl).href;
+// path keeps a reverse-proxy prefix. ?embed=1 switches the app to embed mode and fresh=1 makes it start on its first
+// page instead of the last one.
+export const embedUrl = (moduleUrl, fresh) => new URL(`../../lm-ui/?embed=1${fresh ? "&fresh=1" : ""}`, moduleUrl).href;
 
-function frame(url) {
-  const el = document.createElement("iframe");
-  el.className = "mb-embed-frame";
-  el.title = TITLE;
-  el.src = url;
-  return el;
+let frame = null;
+// The holder of a parked frame; it exists only while it holds one.
+let park = null;
+
+// Puts the frame in host. A frame that is on show elsewhere moves there, a parked one only with keep; otherwise, and
+// when host is not part of the page, where nothing can move to, host gets a new frame.
+function showFrame(host, url, keep) {
+  if (frame?.isConnected && host.isConnected && host.moveBefore && (keep || !park)) {
+    host.moveBefore(frame, null);
+    frame.style.width = frame.style.height = "";
+  } else {
+    frame?.remove();
+    frame = document.createElement("iframe");
+    frame.className = "mb-embed-frame";
+    frame.title = TITLE;
+    frame.src = url;
+    host.append(frame);
+  }
+  park?.remove();
+  park = null;
 }
 
-const panels = new WeakMap();
+// Takes the frame out of host. A parked frame keeps the size it had, so the app does not lay itself out again and
+// keeps its scroll position.
+function hideFrame(host, keep) {
+  if (frame?.parentNode !== host) return;
+  if (keep && frame.isConnected && host.moveBefore) {
+    const { width, height } = frame.getBoundingClientRect();
+    frame.style.width = `${width}px`;
+    frame.style.height = `${height}px`;
+    park = document.createElement("div");
+    park.className = "mb-embed-park";
+    park.inert = true;
+    document.body.append(park);
+    park.moveBefore(frame, null);
+  } else {
+    frame.remove();
+    frame = null;
+  }
+}
 
-// The sidebar panel. ComfyUI may render a panel that is already there again; the frame is then kept, so the app does not
-// reload. Returns what removes the frame.
-export function mountPanel(el, url) {
-  const mounted = panels.get(el);
-  if (mounted && mounted.root.parentNode === el) return mounted.remove;
+// The sidebar panel. ComfyUI may render a panel that is already there again; it is then kept as it is. ComfyUI hands the
+// container over just before it puts it in the page, so the frame follows once that has happened. Returns what closes
+// the panel.
+let panel = null;
+
+export function mountPanel(el, url, keep) {
+  if (panel?.el === el && panel.root.parentNode === el) return panel.remove;
   const root = document.createElement("div");
   root.className = "mb-embed-panel";
-  root.append(frame(url));
   const remove = () => {
-    if (panels.get(el)?.root !== root) return;
-    panels.delete(el);
+    if (panel?.root !== root) return;
+    panel = null;
+    hideFrame(root, keep);
     root.remove();
   };
-  panels.set(el, { root, remove });
+  panel = { el, root, remove };
   el.replaceChildren(root);
+  const show = () => {
+    if (panel?.root === root && !overlay) showFrame(root, url, keep);
+  };
+  if (root.isConnected) show();
+  else queueMicrotask(show);
   return remove;
 }
 
@@ -50,7 +91,8 @@ export function closeOverlay() {
 }
 
 // Opens the overlay, or closes the one that is open. Returns whether it is open now; onClose runs once when it closes.
-export function toggleOverlay(url, onClose) {
+// The frame goes back to the sidebar panel when that is open behind the overlay.
+export function toggleOverlay(url, keep, onClose) {
   if (overlay) {
     overlay.close();
     return false;
@@ -80,7 +122,7 @@ export function toggleOverlay(url, onClose) {
   closeButton.setAttribute("aria-label", closeButton.title);
   closeButton.append(glyph("close"));
   header.append(logo, title, closeButton);
-  dialog.append(header, frame(url));
+  dialog.append(header);
   backdrop.append(dialog);
 
   const onKey = (event) => {
@@ -99,6 +141,8 @@ export function toggleOverlay(url, onClose) {
     dialog.removeEventListener("keydown", onKey);
     backdrop.removeEventListener("pointerdown", onPress);
     closeButton.removeEventListener("click", close);
+    if (panel) showFrame(panel.root, url, keep);
+    else hideFrame(dialog, keep);
     backdrop.remove();
     if (opener?.isConnected !== false) opener?.focus?.();
     onClose?.();
@@ -108,6 +152,7 @@ export function toggleOverlay(url, onClose) {
   closeButton.addEventListener("click", close);
   overlay = instance;
   document.body.append(backdrop);
+  showFrame(dialog, url, keep);
   closeButton.focus();
   return true;
 }

@@ -6,6 +6,9 @@ export const BUTTON_MODES = ["Overlay", "Sidebar", "New tab"];
 // A value that is not one of the modes (the setting was not read yet, or comes from another version) means the default.
 export const buttonMode = (value) => (BUTTON_MODES.includes(value) ? value : BUTTON_MODES[0]);
 
+// The values of the setting "When the overlay or sidebar panel opens again"; the first one is the default.
+export const REOPEN_MODES = ["Continue where I left off", "Start on the home page"];
+
 const WIDTH = 240;
 const MARGIN = 8;
 const GAP = 4;

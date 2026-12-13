@@ -1,10 +1,11 @@
 /**
  * Visibility-aware polling: runs `task` every `intervalMs` only while the
- * document is visible, never overlaps runs, and stops when the owning
- * component unmounts.
+ * document is visible and, inside ComfyUI, the app's frame is on screen,
+ * never overlaps runs, and stops when the owning component unmounts.
  */
 
 import { getCurrentInstance, onBeforeUnmount, onMounted, ref, unref, type Ref } from 'vue'
+import { embedOnScreen, onEmbedScreenChange } from '@/utils/embed'
 
 export interface PollingOptions {
   /** Start automatically on mount (default true). */
@@ -16,8 +17,9 @@ export function createPoller(task: () => Promise<unknown> | unknown, intervalMs:
   let timer: ReturnType<typeof setTimeout> | null = null
   let active = false
   let inFlight = false
+  let unwatchScreen: (() => void) | null = null
 
-  const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
+  const visible = () => (typeof document === 'undefined' || document.visibilityState !== 'hidden') && embedOnScreen()
 
   function schedule(delay = unref(intervalMs)): void {
     if (timer) clearTimeout(timer)
@@ -53,6 +55,7 @@ export function createPoller(task: () => Promise<unknown> | unknown, intervalMs:
     active = true
     running.value = true
     document.addEventListener('visibilitychange', onVisibility)
+    unwatchScreen = onEmbedScreenChange(onVisibility)
     schedule(0)
   }
 
@@ -62,6 +65,8 @@ export function createPoller(task: () => Promise<unknown> | unknown, intervalMs:
     if (timer) clearTimeout(timer)
     timer = null
     document.removeEventListener('visibilitychange', onVisibility)
+    unwatchScreen?.()
+    unwatchScreen = null
   }
 
   /** Run now (e.g. right after a user action), then continue the cadence. */

@@ -2,7 +2,7 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { managerAvailable } from "./bridge.js";
 import { closeOverlay, embedUrl, mountPanel, toggleOverlay } from "./embedpanel.js";
-import { BUTTON_MODES, buttonMode, toggleMenu } from "./launchermenu.js";
+import { BUTTON_MODES, REOPEN_MODES, buttonMode, toggleMenu } from "./launchermenu.js";
 import { managerAppUrl } from "./modernui.js";
 import "./styles.js";
 
@@ -10,14 +10,19 @@ const TITLE = "MooBox LM";
 const OPTIONS = "MooBox LM: more ways to open";
 const TAB = "moobox-lm";
 const BUTTON_SETTING = "MooBox.Manager.Button";
+const REOPEN_SETTING = "MooBox.Manager.Reopen";
 const OPEN_WORKFLOW = "moobox_lm.open_workflow";
+
+// Whether MooBox LM stays as it was left when its panel or overlay closes; the other value starts it anew every time.
+const keepApp = () => app.ui.settings.getSettingValue(REOPEN_SETTING) !== REOPEN_MODES[1];
+const frameUrl = () => embedUrl(import.meta.url, !keepApp());
 
 const openTab = () => window.open(managerAppUrl(import.meta.url), "_blank", "noopener");
 
 // A workflow the manager opens in this tab lands on the canvas behind the overlay, so the overlay makes way for it. The
 // listener exists only while the overlay is open.
 function toggleOverlayHere() {
-  const opened = toggleOverlay(embedUrl(import.meta.url), () => api.removeEventListener(OPEN_WORKFLOW, closeOverlay));
+  const opened = toggleOverlay(frameUrl(), keepApp(), () => api.removeEventListener(OPEN_WORKFLOW, closeOverlay));
   if (opened) api.addEventListener(OPEN_WORKFLOW, closeOverlay);
 }
 
@@ -70,7 +75,7 @@ function classicButtons() {
   return group;
 }
 
-// The sidebar panel holds one frame; ComfyUI calls destroy when the panel closes.
+// ComfyUI calls destroy when the sidebar panel closes.
 let removePanel = null;
 
 // The action bar reads actionBarButtons only when an extension registers, so everything is registered once the manager
@@ -87,6 +92,10 @@ app.registerExtension({
           id: BUTTON_SETTING, category: ["MooBox", "MooBox LM", "Top bar button"], name: "The MooBox LM button opens",
           tooltip: "Overlay shows the manager on top of the canvas, Sidebar shows it next to the canvas and New tab opens it in a browser tab of its own. The arrow next to the button always offers all three.",
           type: "combo", options: BUTTON_MODES, defaultValue: BUTTON_MODES[0],
+        }, {
+          id: REOPEN_SETTING, category: ["MooBox", "MooBox LM", "Reopening"], name: "When the overlay or sidebar panel opens again",
+          tooltip: "Continue where I left off keeps MooBox LM as you left it: the page, search, filters, scroll position and open dialogs. It then stays in memory while it is closed. Start on the home page closes MooBox LM with its panel and opens it anew every time.",
+          type: "combo", options: REOPEN_MODES, defaultValue: REOPEN_MODES[0],
         }],
         commands: [
           { id: "MooBox.Manager.ToggleOverlay", label: "Toggle MooBox LM overlay", function: toggleOverlayHere },
@@ -100,7 +109,7 @@ app.registerExtension({
       app.extensionManager.registerSidebarTab({
         id: TAB, icon: "mb-logo", title: TITLE, tooltip: "MooBox LM model library", type: "custom",
         render: (el) => {
-          removePanel = mountPanel(el, embedUrl(import.meta.url));
+          removePanel = mountPanel(el, frameUrl(), keepApp());
           return removePanel;
         },
         destroy: () => {

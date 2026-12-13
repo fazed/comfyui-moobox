@@ -72,7 +72,12 @@ pick one of them or a browser tab each time:
 - **Sidebar panel**: the **MooBox LM** tab in ComfyUI's sidebar shows the compact layout next to the canvas, so you see a
   **Send to ComfyUI** arrive. Drag the edge of the sidebar to make it wider.
 
-Both open on the page you last had open in that browser tab. **Open in a browser tab** (in the status bar, or under **More** in the
+Both show the same MooBox LM, and closing one keeps it as you left it: the page, the search text, the filters, the place you
+scrolled to and an open dialog are there again when you open the overlay or the panel the next time, also when you switch from one to
+the other. While it is closed it stays in memory and asks the server nothing. If you would rather start on the first page every time,
+set **Settings > MooBox > MooBox LM > When the overlay or sidebar panel opens again** to **Start on the home page**; MooBox LM is then
+closed together with its panel. After a reload of the ComfyUI tab, and in a browser that cannot move a frame without reloading it
+(no `moveBefore`), it opens on the page you last had open. **Open in a browser tab** (in the status bar, or under **More** in the
 compact layout) opens the current page in a tab of its own.
 
 The top bar button itself opens the overlay. Choose what it does under

@@ -23,6 +23,8 @@ export class Element {
   }
   drop(child) { this.children = this.children.filter((item) => item !== child); child.parentNode = null; }
   append(...children) { this.children.push(...this.adopt(children)); }
+  // Only moving to the end is needed here.
+  moveBefore(child) { this.append(child); }
   replaceChildren(...children) {
     for (const child of this.children) child.parentNode = null;
     this.children = [];

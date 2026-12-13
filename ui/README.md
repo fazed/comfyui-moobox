@@ -30,7 +30,12 @@ An unbuilt `ui/dist` answers with a page that says how to build it.
 - the router keeps its history in memory (`src/router.ts`). A frame that navigates would add its pages to the history of the ComfyUI
   tab, and the Back button there would walk through the manager;
 - the frame's own address never changes, so the last route is kept in sessionStorage (`lm-ui.embed.route`, one per browser tab) and
-  opened again when the frame is loaded at the app root. The frame is removed whenever its panel closes;
+  opened again when a new frame is loaded at the app root, unless its address has `fresh=1` (the ComfyUI setting "Start on the home
+  page");
+- ComfyUI keeps the frame of a closed panel parked off screen by default, so the app goes on as it was left. `watchEmbedOnScreen`
+  (started in `src/main.ts`) follows with an `IntersectionObserver` whether the frame is on screen, and `usePolling` pauses while it
+  is not, as it does while the browser tab is hidden. Refreshing that does not go through `usePolling` has to check `embedOnScreen`
+  itself;
 - the status bar, and the More sheet of the phone layout, end with **Open in a browser tab**: the current page without the flag.
 
 The app exchanges nothing with the page around it. Links made by the router keep the real address, so opening one in a new tab gives
