@@ -256,13 +256,14 @@ The tag list is loaded the first time you type in such a field, not on page load
   come from the `type` column of the loaded tag list (a1111 format); without that list,
   unknown tags (such as LoRA trigger words) go last, before the quality tags if those
   are at the end. The optional `trigger_words` input is sorted along.
-- **Anima Tags (MooBox)**: the same for Anima, in the order of its model card: quality,
+- **Anima Prompt (MooBox)**: a whole prompt for Anima, tags and sentences. The tags go in the order of its model card: quality,
   score (`score_7`), meta, year and rating first, then count, character, series, artist,
   general. Anima barely follows an artist without `@`, so artists of
   the tag list are written as `@name` (also inside a weight, `(@name:1.5)`); a tag you
   wrote with `@` always counts as an artist. `unknown_tags` and `sort` work as on
-  Illustrious Tags. Sentences are split at their commas and treated as unknown tags; use
-  Tag + Text Prompt for a prompt with sentences.
+  Illustrious Tags. Sentences go in `natural_text`: they follow the tags exactly as you
+  wrote them, never sorted or split. A sentence typed in `tags` is split at its commas and
+  treated as unknown tags. The node id is still `MooBoxAnimaTags`, so saved workflows keep working.
 - **Prompt Encode (MooBox)**: replaces text → concatenate trigger words → CLIP Text
   Encode → negative. `text` and the optional `trigger_words` input are joined like Tag +
   Text Prompt (empty trigger words add nothing) and encoded with ComfyUI's own CLIP Text

@@ -113,7 +113,7 @@ MooBox also adds eight schedulers to the scheduler list of ComfyUI's samplers (w
 | [**Tag Prompt (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Tag-Prompt) | `MooBoxTagPrompt` | Tags with suggestions; the output is tidy and has no duplicates. |
 | [**Tag + Text Prompt (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Tag-Text-Prompt) | `MooBoxTagTextPrompt` | Tags plus a normal sentence, in the order you choose. |
 | [**Illustrious Tags (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Illustrious-Tags) | `MooBoxIllustriousTags` | Puts tags in the order Illustrious models expect. |
-| [**Anima Tags (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Anima-Tags) | `MooBoxAnimaTags` | Puts tags in the order Anima expects and writes artists as `@name`. |
+| [**Anima Prompt (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Anima-Prompt) | `MooBoxAnimaTags` | A prompt for Anima: tags in the order it expects, artists as `@name`, then your sentences. |
 | [**Prompt Encode (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Prompt-Encode) | `MooBoxPromptEncode` | Turns prompt and trigger words into positive and negative conditioning. |
 | [**Wildcards (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Wildcards-Node) | `MooBoxWildcards` | Fills in `__name__` from your wildcard lists and picks from `{this\|that}`. |
 
