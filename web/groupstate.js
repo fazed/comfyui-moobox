@@ -26,7 +26,6 @@ export function pickGroups(entries, { title = "", colors = [], sort = "position"
   return picked.sort((a, b) => a.order - b.order || a.group.pos[1] - b.group.pos[1] || a.group.pos[0] - b.group.pos[0]);
 }
 
-// A group counts as on while at least one of its nodes is active (mode 0).
 // Lines of the list: one per group (or one for the empty note) and one heading each time the subgraph path changes.
 export function listLines(entries) {
   let headings = 0;
@@ -39,7 +38,8 @@ export function listLines(entries) {
   return { rows: Math.max(entries.length, 1), headings };
 }
 
-export const groupIsOn = (nodes) => nodes.some((node) => node.mode === 0);
+// A group counts as on while at least one of its nodes is active (mode 0).
+export const groupIsOn =(nodes) => nodes.some((node) => node.mode === 0);
 export const OFF_MODE = { bypass: 4, mute: 2 };
 
 // Switching off only touches active nodes and switching on only undoes this toggle's own mode, so a node muted inside a bypass group stays muted.

@@ -105,6 +105,7 @@ These come from bugs we already had. Check them before you start and again befor
 - Do side effects such as advancing a seed only after ComfyUI accepted the prompt. A rejected prompt (HTTP 400) must change nothing.
 - Think about every route into a node: the editor, the API without the frontend, bypassed or muted nodes, pasted and cloned nodes, undo and redo, workflows saved by an older version.
 - Do not reject user input that the downstream node can use; only refuse what would break it.
+- The minimum height of a DOM widget counts every line it draws, headings included (`listLines` in `web/groupstate.js`). When the content changes, only grow the node to `computeSize()`; setting it back to that size throws away the height the user chose.
 
 **Performance**
 - Measure before you optimise, keep the numbers in the commit message and fix only what the numbers justify. Load big data (such as the tag list) lazily, only when the feature is on, and let HTTP revalidate it instead of `no-store`.

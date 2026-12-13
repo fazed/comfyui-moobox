@@ -107,6 +107,8 @@ overview and the table of inputs and outputs.
   a bypass group cannot be told apart and is switched on as well.
   `match_title` (a case-insensitive substring or regular expression) and `match_colors` (ComfyUI color names or hex,
   comma separated) limit the list, `sort` is by position or alphanumeric, → jumps to the group.
+  `match_title`, `match_colors` and `sort` are advanced inputs. The node grows when the list needs more room and
+  keeps a height you gave it by hand; it never shrinks by itself.
   `root graph` (default on) lists the groups of the graph the node is in. Switched off, it lists the groups
   inside subgraphs instead, with the subgraph name above them, so a detailer group can be switched from
   the root view; the `subgraph` list (filled in by the editor) limits that to one subgraph and the
