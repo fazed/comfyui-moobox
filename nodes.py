@@ -331,11 +331,11 @@ class MooBoxIllustriousTags(io.ComfyNode):
         return io.NodeOutput(order_illustrious(text, tag_categories(), quality_tags == "front", unknown_tags == "after series", artist_tags == "after general"))
 
 
-class MooBoxAnimaTags(io.ComfyNode):
+class MooBoxAnimaPrompt(io.ComfyNode):
     @classmethod
     def define_schema(cls):
         return io.Schema(
-            node_id="MooBoxAnimaTags",
+            node_id="MooBoxAnimaPrompt",
             display_name="Anima Prompt (MooBox)",
             category="MooBox/Prompt",
             inputs=[
@@ -345,7 +345,7 @@ class MooBoxAnimaTags(io.ComfyNode):
                 io.String.Input("trigger_words", optional=True, force_input=True),
                 io.String.Input("natural_text", default="", multiline=True, optional=True, tooltip="Sentences for Anima, added after the tags exactly as written."),
             ],
-            outputs=[io.String.Output("tags", display_name="prompt")],
+            outputs=[io.String.Output("prompt")],
         )
 
     @classmethod

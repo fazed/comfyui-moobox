@@ -76,9 +76,9 @@ class GraphTests(unittest.TestCase):
         prompt["11"]["inputs"]["sort"] = False
         self.assertEqual(extract(prompt, {"hatsune_miku": 4})["prompt"], "hatsune miku, masterpiece, 1girl")
 
-    def test_anima_tags_use_the_tag_categories(self):
+    def test_anima_prompt_uses_the_tag_categories(self):
         prompt = graph(**{"5": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["4", 0], "text": ["11", 0]}},
-                          "11": {"class_type": "MooBoxAnimaTags", "inputs": {"tags": "wlop, score_7, 1girl", "unknown_tags": "end", "sort": True}}})
+                          "11": {"class_type": "MooBoxAnimaPrompt", "inputs": {"tags": "wlop, score_7, 1girl", "unknown_tags": "end", "sort": True}}})
         self.assertEqual(extract(prompt, {"wlop": 1})["prompt"], "score_7, 1girl, @wlop")
         prompt["11"]["inputs"]["natural_text"] = "She waits in the rain, smiling."
         self.assertEqual(extract(prompt, {"wlop": 1, "smiling": 0})["prompt"], "score_7, 1girl, @wlop, She waits in the rain, smiling.")

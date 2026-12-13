@@ -62,7 +62,7 @@ def illustrious_tags(graph, inputs, index):
     return order_illustrious(text, graph.categories, inputs.get("quality_tags") != "end", inputs.get("unknown_tags") == "after series", inputs.get("artist_tags") == "after general")
 
 
-def anima_tags(graph, inputs, index):
+def anima_prompt(graph, inputs, index):
     tags, words, natural = (graph.text(inputs.get(name, "")) for name in ("tags", "trigger_words", "natural_text"))
     if tags is None or words is None or natural is None:
         return None
@@ -116,7 +116,7 @@ VALUE_NODES = {
     "MooBoxTagPrompt": lambda graph, inputs, index: None if (tags := graph.text(inputs.get("tags", ""))) is None else format_tags(tags),
     "MooBoxTagTextPrompt": tag_text_prompt,
     "MooBoxIllustriousTags": illustrious_tags,
-    "MooBoxAnimaTags": anima_tags,
+    "MooBoxAnimaPrompt": anima_prompt,
     "MooBoxTriggerWords": trigger_words,
     "MooBoxLoraLoader": loader_words,
     "MooBoxLoraTriggers": lora_trigger_words,

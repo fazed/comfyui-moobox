@@ -263,7 +263,7 @@ The tag list is loaded the first time you type in such a field, not on page load
   wrote with `@` always counts as an artist. `unknown_tags` and `sort` work as on
   Illustrious Tags. Sentences go in `natural_text`: they follow the tags exactly as you
   wrote them, never sorted or split. A sentence typed in `tags` is split at its commas and
-  treated as unknown tags. The node id is still `MooBoxAnimaTags`, so saved workflows keep working.
+  treated as unknown tags.
 - **Prompt Encode (MooBox)**: replaces text → concatenate trigger words → CLIP Text
   Encode → negative. `text` and the optional `trigger_words` input are joined like Tag +
   Text Prompt (empty trigger words add nothing) and encoded with ComfyUI's own CLIP Text
