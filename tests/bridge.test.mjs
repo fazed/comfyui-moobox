@@ -521,3 +521,9 @@ test('usageBody reads the switched-on LoRAs of a Load LoRA Stack snapshot', () =
   const body = bridgestate.usageBody('run', { 1: { class_type: 'MooBoxLoraStackLoader', inputs: { stack } }, 2: { class_type: 'MooBoxLoraStackLoader', inputs: { stack: '{"loras":5}' } } });
   assert.deepEqual(body.loras, ['on.safetensors']);
 });
+
+test('an append of several tags adds only the ones the text does not hold', () => {
+  assert.equal(bridgestate.injectText('1girl, long hair', 'long hair, smile, 1girl', 'append'), '1girl, long hair, smile');
+  assert.equal(bridgestate.injectText('1girl, smile', 'smile, 1girl', 'append'), '1girl, smile');
+  assert.equal(bridgestate.injectText('', 'smile, 1girl', 'append'), 'smile, 1girl');
+});

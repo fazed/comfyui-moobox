@@ -189,6 +189,7 @@ test('removing a tag prompt widget releases its fields and closes its tag browse
   const closed = [];
   let extension;
   const { listeners, timers } = await load('tagprompt.js', {
+    '../../scripts/api.js': { api: {} },
     '../../scripts/app.js': { app: { registerExtension(value) { extension = value; } } },
     './autocomplete.js': { release: (el) => released.push(el) },
     './icons.js': { glyph: () => new Element() },
@@ -202,6 +203,36 @@ test('removing a tag prompt widget releases its fields and closes its tag browse
   assert.deepEqual(released, [picker, area]);
   assert.deepEqual(closed, [area]);
   assert.deepEqual([listeners, timers], [[], []]);
+});
+
+test('Sort writes the order of the node into the field, on the ordering nodes only', async () => {
+  const requests = [];
+  let extension;
+  let answer = { ok: true, json: async () => ({ tags: '1girl, @wlop' }) };
+  await load('tagprompt.js', {
+    '../../scripts/api.js': { api: { fetchApi: async (path, init) => { requests.push([path, JSON.parse(init.body)]); return answer; } } },
+    '../../scripts/app.js': { app: { registerExtension(value) { extension = value; } } },
+    './autocomplete.js': { release() {} },
+    './icons.js': { glyph: () => new Element() },
+    './tagmodal.js': { closeTagBrowser() {}, openTagBrowser() {}, recordTag() {} },
+    './tags.js': tagsModule,
+  });
+  const make = (comfyClass) => {
+    const node = { comfyClass, widgets: [{ name: 'unknown_tags', value: 'after series' }], setDirtyCanvas() {}, addDOMWidget: (name, type, element, options) => ({ name, element, options }) };
+    return extension.getCustomWidgets().MOOBOX_TAGS(node, 'tags').widget.element;
+  };
+  assert.equal(make('MooBoxTagPrompt').children[0].children.length, 2);
+  const root = make('MooBoxAnimaPrompt');
+  const [sort, area] = [root.children[0].children[2], root.children[1]];
+  area.value = 'wlop, 1girl';
+  sort.dispatchEvent(new Event('click'));
+  await settle();
+  assert.deepEqual(requests, [['/moobox-tags/order', { node: 'MooBoxAnimaPrompt', tags: 'wlop, 1girl', unknown_tags: 'after series' }]]);
+  assert.deepEqual([area.value, sort.disabled], ['1girl, @wlop', false]);
+  answer = { ok: false, status: 500 };
+  sort.dispatchEvent(new Event('click'));
+  await settle();
+  assert.deepEqual([area.value, sort.disabled, sort.title], ['1girl, @wlop', false, 'Could not sort the tags: HTTP 500']);
 });
 
 test('the catalog search asks for general tags by relevance, one page at an offset', () => {

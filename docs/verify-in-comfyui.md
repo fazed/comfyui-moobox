@@ -250,6 +250,8 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] **Illustrious Tags**, Nodes 2.0 and the classic view: a workflow saved before this release loads with `unknown_tags` *end*, `artist_tags` *before general* and `sort` on. `bad quality, very awa, modern` stay with the quality tags and `sensitive` follows the series.
 - [ ] With `unknown_tags` *after series* a LoRA trigger word moves before the artist; with `artist_tags` *after general* the artist follows the general tags; with `sort` off the tags keep their order and only doubles go.
 - [ ] **Anima Prompt**, both views: `wlop, score_7, 1girl, (kantoku:1.5)` gives `score_7, 1girl, @wlop, (@kantoku:1.5)`; with `natural_text` *She waits in the rain, smiling.* that sentence follows the tags unchanged. A saved image made through either node holds the same ordered prompt in its metadata.
+- [ ] **Sort** button (Illustrious Tags and Anima Prompt only, not on Tag Prompt), both views: the field is rewritten in the order the node sends, following `quality_tags`, `unknown_tags` and `artist_tags`; Anima Prompt adds the `@`. Ctrl+Z brings the old text back. A second press changes nothing.
+- [ ] Tags page of MooBox LM, with a workflow open that has a tag node: **Send to ComfyUI** on a row, on the selection bar and in the tag's details adds the tags to the node; sending the same tags again adds nothing. With several prompt and tag nodes the picker asks which one; without any, the message offers Copy.
 - [ ] Autocomplete: type `(@wlo` and accept: the field holds `(@wlop` without a comma. Type `hatsune miku \(voc` and accept: the whole tag is replaced, not doubled.
 
 ## Known limits to expect

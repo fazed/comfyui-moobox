@@ -20,13 +20,13 @@ from server import PromptServer
 from .image_metadata import export_previews
 from .jobs import install as install_jobs
 from .loaders import anima_model, model_path
-from .logic import header_words, lora_family, preview_file
+from .logic import header_words, lora_family, order_anima, order_illustrious, preview_file
 from .manager import preview_of
 from .manager.comfy import install_in_comfy
 from .manager.core.netfetch import MAX_REDIRECTS, check_addresses
 from .manager.core.sidecar import DetailError
 from .manager.http.guard import guard_write
-from .nodes import TAGS_FILE, resolve_lora
+from .nodes import TAGS_FILE, resolve_lora, tag_categories
 
 install_jobs(PromptServer.instance)
 install_in_comfy()
@@ -183,6 +183,22 @@ async def put_tags(request: web.Request) -> web.Response:
         raise web.HTTPRequestEntityTooLarge(MAX_TAGS_BYTES, len(data))
     await asyncio.to_thread(save_tags, data)
     return web.json_response({"bytes": len(data)})
+
+
+def ordered_tags(body: dict) -> str:
+    unknown_early = body.get("unknown_tags") == "after series"
+    if body["node"] == "MooBoxAnimaPrompt":
+        return order_anima(body["tags"], tag_categories(), unknown_early)
+    return order_illustrious(body["tags"], tag_categories(), body.get("quality_tags") != "end", unknown_early, body.get("artist_tags") == "after general")
+
+
+# The Sort button of Illustrious Tags and Anima Prompt: the field in the order the node would send it.
+@PromptServer.instance.routes.post("/moobox-tags/order")
+async def order_tags(request: web.Request) -> web.Response:
+    body = await request.json()
+    if not isinstance(body, dict) or not isinstance(body.get("tags"), str) or body.get("node") not in ("MooBoxIllustriousTags", "MooBoxAnimaPrompt"):
+        return web.json_response({"error": "Send node and tags."}, status=400)
+    return web.json_response({"tags": await asyncio.to_thread(ordered_tags, body)})
 
 
 class PublicResolver(aiohttp.ThreadedResolver):

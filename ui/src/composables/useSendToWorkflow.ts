@@ -197,6 +197,34 @@ export function useSendToWorkflow() {
   }
 
   /**
+   * Tags of the Tag Explorer, already in prompt format: added to the chosen prompt or tag node(s), which keep the
+   * tags they hold. `label` names what is sent, for the picker and the message.
+   */
+  async function sendTags(text: string, label: string): Promise<boolean> {
+    await load()
+    const warnWithCopy = (message: string) =>
+      toasts.warning(message, { action: { label: t('common.copy'), run: () => void copyText(text).then((ok) => (ok ? toasts.brief(t('common.copied')) : toasts.error(t('common.copyFailed')))) } })
+    const registry = await readRegistry(warnWithCopy, t('tags.send.noNodes'))
+    if (!registry) return false
+    const targets = textTargetNodes(registry.nodes, exclusions())
+    const keys = Object.keys(targets)
+    if (!keys.length) {
+      warnWithCopy(t('tags.send.noNodes'))
+      return false
+    }
+    const chosen = keys.length === 1 ? keys : await pick(targets, 'append', { title: t('send.model.pickTitle', { name: label }), hint: 'tags.send.pickHint' })
+    if (!chosen?.length) return false
+    try {
+      await workflowApi.updateNodeWidget({ action: 'inject_text', value: text, mode: 'append', node_ids: chosen.map((key) => resolveNodeReference(key, targets)) })
+      toasts.success(t('send.model.done', { name: label }))
+      return true
+    } catch (error) {
+      toasts.error(t('workflow.sendFailed', { error: (error as Error).message }))
+      return false
+    }
+  }
+
+  /**
    * A preset stack: its syntax (switched-off and missing LoRAs are left out and named), then the node picker, always,
    * since Overwrite replaces what the node holds. The picker adds Append / Prepend / Overwrite and names the tab; the
    * send carries that tab's client_id, and a 409 `tab_changed` (another tab came to the front) lists the nodes again.
@@ -248,5 +276,5 @@ export function useSendToWorkflow() {
     }
   }
 
-  return { sendLora, sendLoras, sendModelFile, copyLora, syntaxFor, sendCode, sendStack }
+  return { sendLora, sendLoras, sendModelFile, sendTags, copyLora, syntaxFor, sendCode, sendStack }
 }

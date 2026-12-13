@@ -4,8 +4,9 @@
  * top; without a catalog the page only offers to build it. The search is debounced with one timer and a newer
  * request aborts the one before it; an empty search lists the most popular tags of the category. Rows can be
  * marked as favourites and selected; the selection keeps its order across searches and Copy writes it as prompt
- * text in the format of the tag autocomplete (read once from `tags/format` when the page opens). A row opens the
- * tag's details (components/TagDrawer.vue).
+ * text in the format of the tag autocomplete (read once from `tags/format` when the page opens). Send to ComfyUI
+ * adds that same text to a prompt or tag node of the open workflow, for the selection or for one row. A row opens
+ * the tag's details (components/TagDrawer.vue).
  */
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
@@ -19,11 +20,13 @@ import { errorCode } from '@/api/stacks'
 import { TAG_CATEGORIES, TAG_MIN_POSTS, TAG_MIN_POSTS_DEFAULT, TAG_MIN_POSTS_STORAGE_KEY, TAG_SEARCH_DEBOUNCE_MS, TAG_SORTS, tagsApi, type TagCategory, type TagFormatOptions, type TagItem, type TagNotes, type TagSort } from '@/api/tags'
 import { copyText, useToasts } from '@/composables/useFeedback'
 import { useRefreshHandler } from '@/composables/useRefresh'
+import { useSendToWorkflow } from '@/composables/useSendToWorkflow'
 import { useTagCatalog } from '@/composables/useTagCatalog'
-import { formatTags } from '@/utils/tagFormat'
+import { formatTag, formatTags } from '@/utils/tagFormat'
 import { t } from '@/i18n'
 
 const toasts = useToasts()
+const { sendTags } = useSendToWorkflow()
 const catalog = useTagCatalog()
 const { status } = catalog
 
@@ -103,6 +106,8 @@ async function copySelected(): Promise<void> {
   if (await copyText(formatTags(selected.value, format.value))) toasts.brief(t('tags.copied', { count: selected.value.length }))
   else toasts.error(t('common.copyFailed'))
 }
+
+const sendSelected = () => sendTags(formatTags(selected.value, format.value), selected.value.length === 1 ? selected.value[0] : t('tags.send.count', { count: selected.value.length }))
 
 function applyNotes(notes: TagNotes): void {
   items.value = items.value.map((item) => (item.name === notes.name ? { ...item, favorite: notes.favorite, note: notes.note, aliases: notes.aliases } : item))
@@ -243,6 +248,16 @@ onBeforeUnmount(cancelPending)
               <button
                 type="button"
                 class="lm-btn lm-btn--ghost lm-btn--icon lm-btn--sm flex-none phone:min-h-touch phone:min-w-touch"
+                :aria-label="t('tags.sendOne', { name: item.name })"
+                :title="t('tags.sendOne', { name: item.name })"
+                data-testid="tag-send-row"
+                @click="sendTags(formatTag(item.name, format), item.name)"
+              >
+                <AppIcon name="send" :size="14" />
+              </button>
+              <button
+                type="button"
+                class="lm-btn lm-btn--ghost lm-btn--icon lm-btn--sm flex-none phone:min-h-touch phone:min-w-touch"
                 :class="item.favorite ? 'text-accent' : ''"
                 :aria-pressed="item.favorite"
                 :aria-label="t(item.favorite ? 'tags.favoriteRemove' : 'tags.favoriteAdd', { name: item.name })"
@@ -259,7 +274,7 @@ onBeforeUnmount(cancelPending)
     </template>
 
     <template v-if="selected.length" #footer>
-      <TagSelectionBar :count="selected.length" :hint="formatHint" @copy="copySelected" @clear="selected = []" />
+      <TagSelectionBar :count="selected.length" :hint="formatHint" @send="sendSelected" @copy="copySelected" @clear="selected = []" />
     </template>
 
     <TagDrawer v-if="opened" :name="opened" :format="format" @close="opened = null" @saved="applyNotes" />

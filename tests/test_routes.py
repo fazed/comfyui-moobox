@@ -39,6 +39,7 @@ jobs.install = Mock()
 pack_nodes = types.ModuleType("moobox_routes_pack.nodes")
 pack_nodes.TAGS_FILE = os.path.join(folder, "moobox", "tags.csv")
 pack_nodes.resolve_lora = Mock(side_effect=lambda name: f"/loras/{name}")
+pack_nodes.tag_categories = Mock(return_value={"wlop": 1, "hatsune_miku": 4})
 pack_loaders = types.ModuleType("moobox_routes_pack.loaders")
 pack_loaders.model_path = Mock()
 pack_loaders.anima_model = Mock()
@@ -79,6 +80,30 @@ class TagRouteTests(unittest.TestCase):
                 asyncio.run(routes.put_tags(Upload(b"12345", 5)))
             with self.assertRaises(web.HTTPRequestEntityTooLarge):
                 asyncio.run(routes.put_tags(Upload(b"12345", None)))
+
+
+class OrderRequest:
+    def __init__(self, body):
+        self.body = body
+
+    async def json(self):
+        return self.body
+
+
+class TagOrderTests(unittest.TestCase):
+    def order(self, **body):
+        response = asyncio.run(routes.order_tags(OrderRequest(body)))
+        return response.status, json.loads(response.body)
+
+    def test_orders_like_the_node_with_its_settings(self):
+        tags = "wlop, mylora, 1girl, masterpiece, hatsune miku"
+        self.assertEqual(self.order(node="MooBoxIllustriousTags", tags=tags, quality_tags="end", unknown_tags="after series"),
+                         (200, {"tags": "1girl, hatsune miku, mylora, wlop, masterpiece"}))
+        self.assertEqual(self.order(node="MooBoxAnimaPrompt", tags=tags, unknown_tags="end"), (200, {"tags": "masterpiece, 1girl, hatsune miku, @wlop, mylora"}))
+
+    def test_refuses_another_node_or_missing_tags(self):
+        self.assertEqual(self.order(node="MooBoxTagPrompt", tags="1girl")[0], 400)
+        self.assertEqual(self.order(node="MooBoxAnimaPrompt")[0], 400)
 
 
 class DownloadRequest:

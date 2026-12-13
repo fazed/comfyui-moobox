@@ -1,3 +1,4 @@
+import { api } from "../../scripts/api.js";
 import { app } from "../../scripts/app.js";
 import { release } from "./autocomplete.js";
 import { glyph } from "./icons.js";
@@ -5,6 +6,9 @@ import { closeTagBrowser, openTagBrowser, recordTag } from "./tagmodal.js";
 import { formatTags } from "./tags.js";
 
 const MIN_HEIGHT = 190;
+// The nodes that order their tags when they run; Sort writes that order into the field.
+const ORDERING = ["MooBoxIllustriousTags", "MooBoxAnimaPrompt"];
+const ORDER_OPTIONS = ["quality_tags", "unknown_tags", "artist_tags"];
 
 function element(tag, className) {
   const el = document.createElement(tag);
@@ -34,6 +38,34 @@ function tagWidget(node, name) {
   const bar = element("div", "mb-joined");
   bar.append(picker, browse);
   root.append(bar, area);
+
+  const kind = node.comfyClass ?? node.type;
+  if (ORDERING.includes(kind)) {
+    const sort = element("button", "mb-btn mb-tag-sort");
+    sort.type = "button";
+    sort.title = "Put the tags in the order this node sends them";
+    sort.setAttribute("aria-label", sort.title);
+    sort.append(glyph("sort"));
+    sort.addEventListener("click", async () => {
+      const body = { node: kind, tags: area.value };
+      for (const name of ORDER_OPTIONS) body[name] = node.widgets.find((widget) => widget.name === name)?.value;
+      sort.disabled = true;
+      try {
+        const response = await api.fetchApi("/moobox-tags/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const { tags } = await response.json();
+        node.graph?.beforeChange?.();
+        area.value = tags;
+        node.graph?.afterChange?.();
+        node.setDirtyCanvas(true, true);
+        sort.title = "Put the tags in the order this node sends them";
+      } catch (error) {
+        sort.title = `Could not sort the tags: ${error.message}`;
+      }
+      sort.disabled = false;
+    });
+    bar.append(sort);
+  }
 
   picker.addEventListener("mb-tag", (event) => {
     area.value = formatTags(`${area.value}, ${event.detail}`);

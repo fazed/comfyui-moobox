@@ -1,7 +1,7 @@
 /**
  * Tag Explorer: the copy format against the fixture it shares with web/tags.js, the API client, and the page
  * (catalog states, build and removal with their confirm, the debounced search and its cleanup, paging,
- * favourites, selection and Copy, the details drawer, and the fall back to "missing" on 409 no_catalog).
+ * favourites, selection, Copy and Send to ComfyUI, the details drawer, and the fall back to "missing" on 409 no_catalog).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
@@ -92,6 +92,9 @@ function installBackend(overrides: Partial<Backend> = {}): Backend {
       Object.assign(item, { favorite: body.favorite ?? item.favorite, note: body.note ?? item.note, aliases: body.aliases ?? item.aliases })
       return json({ success: true, notes: { name: item.name, favorite: item.favorite, note: item.note, aliases: item.aliases } })
     }
+    // Send to ComfyUI: one open workflow with a single tag node.
+    if (path === 'get-registry') return json({ success: true, data: { nodes: { '4': { id: 4, graph_id: null, capabilities: { has_text_widget: true } } } } })
+    if (path === 'update-node-widget') return json({ success: true, results: [{ success: true }] })
     return json({ success: false, error: 'not found' }, 404)
   })
   return backend
@@ -278,6 +281,32 @@ describe('Tag Explorer page', () => {
     await bar.get('[data-testid="tag-clear"]').trigger('click')
     expect(page.find('[data-testid="tag-selection-bar"]').exists()).toBe(false)
     expect(boxes.every((box) => !(box.element as HTMLInputElement).checked)).toBe(true)
+  })
+
+  it('sends the selection, one row and the opened tag to the tag node of the open workflow', async () => {
+    const backend = installBackend()
+    const page = await mountPage()
+    const sent = () => backend.posts('update-node-widget').map((call) => call.body)
+    const boxes = page.findAll('[data-testid="tag-row"] input[type="checkbox"]')
+    await boxes[1].setValue(true)
+    await boxes[0].setValue(true)
+    await page.get('[data-testid="tag-send"]').trigger('click')
+    await flushPromises()
+    expect(sent()).toEqual([{ action: 'inject_text', value: 'fate \\(series\\), hair over one eye', mode: 'append', node_ids: [{ node_id: 4, graph_id: null }] }])
+    expect(useToasts().toasts.value.at(-1)).toMatchObject({ kind: 'success', message: 'Sent 2 tags to ComfyUI' })
+
+    const row = page.findAll('[data-testid="tag-send-row"]')[2]
+    expect(row.attributes('aria-label')).toBe('Send score_9_up to ComfyUI')
+    await row.trigger('click')
+    await flushPromises()
+    expect(sent()[1]).toMatchObject({ value: 'score_9_up' })
+
+    await page.get('[data-testid="tag-row"] button[aria-label="Details of hair_over_one_eye"]').trigger('click')
+    await flushPromises()
+    await body().get('[data-testid="tag-send-name"]').trigger('click')
+    await flushPromises()
+    expect(sent()[2]).toMatchObject({ value: 'hair over one eye' })
+    expect(useToasts().toasts.value.at(-1)?.message).toBe('Sent hair_over_one_eye to ComfyUI')
   })
 
   it('copies in the format the tag autocomplete is set to', async () => {

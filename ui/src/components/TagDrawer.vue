@@ -10,6 +10,7 @@ import StateBlock from './StateBlock.vue'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { tagsApi, type TagDetail, type TagFormatOptions, type TagNotes } from '@/api/tags'
 import { copyText, useToasts } from '@/composables/useFeedback'
+import { useSendToWorkflow } from '@/composables/useSendToWorkflow'
 import { formatTag } from '@/utils/tagFormat'
 import { t } from '@/i18n'
 
@@ -66,6 +67,9 @@ async function copyName(): Promise<void> {
   else toasts.error(t('common.copyFailed'))
 }
 
+const { sendTags } = useSendToWorkflow()
+const sendName = () => sendTags(formatTag(props.name, props.format), props.name)
+
 onMounted(load)
 </script>
 
@@ -92,6 +96,7 @@ onMounted(load)
         <StateBlock v-else-if="!tag" kind="loading" compact />
         <template v-else>
           <div class="flex flex-wrap gap-2">
+            <button type="button" class="lm-btn lm-btn--sm phone:min-h-touch" data-testid="tag-send-name" @click="sendName"><AppIcon name="send" :size="14" />{{ t('tags.send') }}</button>
             <button type="button" class="lm-btn lm-btn--sm phone:min-h-touch" data-testid="tag-copy-name" @click="copyName"><AppIcon name="copy" :size="14" />{{ t('tags.detail.copyName') }}</button>
             <button
               type="button"

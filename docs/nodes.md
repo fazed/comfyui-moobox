@@ -264,6 +264,9 @@ The tag list is loaded the first time you type in such a field, not on page load
   Illustrious Tags. Sentences go in `natural_text`: they follow the tags exactly as you
   wrote them, never sorted or split. A sentence typed in `tags` is split at its commas and
   treated as unknown tags.
+  Illustrious Tags and Anima Prompt have a **Sort** button next to Browse: it writes the tags
+  into the field in the order the node sends them, with the node's current settings (also when
+  `sort` is off), so you can see and adjust the result. The `trigger_words` input is not part of it.
 - **Prompt Encode (MooBox)**: replaces text → concatenate trigger words → CLIP Text
   Encode → negative. `text` and the optional `trigger_words` input are joined like Tag +
   Text Prompt (empty trigger words add nothing) and encoded with ComfyUI's own CLIP Text
@@ -352,7 +355,7 @@ The **Manager** and **Full details** links open the LoRA in MooBox LM (`/lm-ui/l
 in a new tab; the ComfyUI tab is not changed. Several files with the name offer a choice.
 The canvas talks to MooBox LM only through its local routes and `moobox_lm.*` events
 (`web/bridge.js`): it reports which nodes can receive something (MooBox loaders take LoRA code,
-model loaders a model name, multiline prompts a text) when the editor loads, the workflow changes,
+model loaders a model name, multiline prompts and the tag field of the tag nodes a text) when the editor loads, the workflow changes,
 the window gets the focus or ComfyUI reconnects, never on a timer. **Send to ComfyUI** can then
 target the MooBox loader (append or replace; a LoRA already in the list is switched on with the
 sent strength). Right-click a node

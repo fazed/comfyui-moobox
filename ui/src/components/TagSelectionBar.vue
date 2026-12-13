@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Selection bar of the Tag Explorer, in the footer of the page shell: the count, Copy and Clear, with the copy
+ * Selection bar of the Tag Explorer, in the footer of the page shell: the count, Send, Copy and Clear, with the copy
  * format underneath. The toasts move up by the room the bar takes (--lm-toast-lift, read by ToastHost.vue).
  */
 import { onBeforeUnmount, ref } from 'vue'
@@ -9,7 +9,7 @@ import AppIcon from './AppIcon.vue'
 import { t } from '@/i18n'
 
 defineProps<{ count: number; hint: string }>()
-const emit = defineEmits<{ copy: []; clear: [] }>()
+const emit = defineEmits<{ send: []; copy: []; clear: [] }>()
 
 const bar = ref<HTMLElement | null>(null)
 const root = document.documentElement
@@ -29,7 +29,10 @@ onBeforeUnmount(() => root.style.removeProperty('--lm-toast-lift'))
       data-testid="tag-selection-bar"
     >
       <strong class="font-mono whitespace-nowrap tabular-nums" aria-live="polite">{{ t('library.selected', { count }) }}</strong>
-      <button type="button" class="lm-btn lm-btn--primary lm-btn--sm phone:min-h-touch" aria-describedby="tag-copy-format" data-testid="tag-copy" @click="emit('copy')">
+      <button type="button" class="lm-btn lm-btn--primary lm-btn--sm phone:min-h-touch" aria-describedby="tag-copy-format" data-testid="tag-send" @click="emit('send')">
+        <AppIcon name="send" :size="14" />{{ t('tags.send') }}
+      </button>
+      <button type="button" class="lm-btn lm-btn--sm phone:min-h-touch" aria-describedby="tag-copy-format" data-testid="tag-copy" @click="emit('copy')">
         <AppIcon name="copy" :size="14" />{{ t('common.copy') }}
       </button>
       <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm phone:min-h-touch" data-testid="tag-clear" @click="emit('clear')">{{ t('tags.clear') }}</button>

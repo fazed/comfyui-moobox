@@ -5,7 +5,7 @@ const MARKER_ROLES = { prompt: "send_prompt_target" };
 const EMBEDDING = /(?<=^|[\s,(])embedding:([^\s,):]+)/g;
 const NAME_LIMIT = 256;
 
-// Model combos, every combo and the multiline text inputs of a node class, in definition order.
+// Model combos, every combo and the text inputs (multiline or a tag field) of a node class, in definition order.
 export function classFacts(nodeData) {
   const facts = { model_combos: [], all_combos: [], text_inputs: [] };
   const inputs = { ...nodeData?.input?.required, ...nodeData?.input?.optional };
@@ -15,7 +15,7 @@ export function classFacts(nodeData) {
     if (Array.isArray(list)) {
       facts.all_combos.push(name);
       if (list.some((option) => MODEL_FILE.test(String(option)))) facts.model_combos.push(name);
-    } else if (type === "STRING" && options?.multiline === true) {
+    } else if (type === "STRING" && (options?.multiline === true || options?.widgetType === "MOOBOX_TAGS")) {
       facts.text_inputs.push(name);
     }
   }
@@ -101,8 +101,10 @@ export function matchOption(options, value) {
 
 export function injectText(text, value, mode) {
   if (mode === "replace" || !String(text ?? "").trim()) return value;
-  if (text.split(",").some((item) => item.trim() === value)) return text;
-  return `${text.replace(/[\s,]+$/, "")}, ${value}`;
+  // Several tags can arrive at once: only those the text does not hold yet are added.
+  const held = new Set(text.split(",").map((item) => item.trim()));
+  const missing = value.split(",").map((item) => item.trim()).filter((item) => item && !held.has(item));
+  return missing.length ? `${text.replace(/[\s,]+$/, "")}, ${missing.join(", ")}` : text;
 }
 
 // What decides whether the tracked workflow changed: its nodes, links, groups and subgraph definitions.

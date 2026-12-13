@@ -24,7 +24,7 @@
     "KSampler": { "model_combos": [], "all_combos": ["sampler_name", "scheduler"], "text_inputs": [] },
     "CLIPTextEncode": { "model_combos": [], "all_combos": [], "text_inputs": ["text"] },
     "MooBoxPromptEncode": { "model_combos": [], "all_combos": ["negative_mode"], "text_inputs": ["text", "negative_text"] },
-    "MooBoxTagPrompt": { "model_combos": [], "all_combos": [], "text_inputs": [] },
+    "MooBoxTagPrompt": { "model_combos": [], "all_combos": [], "text_inputs": ["tags"] },
     "MooBoxLoraLoader": { "model_combos": [], "all_combos": ["loader", "family"], "text_inputs": [] },
     "StringConstant": { "model_combos": [], "all_combos": ["mode"], "text_inputs": [] }
   },
@@ -71,7 +71,7 @@
         { "id": 2, "graph_id": null, "graph_name": null, "title": "Positive", "comfy_class": "CLIPTextEncode", "mode": 0, "exclude_send": false, "marker_role": null, "capabilities": { "supports_lora": false, "widget_names": [], "has_text_widget": true, "text_widget_connected": false } },
         { "id": 3, "graph_id": null, "graph_name": null, "title": "Negative", "comfy_class": "CLIPTextEncode", "mode": 0, "exclude_send": false, "marker_role": null, "capabilities": { "supports_lora": false, "widget_names": [], "has_text_widget": true, "text_widget_connected": true } },
         { "id": 5, "graph_id": null, "graph_name": null, "title": "LoRA Loader (MooBox)", "comfy_class": "MooBoxLoraLoader", "mode": 0, "exclude_send": false, "marker_role": null, "capabilities": { "supports_lora": true, "widget_names": [], "has_text_widget": false, "text_widget_connected": false } },
-        { "id": 6, "graph_id": null, "graph_name": null, "title": "Tags", "comfy_class": "MooBoxTagPrompt", "mode": 0, "exclude_send": false, "marker_role": "send_prompt_target", "capabilities": { "supports_lora": false, "widget_names": [], "has_text_widget": false, "text_widget_connected": false } },
+        { "id": 6, "graph_id": null, "graph_name": null, "title": "Tags", "comfy_class": "MooBoxTagPrompt", "mode": 0, "exclude_send": false, "marker_role": "send_prompt_target", "capabilities": { "supports_lora": false, "widget_names": [], "has_text_widget": true, "text_widget_connected": false } },
         { "id": 7, "graph_id": null, "graph_name": null, "title": "Preview", "comfy_class": "MooBoxLoraLoader", "mode": 4, "exclude_send": true, "marker_role": null, "capabilities": { "supports_lora": true, "widget_names": [], "has_text_widget": false, "text_widget_connected": false } },
         { "id": 11, "graph_id": null, "graph_name": null, "title": "Upscaler", "comfy_class": "UpscaleModelLoader", "mode": 0, "exclude_send": false, "marker_role": null, "capabilities": { "supports_lora": false, "widget_names": ["model_name"], "has_text_widget": false, "text_widget_connected": false } },
         { "id": 13, "graph_id": null, "graph_name": null, "title": "Prompt", "comfy_class": "MooBoxPromptEncode", "mode": 0, "exclude_send": false, "marker_role": null, "capabilities": { "supports_lora": false, "widget_names": [], "has_text_widget": true, "text_widget_connected": false } },
