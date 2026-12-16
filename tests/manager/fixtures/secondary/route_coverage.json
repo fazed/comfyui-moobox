@@ -214,6 +214,7 @@
     {"method": "POST", "path": "tag-catalog/build", "state": "built", "client": "ui"},
     {"method": "POST", "path": "tag-catalog/remove", "state": "built", "client": "ui"},
     {"method": "GET", "path": "tags/search", "state": "built", "client": "ui"},
+    {"method": "GET", "path": "tags/slots", "state": "built", "client": "ui"},
     {"method": "GET", "path": "tags/detail", "state": "built", "client": "ui"},
     {"method": "POST", "path": "tags/notes", "state": "built", "client": "ui"},
     {"method": "GET", "path": "tags/format", "state": "built", "client": "ui"},

@@ -71,8 +71,24 @@ export function browseTags(entries, usage, query, used, limit, format, sort = "r
 // The manager's tag catalog also searches descriptions; an outdated one still answers.
 export const catalogReady = (status) => status?.state === "ready" || status?.state === "outdated";
 
-export function tagSearchPath(query, limit, offset) {
-  return `/lm/tags/search?${new URLSearchParams({ q: query.trim(), category: "all", sort: "relevance", limit, offset })}`;
+// `slot` is a taxonomy group such as "clothing" or one slot such as "clothing:headwear"; with one an empty query lists its most used tags.
+export function tagSearchPath(query, limit, offset, sort = "relevance", slot = "") {
+  return `/lm/tags/search?${new URLSearchParams({ q: query.trim(), category: "all", sort, limit, offset, ...(slot && { slot }) })}`;
+}
+
+const capitalized = (word) => word.charAt(0).toUpperCase() + word.slice(1);
+
+// The answer of /lm/tags/slots as groups of slots, in the order the catalog gives them; labels are the capitalized taxonomy words.
+export function slotGroups(slots) {
+  const groups = new Map();
+  for (const { slot, count } of slots) {
+    const [group, name] = slot.split(":");
+    const entry = groups.get(group) || { group, label: capitalized(group), count: 0, slots: [] };
+    entry.count += count;
+    entry.slots.push({ slot, label: capitalized(name), count });
+    groups.set(group, entry);
+  }
+  return [...groups.values()];
 }
 
 // Catalog hits as rows of the tag browser; `name` is in the form of the local list.

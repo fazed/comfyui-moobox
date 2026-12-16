@@ -189,6 +189,7 @@ class Routes(SyncCase):
         self.assertEqual([source["repo"] for source in status["sources"]], ["example/wiki", "example/taxonomy"])
         self.assertEqual((await self.get("tags/search", 409, q="hair"))["code"], "no_catalog")
         self.assertEqual((await self.get("tags/detail", 409, name="ahoge"))["code"], "no_catalog")
+        self.assertEqual((await self.get("tags/slots", 409))["code"], "no_catalog")
         self.assertEqual((await self.post("tag-catalog/remove"))["success"], True)
 
     async def test_download_build_search_and_remove(self):
@@ -217,7 +218,16 @@ class Routes(SyncCase):
         self.assertEqual([item["name"] for item in (await self.get("tags/search", q="hat", category="all"))["items"]], ["big_hat_(artist)"])
         self.assertEqual([item["name"] for item in (await self.get("tags/search", limit=10, min_posts=100000))["items"]], ["long_hair", "twintails", "ahoge", "hair_over_one_eye"])
         self.assertEqual([item["name"] for item in (await self.get("tags/search", q="hair", min_posts=1000000))["items"]], ["long_hair"])
-        for params in ({"category": "nope"}, {"sort": "nope"}, {"limit": "0"}, {"limit": "x"}, {"offset": "-1"}, {"min_posts": "-1"}):
+        # A slot filters by its group or by the whole slot, never by a part of a name.
+        hair = ["long_hair", "twintails", "ahoge"]
+        for slot in ("appearance", "appearance:hair"):
+            self.assertEqual([item["name"] for item in (await self.get("tags/search", slot=slot))["items"]], hair)
+        self.assertEqual([item["name"] for item in (await self.get("tags/search", q="strand", slot="appearance"))["items"]], ["ahoge"])
+        self.assertEqual((await self.get("tags/search", slot="appear"))["items"], [])
+        self.assertEqual((await self.get("tags/search", slot="appearance:eyes"))["items"], [])
+        self.assertEqual((await self.get("tags/slots"))["slots"], [{"slot": "appearance:hair", "count": 3}])
+        self.assertEqual((await self.get("tags/slots", category="character"))["slots"], [])
+        for params in ({"category": "nope"}, {"sort": "nope"}, {"slot": "a%"}, {"slot": "pose:"}, {"slot": "Pose"}, {"limit": "0"}, {"limit": "x"}, {"offset": "-1"}, {"min_posts": "-1"}):
             self.assertEqual((await self.get("tags/search", 400, **params))["code"], "invalid_parameter", params)
 
         detail = (await self.get("tags/detail", name="ahoge"))["tag"]

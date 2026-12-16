@@ -31,6 +31,7 @@ interface Backend {
   noCatalog: boolean
   items: TagItem[]
   hasMore: boolean
+  slots: { slot: string; count: number }[]
   format: { spaces: boolean; escape: boolean }
   calls: Call[]
   searches: () => URLSearchParams[]
@@ -47,6 +48,7 @@ function installBackend(overrides: Partial<Backend> = {}): Backend {
     noCatalog: false,
     items: [tag('hair_over_one_eye'), tag('fate_(series)', { category: 'copyright' }), tag('score_9_up', { favorite: true, note: 'quality' })],
     hasMore: false,
+    slots: [],
     format: { spaces: true, escape: true },
     calls: [],
     searches: () => backend.calls.filter((call) => call.path === 'tags/search').map((call) => call.query),
@@ -76,6 +78,7 @@ function installBackend(overrides: Partial<Backend> = {}): Backend {
       backend.state = 'missing'
       return json({ success: true, message: 'removed' })
     }
+    if (path === 'tags/slots') return json({ success: true, slots: backend.slots })
     if (path === 'tags/format') return json({ success: true, ...backend.format })
     if (path === 'tags/search') {
       if (backend.noCatalog) return json({ success: false, error: 'No tag catalog', code: 'no_catalog' }, 409)
@@ -149,6 +152,8 @@ describe('tags API and wiring', () => {
     expect(Object.fromEntries(backend.searches()[0])).toEqual({ q: 'one eye', category: 'all', sort: 'popular', favorites: '1', min_posts: '500', limit: '50', offset: '50' })
     await tagsApi.search({ q: '', category: 'general', sort: 'relevance', favorites: false, min_posts: 0, offset: 0 })
     expect(Object.fromEntries(backend.searches()[1])).toEqual({ category: 'general', sort: 'relevance', limit: '50', offset: '0' })
+    await tagsApi.search({ q: '', category: 'general', sort: 'relevance', favorites: false, min_posts: 0, offset: 0, slot: 'pose:expression' })
+    expect(backend.searches()[2].get('slot')).toBe('pose:expression')
     await tagsApi.build('tag_catalog_1')
     expect(backend.posts('tag-catalog/build')[0].query.get('download_id')).toBe('tag_catalog_1')
   })
@@ -234,6 +239,40 @@ describe('Tag Explorer page', () => {
     expect(localStorage.getItem(TAG_MIN_POSTS_STORAGE_KEY)).toBe('1000')
     expect(page.get('[data-testid="tag-category-character"]').attributes('aria-pressed')).toBe('true')
     expect(page.get('[data-testid="tag-category-general"]').attributes('aria-pressed')).toBe('false')
+  })
+
+  it('limits the list to a taxonomy group or one of its slots and starts over with a category', async () => {
+    const backend = installBackend({ slots: [{ slot: 'clothing:headwear', count: 1200 }, { slot: 'clothing:top', count: 800 }, { slot: 'pose:expression', count: 383 }] })
+    const page = await mountPage()
+    await flushPromises()
+    expect(backend.calls.find((call) => call.path === 'tags/slots')!.query.get('category')).toBe('general')
+    expect(page.findAll('[data-testid^="tag-group-"]').map((button) => button.text())).toEqual(['All groups', 'Clothing', 'Pose'])
+    expect(page.find('[data-testid="tag-slot-clothing"]').exists()).toBe(false)
+    expect(backend.searches().at(-1)!.has('slot')).toBe(false)
+
+    await page.get('[data-testid="tag-group-clothing"]').trigger('click')
+    await flushPromises()
+    expect(backend.searches().at(-1)!.get('slot')).toBe('clothing')
+    expect(page.findAll('[data-testid^="tag-slot-"]').map((button) => button.text())).toEqual(['All clothing', 'Headwear', 'Top'])
+    expect(page.get('[data-testid="tag-slot-clothing"]').attributes('aria-pressed')).toBe('true')
+    await page.get('[data-testid="tag-slot-clothing:headwear"]').trigger('click')
+    await flushPromises()
+    expect(backend.searches().at(-1)!.get('slot')).toBe('clothing:headwear')
+    expect(page.get('[data-testid="tag-group-clothing"]').attributes('aria-pressed')).toBe('true')
+
+    await page.get('[data-testid="tag-category-character"]').trigger('click')
+    await flushPromises()
+    expect(backend.searches().at(-1)!.has('slot')).toBe(false)
+    expect(backend.calls.filter((call) => call.path === 'tags/slots').at(-1)!.query.get('category')).toBe('character')
+    expect(page.find('[data-testid="tag-slot-clothing"]').exists()).toBe(false)
+    await page.get('[data-testid="tag-group-all"]').trigger('click')
+    expect(page.get('[data-testid="tag-group-all"]').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('shows no group rows when the category has no slots', async () => {
+    const page = await mountPage()
+    await flushPromises()
+    expect(page.find('[data-testid="tag-group-all"]').exists()).toBe(false)
   })
 
   it('drops the waiting search when the page closes', async () => {

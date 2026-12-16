@@ -2,7 +2,7 @@ import { api } from "../../scripts/api.js";
 import { tagList, tagText } from "./autocomplete.js";
 import { managerAvailable } from "./bridge.js";
 import { glyph } from "./icons.js";
-import { TAG_SORTS, browseTags, bumpUsage, catalogReady, catalogRows, promptTags, tagSearchPath, toggleTag } from "./tags.js";
+import { TAG_SORTS, browseTags, bumpUsage, catalogReady, catalogRows, promptTags, slotGroups, tagSearchPath, toggleTag } from "./tags.js";
 import "./styles.js";
 
 const USAGE_KEY = "moobox.tagUsage";
@@ -46,7 +46,8 @@ export function openTagBrowser(node, area, anchor) {
   browser?.close();
   let mode = "popular", shown = PAGE, hits = [], chips = [], active = 0, entries = [], timer, closed = false, ready = false;
   // With the manager's tag catalog the filter of Popular is answered by its search; `request` is the one still in flight.
-  let catalog = false, source = "", hasMore = false, request;
+  let catalog = false, source = "", hasMore = false, remote = false, request;
+  const groupNames = new Map();
   const opened = new AbortController();
   const backdrop = element("div", "mb-popup mb-quick-backdrop");
   const dialog = element("div", "mb-quick");
@@ -81,8 +82,13 @@ export function openTagBrowser(node, area, anchor) {
     order.append(option);
   }
   order.value = "relevance";
+  // The taxonomy groups of the catalog (poses, clothing, …); hidden until the catalog answers.
+  const group = element("select", "mb-input");
+  group.title = "Group";
+  group.setAttribute("aria-label", "Group");
+  group.hidden = true;
   const filter = element("div", "mb-joined");
-  filter.append(input, order);
+  filter.append(input, group, order);
   const tools = element("div", "mb-quick-tools");
   tools.append(filter);
   const grid = element("div", "mb-tag-grid");
@@ -148,15 +154,22 @@ export function openTagBrowser(node, area, anchor) {
     updateStatus();
   };
 
-  const local = () => show(browseTags(entries, readUsage(), input.value, mode === "used", PAGE, tagText, order.value), mode === "popular" && input.value.trim() ? NAMES : "");
+  const local = () => {
+    remote = false;
+    show(browseTags(entries, readUsage(), input.value, mode === "used", PAGE, tagText, order.value), mode === "popular" && input.value.trim() ? NAMES : "");
+  };
 
   // An answer that is no longer the newest request is dropped; without a usable answer the local list is searched.
   const search = async (offset) => {
     const abort = request = new AbortController();
     let answer;
     try {
-      const response = await api.fetchApi(tagSearchPath(input.value, PAGE, offset), { signal: abort.signal });
-      if (response.status === 409) catalog = false;
+      const response = await api.fetchApi(tagSearchPath(input.value, PAGE, offset, order.value, group.value), { signal: abort.signal });
+      if (response.status === 409) {
+        catalog = false;
+        group.value = "";
+        group.hidden = true;
+      }
       else if (response.ok) answer = await response.json();
     } catch {
       // Handled below like an answer without success.
@@ -170,7 +183,10 @@ export function openTagBrowser(node, area, anchor) {
     }
     const rows = catalogRows(answer.items, tagText);
     hasMore = answer.hasMore && rows.length > 0;
-    if (!offset) return show(rows, DESCRIBED);
+    if (!offset) {
+      remote = true;
+      return show(rows, groupNames.get(group.value) || DESCRIBED);
+    }
     const from = hits.length;
     hits = hits.concat(rows);
     fill(from);
@@ -180,12 +196,12 @@ export function openTagBrowser(node, area, anchor) {
   const render = () => {
     request?.abort();
     request = undefined;
-    if (catalog && mode === "popular" && order.value === "relevance" && input.value.trim()) search(0);
+    if (catalog && mode === "popular" && (group.value || (order.value === "relevance" && input.value.trim()))) search(0);
     else local();
   };
 
   const more = () => {
-    if (source === DESCRIBED) {
+    if (remote) {
       if (hasMore && !request) search(hits.length);
       return false;
     }
@@ -222,7 +238,7 @@ export function openTagBrowser(node, area, anchor) {
   const setMode = (name) => {
     mode = name;
     for (const choice of tabs.children) choice.setAttribute("aria-selected", String(choice.dataset.mode === name));
-    order.disabled = name === "used";
+    order.disabled = group.disabled = name === "used";
     render();
   };
   for (const [name, text] of MODES) {
@@ -249,6 +265,7 @@ export function openTagBrowser(node, area, anchor) {
     event.preventDefault();
   });
   order.addEventListener("change", () => { render(); input.focus(); });
+  group.addEventListener("change", () => { render(); input.focus(); });
   list.addEventListener("scroll", () => {
     if (list.scrollTop + list.clientHeight > list.scrollHeight - 200) more();
   });
@@ -272,11 +289,37 @@ export function openTagBrowser(node, area, anchor) {
     ready = true;
     render();
   });
+  // A group is a slot prefix: "All clothing" is the group itself, its choices are the slots.
+  const fillGroups = async () => {
+    const response = await api.fetchApi("/lm/tags/slots?category=general", { signal: opened.signal });
+    if (!response.ok || closed) return;
+    const all = element("option", "", "All groups");
+    all.value = "";
+    group.replaceChildren(all);
+    for (const { group: name, label, count, slots } of slotGroups((await response.json()).slots)) {
+      const section = element("optgroup");
+      section.label = label;
+      const whole = element("option", "", `All ${label.toLowerCase()} (${count.toLocaleString("en")})`);
+      whole.value = name;
+      groupNames.set(name, label);
+      section.append(whole);
+      for (const slot of slots) {
+        const choice = element("option", "", `${slot.label} (${slot.count.toLocaleString("en")})`);
+        choice.value = slot.slot;
+        groupNames.set(slot.slot, `${label}: ${slot.label}`);
+        section.append(choice);
+      }
+      group.append(section);
+    }
+    group.hidden = false;
+  };
   managerAvailable().then(async (found) => {
     if (!found || closed) return;
     const response = await api.fetchApi("/lm/tag-catalog/status", { signal: opened.signal });
     catalog = response.ok && catalogReady(await response.json());
-    if (catalog && !closed && input.value.trim()) render();
+    if (!catalog || closed) return;
+    if (input.value.trim()) render();
+    await fillGroups();
   }).catch(() => {
     // Without the catalog status the filter keeps searching the local list.
   });

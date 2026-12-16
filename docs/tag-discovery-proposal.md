@@ -20,6 +20,9 @@ The catalog, the routes, the Tags page and the tag browser search follow this pr
   form cost rank 1 (0.52 to 0.49) and doubled the query time.
 - The canvas tag browser searches all categories, as its local search does; the Tags page defaults to General.
 - The real implementation was measured with the evaluation set again: rank 1 0.52, top 10 0.76, top 50 0.88, MRR 0.596 (held-out half 0.52, 0.80, 0.94, 0.608), 8.5 ms median.
+- The taxonomy `slot` (`pose:expression`, `clothing:headwear`, …) is a filter: the Tags page has a row of group chips with the slots of the chosen group below it,
+  and the canvas tag browser has a Group list; both are filled from `/lm/tags/slots` and send `slot` to the search. The labels are the capitalized slot words. About a third of the
+  general tags have no slot and show only under All groups.
 - The Tags page has a least post count for general tags (`min_posts`, 100 by default, kept in the browser): a model has rarely seen a tag with fewer posts often enough to
   know it. It changes no evaluation result between 0 and 2,000, because the ranking already counts posts. The canvas tag browser does not send it.
 - Tried for phase 4 and left out: weighting the matched query words by their rarity. It changed nothing on the dev half (MRR 0.582 to 0.577) and the gain on the
@@ -348,7 +351,8 @@ An empty query lists tags by post count within the category, from the `tags_popu
 | `GET /lm/tag-catalog/status` | `{state: "missing" \| "building" \| "ready" \| "outdated", builtAt, buildSeconds, tagCount, generalCount, generalDescribed, describedCount, sources: [{repo, revision, sha256, license}], progress}`. `outdated` means the catalog's `user_version` or pinned revisions differ from the code. |
 | `POST /lm/tag-catalog/build?download_id=…` | Download (if needed) and build, as in 4.4. Uses `posts()` (cross-site guard). Answers when done; the client follows progress through the download events and the status route. |
 | `POST /lm/tag-catalog/remove` | Delete the catalog and the downloaded sources; `tag_notes` stays. |
-| `GET /lm/tags/search?q=&category=general&sort=relevance&limit=50&offset=0` | Results as in 4.5. `category=all` searches every category. `409 no_catalog` when no catalog is ready. |
+| `GET /lm/tags/search?q=&category=general&sort=relevance&limit=50&offset=0` | Results as in 4.5. `category=all` searches every category. `slot=pose` or `slot=pose:expression` limits the results to a taxonomy group or one slot. `409 no_catalog` when no catalog is ready. |
+| `GET /lm/tags/slots?category=all` | `{slots: [{slot, count}]}`: the taxonomy slots with tags in the category, for the group filters of the Tags page and the tag browser. |
 | `GET /lm/tags/detail?name=` | Full record: summary, cleaned description (from `descriptions`, open question 3), aliases, other names, slot, notes. |
 | `POST /lm/tags/notes` | `{name, favorite?, note?, aliases?}`; upsert into `tag_notes`, refresh `user_terms`. |
 | `GET /lm/tags/format` | `{spaces, escape}` for copying (4.9). |

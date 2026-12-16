@@ -17,7 +17,7 @@ import TagCatalogPanel from '@/components/TagCatalogPanel.vue'
 import TagDrawer from '@/components/TagDrawer.vue'
 import TagSelectionBar from '@/components/TagSelectionBar.vue'
 import { errorCode } from '@/api/stacks'
-import { TAG_CATEGORIES, TAG_MIN_POSTS, TAG_MIN_POSTS_DEFAULT, TAG_MIN_POSTS_STORAGE_KEY, TAG_SEARCH_DEBOUNCE_MS, TAG_SORTS, tagsApi, type TagCategory, type TagFormatOptions, type TagItem, type TagNotes, type TagSort } from '@/api/tags'
+import { TAG_CATEGORIES, TAG_MIN_POSTS, TAG_MIN_POSTS_DEFAULT, TAG_MIN_POSTS_STORAGE_KEY, TAG_SEARCH_DEBOUNCE_MS, TAG_SORTS, groupSlots, tagsApi, type TagCategory, type TagFormatOptions, type TagItem, type TagNotes, type TagSlotGroup, type TagSort } from '@/api/tags'
 import { copyText, useToasts } from '@/composables/useFeedback'
 import { useRefreshHandler } from '@/composables/useRefresh'
 import { useSendToWorkflow } from '@/composables/useSendToWorkflow'
@@ -33,6 +33,9 @@ const { status } = catalog
 const query = ref('')
 const category = ref<TagCategory>('general')
 const sort = ref<TagSort>('relevance')
+/** A taxonomy group or slot (`clothing`, `clothing:headwear`) the list is limited to; empty shows all. */
+const slot = ref('')
+const slotGroups = ref<TagSlotGroup[]>([])
 const favorites = ref(false)
 /** Kept between visits; general tags with fewer posts stay out of the list. */
 const minPosts = useLocalStorage<number>(TAG_MIN_POSTS_STORAGE_KEY, TAG_MIN_POSTS_DEFAULT)
@@ -46,6 +49,7 @@ const selected = ref<string[]>([])
 const opened = ref<string | null>(null)
 const format = ref<TagFormatOptions>({ spaces: true, escape: true })
 
+const activeGroup = computed(() => slotGroups.value.find((entry) => entry.group === slot.value.split(':')[0]))
 const searchable = computed(() => catalog.busy.value !== 'build' && (status.value?.state === 'ready' || status.value?.state === 'outdated'))
 const formatHint = computed(() =>
   t('tags.formatHint', {
@@ -73,7 +77,7 @@ async function search(more = false): Promise<void> {
   loading.value = true
   try {
     const offset = more ? items.value.length : 0
-    const page = await tagsApi.search({ q: query.value.trim(), category: category.value, sort: sort.value, favorites: favorites.value, min_posts: minPosts.value, offset }, request.signal)
+    const page = await tagsApi.search({ q: query.value.trim(), category: category.value, slot: slot.value, sort: sort.value, favorites: favorites.value, min_posts: minPosts.value, offset }, request.signal)
     items.value = more ? [...items.value, ...page.items] : page.items
     hasMore.value = page.hasMore
     error.value = null
@@ -96,7 +100,23 @@ watch(query, () => {
   timer = setTimeout(() => void search(), TAG_SEARCH_DEBOUNCE_MS)
 })
 // `searchable` turns true when the status arrives and again after a build: both start the list over.
-watch([category, sort, favorites, minPosts, searchable], () => void search())
+watch(category, () => {
+  slot.value = ''
+})
+watch([category, sort, favorites, minPosts, slot, searchable], () => void search())
+
+/** The groups of the category; without them the group rows stay hidden. */
+async function loadSlots(): Promise<void> {
+  if (!searchable.value) return
+  const wanted = category.value
+  try {
+    const groups = groupSlots(await tagsApi.slots(wanted))
+    if (wanted === category.value) slotGroups.value = groups
+  } catch {
+    slotGroups.value = []
+  }
+}
+watch([category, searchable], () => void loadSlots(), { immediate: true })
 
 function toggleSelected(name: string): void {
   selected.value = selected.value.includes(name) ? selected.value.filter((item) => item !== name) : [...selected.value, name]
@@ -124,7 +144,7 @@ async function toggleFavorite(item: TagItem): Promise<void> {
 useRefreshHandler({
   run: async () => {
     await catalog.load()
-    await search()
+    await Promise.all([search(), loadSlots()])
     const failed = catalog.error.value ?? error.value
     if (failed) throw new Error(failed)
   },
@@ -213,6 +233,52 @@ onBeforeUnmount(cancelPending)
                 <option v-for="value in TAG_MIN_POSTS" :key="value" :value="value">{{ value ? value.toLocaleString() : t('tags.minPosts.any') }}</option>
               </select>
             </label>
+          </div>
+
+          <div v-if="slotGroups.length" class="flex flex-col gap-1" role="group" :aria-label="t('tags.group')">
+            <div class="flex flex-wrap gap-1">
+              <button type="button" class="lm-chip phone:min-h-touch phone:px-3" :class="!slot ? 'lm-chip--active font-medium' : ''" :aria-pressed="!slot" data-testid="tag-group-all" @click="slot = ''">
+                {{ t('tags.group.all') }}
+              </button>
+              <button
+                v-for="entry in slotGroups"
+                :key="entry.group"
+                type="button"
+                class="lm-chip phone:min-h-touch phone:px-3"
+                :class="activeGroup === entry ? 'lm-chip--active font-medium' : ''"
+                :aria-pressed="activeGroup === entry"
+                :title="entry.count.toLocaleString()"
+                :data-testid="`tag-group-${entry.group}`"
+                @click="slot = entry.group"
+              >
+                {{ entry.label }}
+              </button>
+            </div>
+            <div v-if="activeGroup" class="flex flex-wrap gap-1">
+              <button
+                type="button"
+                class="lm-chip phone:min-h-touch phone:px-3"
+                :class="slot === activeGroup.group ? 'lm-chip--active font-medium' : ''"
+                :aria-pressed="slot === activeGroup.group"
+                :data-testid="`tag-slot-${activeGroup.group}`"
+                @click="slot = activeGroup.group"
+              >
+                {{ t('tags.group.allOf', { name: activeGroup.label.toLowerCase() }) }}
+              </button>
+              <button
+                v-for="entry in activeGroup.slots"
+                :key="entry.slot"
+                type="button"
+                class="lm-chip phone:min-h-touch phone:px-3"
+                :class="slot === entry.slot ? 'lm-chip--active font-medium' : ''"
+                :aria-pressed="slot === entry.slot"
+                :title="entry.count.toLocaleString()"
+                :data-testid="`tag-slot-${entry.slot}`"
+                @click="slot = entry.slot"
+              >
+                {{ entry.label }}
+              </button>
+            </div>
           </div>
         </div>
 

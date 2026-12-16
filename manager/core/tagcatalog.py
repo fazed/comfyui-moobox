@@ -26,6 +26,7 @@ FORMAT = 1
 NAME = "catalog.sqlite"
 CATEGORIES = ("general", "character", "copyright", "artist", "meta")
 MIN_POSTS = 50
+SLOT = re.compile(r"[a-z]+(:[a-z]+)?")
 DESCRIPTION_CAP = 600
 SUMMARY_CAP = 240
 BEST = 60
@@ -255,14 +256,14 @@ def quoted(word: str) -> str:
     return '"' + word.replace('"', '""') + '"'
 
 
-def ranked(connection: sqlite3.Connection, query: str, category: str, own: dict[str, set[str]], floor: int = 0) -> list[int]:
+def ranked(connection: sqlite3.Connection, query: str, category: str, own: dict[str, set[str]], floor: int = 0, slot: str = "") -> list[int]:
     """The ids of the tags that match the query, best first. Any word may match; the 300 best by bm25 and post count are then ordered by the share of
     the query words they hold, which is what brings the tag that matches the whole description above a popular tag that matches one word.
     `own` maps a tag name to the user's own search words for it. General tags with fewer posts than `floor` are left out, except the tag whose name is the query."""
     words = words_of(query)
     if not words:
         return []
-    scope, values = within(category, floor, "t.")
+    scope, values = within(category, floor, "t.", slot)
     terms = [quoted(word) for word in words]
     # A last word that matches nothing is still being typed: it then matches as the start of a word.
     if not connection.execute("SELECT 1 FROM tag_fts WHERE tag_fts MATCH ? LIMIT 1", (terms[-1],)).fetchone():
@@ -288,9 +289,12 @@ def ranked(connection: sqlite3.Connection, query: str, category: str, own: dict[
     return order
 
 
-def within(category: str, floor: int, prefix: str = "") -> tuple[str, tuple]:
-    """The SQL condition and its values for a category and a least post count. The post count says little about a character or an artist, so it limits general tags only."""
+def within(category: str, floor: int, prefix: str = "", slot: str = "") -> tuple[str, tuple]:
+    """The SQL condition and its values for a category, a taxonomy slot (`pose` or `pose:expression`) and a least post count. The post count says little about a character or an artist, so it limits general tags only."""
     scope, values = ("", ()) if category == "all" else (f" AND {prefix}category = ?", (category,))
+    if slot:
+        scope += f" AND ({prefix}slot = ? OR substr({prefix}slot, 1, ?) = ?)"
+        values += (slot, len(slot) + 1, f"{slot}:")
     return (f"{scope} AND ({prefix}category != 'general' OR {prefix}post_count >= ?)", (*values, floor)) if floor else (scope, values)
 
 
@@ -437,7 +441,7 @@ class TagCatalog:
         return await self.library.read(work)
 
     async def search(self, query) -> dict:
-        """The tags for `q` (an empty one lists the most used tags), of one category or `all`, by relevance, most posts (`popular`) or fewest posts (`rare`); `favorites=1` lists the user's favourites instead.
+        """The tags for `q` (an empty one lists the most used tags), of one category or `all` and optionally one taxonomy `slot` group, by relevance, most posts (`popular`) or fewest posts (`rare`); `favorites=1` lists the user's favourites instead.
         `min_posts` hides the general tags a model has seen too rarely to know; favourites and the tag named by `q` show anyway."""
         text = query.get("q", "").strip()
         category, sort, favorites = query.get("category", "general"), query.get("sort", "relevance"), query.get("favorites") == "1"
@@ -445,6 +449,9 @@ class TagCatalog:
             raise invalid(f"category must be all or one of {', '.join(CATEGORIES)}.")
         if sort not in ("relevance", "popular", "rare"):
             raise invalid("sort must be relevance, popular or rare.")
+        slot = query.get("slot", "")
+        if slot and not SLOT.fullmatch(slot):
+            raise invalid("slot must be a group such as pose or a slot such as pose:expression.")
         limit, offset, floor = number(query, "limit", 50, 1, MAX_LIMIT), number(query, "offset", 0, 0, 1 << 31), number(query, "min_posts", 0, 0, 1 << 31)
         notes = await self.notes()
 
@@ -452,18 +459,18 @@ class TagCatalog:
             connection = self.open()
             try:
                 if favorites:
-                    scope, values = within(category, 0)
+                    scope, values = within(category, 0, slot=slot)
                     names = [name for name, note in notes.items() if note["favorite"]]
                     rows = connection.execute(f"SELECT {COLUMNS} FROM tags WHERE name IN ({','.join('?' * len(names))}){scope} ORDER BY post_count DESC", (*names, *values)).fetchall()
                     wanted = terms_of(text)
                     rows = [row for row in rows if wanted <= terms_of(f"{row[0]} {row[4]} {notes[row[0]]['aliases']}")]
                     page, more = rows[offset:offset + limit], len(rows) > offset + limit
                 elif not text:
-                    scope, values = within(category, floor)
+                    scope, values = within(category, floor, slot=slot)
                     rows = connection.execute(f"SELECT {COLUMNS} FROM tags WHERE 1{scope} ORDER BY post_count {'ASC' if sort == 'rare' else 'DESC'} LIMIT ? OFFSET ?", (*values, limit + 1, offset)).fetchall()
                     page, more = rows[:limit], len(rows) > limit
                 else:
-                    ids = ranked(connection, text, category, {name: terms_of(note["aliases"]) for name, note in notes.items() if note["aliases"]}, floor)
+                    ids = ranked(connection, text, category, {name: terms_of(note["aliases"]) for name, note in notes.items() if note["aliases"]}, floor, slot)
                     rows = {row[0]: row[1:] for row in connection.execute(f"SELECT id, {COLUMNS} FROM tags WHERE id IN ({','.join(map(str, ids))})")}
                     if sort != "relevance":
                         # Only the best matches are ordered by posts: further down the words match ever more loosely.
@@ -474,6 +481,21 @@ class TagCatalog:
             finally:
                 connection.close()
         return await asyncio.to_thread(work)
+
+    async def slots(self, query) -> dict:
+        """The taxonomy slots (`group:subgroup`) with their tag counts, for one category or `all`; the tags without a slot are left out."""
+        category = query.get("category", "all")
+        if category != "all" and category not in CATEGORIES:
+            raise invalid(f"category must be all or one of {', '.join(CATEGORIES)}.")
+        scope, values = within(category, 0)
+
+        def work() -> list:
+            connection = self.open()
+            try:
+                return connection.execute(f"SELECT slot, count(*) FROM tags WHERE slot IS NOT NULL{scope} GROUP BY slot ORDER BY slot", values).fetchall()
+            finally:
+                connection.close()
+        return {"slots": [{"slot": slot, "count": count} for slot, count in await asyncio.to_thread(work)]}
 
     async def detail(self, name) -> dict:
         if not isinstance(name, str) or not name:

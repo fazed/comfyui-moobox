@@ -70,6 +70,34 @@ export interface TagNotes {
   aliases: string
 }
 
+/** A taxonomy slot as `group:subgroup` (`pose:expression`) with the number of tags in it. */
+export interface TagSlot {
+  slot: string
+  count: number
+}
+
+export interface TagSlotGroup {
+  group: string
+  label: string
+  count: number
+  slots: { slot: string; label: string; count: number }[]
+}
+
+const capitalized = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1)
+
+/** The slots as groups in the order the catalog gives them; labels are the capitalized taxonomy words. */
+export function groupSlots(slots: TagSlot[]): TagSlotGroup[] {
+  const groups = new Map<string, TagSlotGroup>()
+  for (const { slot, count } of slots) {
+    const [group, name] = slot.split(':')
+    const entry = groups.get(group) ?? { group, label: capitalized(group), count: 0, slots: [] }
+    entry.count += count
+    entry.slots.push({ slot, label: capitalized(name), count })
+    groups.set(group, entry)
+  }
+  return [...groups.values()]
+}
+
 export interface TagSearchParams {
   q: string
   category: TagCategory
@@ -78,6 +106,8 @@ export interface TagSearchParams {
   /** General tags with fewer posts are left out; 0 shows all. */
   min_posts: number
   offset: number
+  /** A taxonomy group (`clothing`) or one slot (`clothing:headwear`); empty or left out shows all. */
+  slot?: string
 }
 
 export interface TagFormatOptions {
@@ -100,8 +130,10 @@ export const tagsApi = {
   build: (downloadId: string) => request<{ success: boolean; message?: string }>('tag-catalog/build', { method: 'POST', query: { download_id: downloadId }, body: {} }),
   remove: () => request<{ success: boolean; message?: string }>('tag-catalog/remove', { method: 'POST', body: {} }),
   /** Answers 409 `no_catalog` when no catalog is ready. */
-  search: ({ favorites, min_posts, ...params }: TagSearchParams, signal?: AbortSignal) =>
-    request<{ items: TagItem[]; hasMore: boolean }>('tags/search', { query: { ...params, favorites: favorites ? 1 : undefined, min_posts: min_posts || undefined, limit: TAG_PAGE_SIZE }, signal }),
+  search: ({ favorites, min_posts, slot, ...params }: TagSearchParams, signal?: AbortSignal) =>
+    request<{ items: TagItem[]; hasMore: boolean }>('tags/search', { query: { ...params, favorites: favorites ? 1 : undefined, min_posts: min_posts || undefined, slot: slot || undefined, limit: TAG_PAGE_SIZE }, signal }),
+  /** The slots with tags in a category; answers 409 `no_catalog` when no catalog is ready. */
+  slots: async (category: TagCategory) => (await request<{ slots: TagSlot[] }>('tags/slots', { query: { category } })).slots,
   detail: async (name: string) => (await request<{ tag: TagDetail }>('tags/detail', { query: { name } })).tag,
   notes: async (body: { name: string; favorite?: boolean; note?: string; aliases?: string }) =>
     (await request<{ notes: TagNotes }>('tags/notes', { method: 'POST', body })).notes,
