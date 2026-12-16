@@ -347,6 +347,10 @@ looks like in the filter on the **Popular** tab and each hit shows a line of des
 "Searching names and descriptions" or "Searching names". Without a catalog, with MooBox LM switched off or when the search fails, the filter
 searches the names of the local list as before. The suggestions while you type always use the local list.
 
+With a catalog the **Popular** tab also has a **Group** list next to the filter. It limits the tags to one group of the catalog, such as
+clothing or poses ("All clothing"), or to one part of it ("Headwear"); each choice shows its number of tags. A group works with and without
+filter text, and is greyed out on **Most used**. Without a catalog or with MooBox LM switched off the list is not shown.
+
 ## LoRA loader details
 
 The loader always loads through ComfyUI's own LoRA loader and configured LoRA folders; it has no

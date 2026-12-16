@@ -60,9 +60,10 @@ Open MooBox LM with its button in ComfyUI's top bar, or go to your ComfyUI addre
 
 The **Tags** page finds a Danbooru tag when you only know what it looks like: type "hair covering one eye" and it shows `hair_over_one_eye` with its
 description. Select tags and copy them as a prompt, or press **Send to ComfyUI** (on a row, on the selection or in a tag's details) to add
-them to a tag or prompt node of the open workflow; tags the node already holds are not added twice. It needs a tag catalog, which the page downloads (about 145 MB from Hugging Face) and builds
+them to a tag or prompt node of the open workflow; tags the node already holds are not added twice. The **Group** chips narrow the list
+to one kind of tag, such as clothing or poses, and then to a part of it such as headwear. It needs a tag catalog, which the page downloads (about 145 MB from Hugging Face) and builds
 on your computer when you press **Download and build tag catalog**; searching happens locally and in English. With a catalog, the **Browse tags**
-window of the tag prompt nodes searches descriptions too.
+window of the tag prompt nodes searches descriptions too and gets the same groups as a **Group** list next to its filter.
 
 You do not need a second browser tab. MooBox LM shows inside ComfyUI in two ways, and the arrow next to the top bar button lets you
 pick one of them or a browser tab each time:
