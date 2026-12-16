@@ -2,6 +2,7 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { managerAvailable, managerFound } from "./bridge.js";
 import { glyph } from "./icons.js";
+import { followButtonSetting } from "./launcher.js";
 import { managerAppUrl } from "./modernui.js";
 import { EMPTY_STACK, isMissing, libraryStatus, readStack, snapshotOf, stackRows, strengthText, wordsOff } from "./stackstate.js";
 import { loraLabel } from "./state.js";
@@ -126,6 +127,7 @@ function stackWidget(node, name) {
       edit.href = `${managerAppUrl(import.meta.url)}stacks?open=${encodeURIComponent(state.id)}`;
       edit.target = "_blank";
       edit.rel = "noopener noreferrer";
+      followButtonSetting(edit);
       edit.title = `Edit ${state.name} in MooBox LM`;
       edit.setAttribute("aria-label", edit.title);
       edit.addEventListener("click", (event) => event.stopPropagation());

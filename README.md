@@ -84,7 +84,9 @@ compact layout) opens the current page in a tab of its own.
 
 The top bar button itself opens the overlay. Choose what it does under
 **Settings > MooBox > MooBox LM > The MooBox LM button opens**: **Overlay**, **Sidebar** or **New tab** (a browser tab, as before). The
-arrow next to the button always offers all three and marks the one the button uses. The commands **Toggle MooBox LM overlay** and
+arrow next to the button always offers all three and marks the one the button uses. Links to MooBox LM on nodes (a model's details,
+a LoRA's **Manager** and **Full details**, a stack's **Edit**) open the same way, on their page; a middle or Ctrl/Cmd click still gives a
+browser tab. The commands **Toggle MooBox LM overlay** and
 **Open MooBox LM in a new browser tab** can be given a key in ComfyUI's keybinding settings.
 
 If the panel stays empty behind a reverse proxy, the proxy forbids pages in a frame (`X-Frame-Options: DENY` or a

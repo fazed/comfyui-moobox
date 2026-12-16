@@ -17,14 +17,25 @@ export function managerMatches(models, name) {
 
 export async function openManagerPage() {
   const base = new URL("../../", import.meta.url);
-  const library = new URL("lm-ui/loras", base);
-  const name = new URLSearchParams(window.location.search).get("name");
-  if (!name) { window.location.replace(library.href); return; }
+  const query = new URLSearchParams(window.location.search);
+  // In the frame of the overlay or sidebar panel (embed=1) the web app opens in embed mode too, and every step replaces
+  // the frame's page so the history of the ComfyUI tab stays as it was.
+  const embed = query.get("embed") === "1";
+  const appUrl = (path) => {
+    const url = new URL(path, base);
+    if (embed) url.searchParams.set("embed", "1");
+    return url.href;
+  };
+  const library = appUrl("lm-ui/loras");
+  const name = query.get("name");
+  if (!name) { window.location.replace(library); return; }
   const status = document.getElementById("status");
   const choices = document.getElementById("choices");
-  document.getElementById("library").href = library.href;
+  const libraryLink = document.getElementById("library");
+  libraryLink.href = library;
+  if (embed) libraryLink.addEventListener("click", (event) => { event.preventDefault(); window.location.replace(library); });
   status.textContent = `Finding ${name} in MooBox…`;
-  const navigate = (model) => window.location.replace(new URL(modernLoraPath(model.file_path), base).href);
+  const navigate = (model) => window.location.replace(appUrl(modernLoraPath(model.file_path)));
   try {
     const params = new URLSearchParams({ search: modelKey(name).split("/").pop(), search_modelname: "false", page_size: "100", page: "1" });
     const models = [];

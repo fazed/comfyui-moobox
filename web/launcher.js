@@ -1,7 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { managerAvailable } from "./bridge.js";
-import { closeOverlay, embedUrl, mountPanel, toggleOverlay } from "./embedpanel.js";
+import { closeOverlay, embedLink, embedUrl, mountPanel, overlayAt, panelAt, toggleOverlay } from "./embedpanel.js";
 import { BUTTON_MODES, REOPEN_MODES, buttonMode, toggleMenu } from "./launchermenu.js";
 import { managerAppUrl } from "./modernui.js";
 import "./styles.js";
@@ -21,9 +21,10 @@ const openTab = () => window.open(managerAppUrl(import.meta.url), "_blank", "noo
 
 // A workflow the manager opens in this tab lands on the canvas behind the overlay, so the overlay makes way for it. The
 // listener exists only while the overlay is open.
+const overlayClosed = () => api.removeEventListener(OPEN_WORKFLOW, closeOverlay);
+
 function toggleOverlayHere() {
-  const opened = toggleOverlay(frameUrl(), keepApp(), () => api.removeEventListener(OPEN_WORKFLOW, closeOverlay));
-  if (opened) api.addEventListener(OPEN_WORKFLOW, closeOverlay);
+  if (toggleOverlay(frameUrl(), keepApp(), overlayClosed)) api.addEventListener(OPEN_WORKFLOW, closeOverlay);
 }
 
 // The sidebar panel sits behind an open overlay, so the overlay closes first.
@@ -40,6 +41,27 @@ const WAYS = {
 };
 const defaultMode = () => buttonMode(app.ui.settings.getSettingValue(BUTTON_SETTING));
 const openManager = () => WAYS[defaultMode()].run();
+
+// A link from a node to one page of MooBox LM (href: its lm-ui/ or open-manager.html address) opens the way the button
+// setting says: the overlay or the sidebar panel with a new frame at that page, or a browser tab.
+export function openManagerLink(href) {
+  const mode = defaultMode();
+  if (mode === "New tab") window.open(href, "_blank", "noopener");
+  else if (mode === "Sidebar") {
+    if (!panelAt(embedLink(href), frameUrl(), keepApp())) app.extensionManager.sidebarTab?.toggleSidebarTab?.(TAB);
+  } else if (overlayAt(embedLink(href), frameUrl(), keepApp(), overlayClosed)) api.addEventListener(OPEN_WORKFLOW, closeOverlay);
+}
+
+// An anchor to MooBox LM keeps its href for a middle, Ctrl, Cmd or Shift click and its menu; a plain click follows the
+// button setting. before runs first when the overlay or panel takes the click, for a dialog that would cover it.
+export function followButtonSetting(link, before) {
+  link.addEventListener("click", (event) => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || defaultMode() === "New tab") return;
+    event.preventDefault();
+    before?.();
+    openManagerLink(link.href);
+  });
+}
 
 // ComfyUI passes the click to an action bar button; without it the menu hangs below the action bar.
 function showOptions(event) {
@@ -90,7 +112,7 @@ app.registerExtension({
         name: "MooBox.Launcher.Button",
         settings: [{
           id: BUTTON_SETTING, category: ["MooBox", "MooBox LM", "Top bar button"], name: "The MooBox LM button opens",
-          tooltip: "Overlay shows the manager on top of the canvas, Sidebar shows it next to the canvas and New tab opens it in a browser tab of its own. The arrow next to the button always offers all three.",
+          tooltip: "Overlay shows the manager on top of the canvas, Sidebar shows it next to the canvas and New tab opens it in a browser tab of its own. Links to MooBox LM on nodes open the same way. The arrow next to the button always offers all three.",
           type: "combo", options: BUTTON_MODES, defaultValue: BUTTON_MODES[0],
         }, {
           id: REOPEN_SETTING, category: ["MooBox", "MooBox LM", "Reopening"], name: "When the overlay or sidebar panel opens again",

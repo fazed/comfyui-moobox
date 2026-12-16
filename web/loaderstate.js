@@ -83,14 +83,14 @@ export function entryLabel(value, folder) {
   return { ...entry, title, where: entry.folder === folder ? sub || folder : [entry.folder, sub].filter(Boolean).join(" / ") };
 }
 
-// The badge of a checkpoint by the parts read from its header; complete and unknown files get none.
-export function partsLabel(parts) {
+// The folder line of a saved checkpoint that Load Checkpoint no longer lists because its header lacks a part.
+export function missingReason(parts) {
   if (!parts || (parts.text_encoder && parts.vae)) return undefined;
-  if (!parts.text_encoder && !parts.vae) return { text: "Model only", hint: "This checkpoint holds only the diffusion model: load a text encoder with Load CLIP and a VAE with Load VAE, or use Load Combined." };
-  return parts.vae ? { text: "No text encoder", hint: "This checkpoint has no text encoder: load one with Load CLIP." } : { text: "No VAE", hint: "This checkpoint has no VAE: load one with Load VAE." };
+  const lacking = !parts.text_encoder && !parts.vae ? "No text encoder or VAE" : parts.vae ? "No text encoder" : "No VAE";
+  return `${lacking}: use the native Load Checkpoint`;
 }
 
-// Only complete checkpoints: names known to lack a part leave the list; the chosen value and unknown files stay.
-export function completeNames(names, parts, value) {
-  return names.filter((name) => name === value || !partsLabel(parts[name]));
+// The library file path of one combo name, for its page in MooBox LM.
+export function libraryFile(items, name) {
+  return (items || []).find((item) => item?.file_path && comboName(item, [name]))?.file_path;
 }

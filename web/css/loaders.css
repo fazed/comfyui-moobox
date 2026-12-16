@@ -1,16 +1,13 @@
 /* Nodes 2.0 lays the row out from its content: without the min-height, showing more widgets squeezes it. */
-.mb-model { flex-direction: row; align-items: center; gap: 4px; min-height: 48px; padding: 0; contain: layout; background: transparent; border: 0; border-radius: 0; }
+.mb-model { flex-direction: row; align-items: center; gap: 0; min-height: 48px; padding: 0; contain: layout; background: transparent; border: 0; border-radius: 0; }
 .mb-model-pick { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 1px 10px; flex: 1 1 auto; min-width: 0; height: 48px; padding: 3px 8px 3px 4px; text-align: left; background: var(--mb-field); }
 .mb-model-pick > .mb-thumb { width: 40px; height: 40px; }
-.mb-model-chevron { grid-column: -2; grid-row: 1 / 3; align-self: center; color: var(--mb-muted); }
-/* A checkpoint without a text encoder or VAE: the badge sits before the chevron, inside the fixed 48px row. */
-.mb-model-pick:has(> .mb-parts-badge:not([hidden])) { grid-template-columns: 40px minmax(0, 1fr) auto auto; }
-.mb-model-pick > .mb-parts-badge { grid-column: 3; grid-row: 1 / 3; align-self: center; }
-.mb-parts-badge { color: var(--mb-bad); background: color-mix(in srgb, var(--mb-bad) 14%, transparent); }
-.mb-result-badges { display: flex; gap: 4px; }
-.mb-model-complete { align-self: flex-start; }
+.mb-model-chevron { grid-column: 3; grid-row: 1 / 3; align-self: center; color: var(--mb-muted); }
 .mb-model[data-missing="true"] .mb-result-folder { color: var(--mb-accent); }
-.mb-model-browse { height: 48px; }
+.mb-model-browse { height: 48px; background: var(--mb-field); }
+/* The field and its buttons are one input group (.mb-joined) at the row's 48px; without a manager the field stands alone. */
+.mb-model.mb-joined > * { height: 48px; min-height: 48px; }
+.mb-model.mb-joined > :only-child { border-radius: var(--mb-r-s); }
 .mb-model-menu { gap: 6px; }
 .mb-model-list { display: flex; flex-direction: column; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .mb-quick-model { grid-template-columns: 40px minmax(0, 1fr) auto; }

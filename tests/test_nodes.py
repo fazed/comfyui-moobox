@@ -488,11 +488,6 @@ class PromptEncodeTests(unittest.TestCase):
         native.CLIPTextEncode.return_value.encode.assert_called_once_with("clip", "a woman")
         native.ConditioningZeroOut.return_value.zero_out.assert_called_once_with([["cond:a woman", {}]])
 
-    def test_missing_clip_names_the_model_only_checkpoint(self):
-        with self.assertRaisesRegex(ValueError, "No text encoder reached Prompt Encode.*Load CLIP.*Load Combined"):
-            pack.MooBoxPromptEncode.execute(None, "a woman", "text", "")
-        native.CLIPTextEncode.return_value.encode.assert_not_called()
-
     def test_empty_trigger_words_leave_no_trailing_comma(self):
         for words in (None, "", "  "):
             self.assertEqual(pack.MooBoxPromptEncode.execute("clip", "a woman ", "zero out", "", trigger_words=words).result[2], "a woman")

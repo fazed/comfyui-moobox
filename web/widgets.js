@@ -3,6 +3,7 @@ import { api } from "../../scripts/api.js";
 import { release } from "./autocomplete.js";
 import { managerAvailable, managerFound, registerLoraHandler } from "./bridge.js";
 import { glyph } from "./icons.js";
+import { followButtonSetting } from "./launcher.js";
 import { STACK_MODES, skippedNote, stackRows } from "./stackstate.js";
 import { activeWords, addLora, addWords, allWords, blockGroups, blurred, filterCount, filterLabel, folderRows, hidden, indexItems, infoTabs, levelOf, libraryRows, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, nsfwLevels, nsfwPolicy, parentFolder, pickerRows, pickLora, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, sfwIndex, splitWords, triggerOutput } from "./state.js";
 import "./styles.js";
@@ -60,6 +61,8 @@ function managerLink(name, text = "Manager") {
   link.href = url.href;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
+  // The overlay or the sidebar panel would sit beside or under an open popover or Quick Pick.
+  followButtonSetting(link, () => { closePopover(); quickPick?.close(); });
   link.title = name ? `Open ${name} in MooBox` : "Open MooBox";
   link.setAttribute("aria-label", link.title);
   link.addEventListener("click", (event) => event.stopPropagation());

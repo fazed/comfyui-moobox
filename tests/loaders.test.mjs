@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CHECKPOINT_ENTRY, comboName, comboOptions, completeNames, entryLabel, folderView, matchNames, modelEntry, modelRows, partsLabel, recentRows, rememberModel, searchRows } from '../web/loaderstate.js';
+import { CHECKPOINT_ENTRY, comboName, comboOptions, entryLabel, folderView, libraryFile, matchNames, missingReason, modelEntry, modelRows, recentRows, rememberModel, searchRows } from '../web/loaderstate.js';
 
 const names = ['flat.safetensors', 'Family\\one\\Alpha.safetensors', 'Family\\one\\Beta.safetensors', 'Family\\two\\Gamma.safetensors', 'SDXL/Pony.ckpt'];
 
@@ -70,16 +70,24 @@ test('Load Combined values point to a diffusion model or, after the prefix, a ch
   assert.equal(entryLabel('flat.safetensors', 'checkpoints').where, 'checkpoints');
 });
 
-test('checkpoint badges and the complete-only filter follow the parts read from the header', () => {
-  assert.equal(partsLabel(undefined), undefined);
-  assert.equal(partsLabel({ text_encoder: true, vae: true }), undefined);
-  assert.equal(partsLabel({ text_encoder: false, vae: false }).text, 'Model only');
-  assert.match(partsLabel({ text_encoder: false, vae: true }).hint, /no text encoder: load one with Load CLIP/);
-  assert.equal(partsLabel({ text_encoder: false, vae: true }).text, 'No text encoder');
-  assert.equal(partsLabel({ text_encoder: true, vae: false }).text, 'No VAE');
-  const parts = { 'full.safetensors': { text_encoder: true, vae: true }, 'model.safetensors': { text_encoder: false, vae: false }, 'novae.safetensors': { text_encoder: true, vae: false } };
-  const all = ['full.safetensors', 'model.safetensors', 'novae.safetensors', 'old.ckpt'];
-  assert.deepEqual(completeNames(all, parts, ''), ['full.safetensors', 'old.ckpt']);
-  assert.deepEqual(completeNames(all, parts, 'model.safetensors'), ['full.safetensors', 'model.safetensors', 'old.ckpt']);
-  assert.deepEqual(completeNames(all, {}, ''), all);
+test('a saved checkpoint outside the list says which part it lacks', () => {
+  assert.equal(missingReason(null), undefined);
+  assert.equal(missingReason(undefined), undefined);
+  assert.equal(missingReason({ text_encoder: true, vae: true }), undefined);
+  assert.equal(missingReason({ text_encoder: false, vae: false }), 'No text encoder or VAE: use the native Load Checkpoint');
+  assert.equal(missingReason({ text_encoder: false, vae: true }), 'No text encoder: use the native Load Checkpoint');
+  assert.equal(missingReason({ text_encoder: true, vae: false }), 'No VAE: use the native Load Checkpoint');
+});
+
+test('the details button finds the library file of the chosen name', () => {
+  const items = [
+    null,
+    { folder: 'Family/one', file_path: 'D:/m/Family/one/Alpha.safetensors' },
+    { folder: 'Anima', file_path: '/m/checkpoints/Anima/a.safetensors' },
+    { folder: '', model_name: 'no path' },
+  ];
+  assert.equal(libraryFile(items, 'Family\\one\\Alpha.safetensors'), 'D:/m/Family/one/Alpha.safetensors');
+  assert.equal(libraryFile(items, modelEntry('checkpoints:Anima/a.safetensors', 'diffusion_models').name), '/m/checkpoints/Anima/a.safetensors');
+  assert.equal(libraryFile(items, 'new.safetensors'), undefined);
+  assert.equal(libraryFile(undefined, 'new.safetensors'), undefined);
 });

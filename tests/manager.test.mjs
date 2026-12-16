@@ -21,7 +21,7 @@ test('manager navigation matches exact filenames and folder boundaries', () => {
 // Runs openManagerPage() of web/manager.js as open-manager.html does, with a fake page and fetch.
 async function openPage(search, fetch) {
   const replaced = [];
-  const elements = Object.fromEntries(['status', 'choices', 'library'].map((id) => [id, { id, textContent: '', href: '', children: [], append(...items) { this.children.push(...items); } }]));
+  const elements = Object.fromEntries(['status', 'choices', 'library'].map((id) => [id, { id, textContent: '', href: '', children: [], listeners: {}, append(...items) { this.children.push(...items); }, addEventListener(type, listener) { this.listeners[type] = listener; } }]));
   const document = {
     getElementById: (id) => elements[id],
     createElement: () => ({ listeners: {}, addEventListener(type, listener) { this.listeners[type] = listener; } }),
@@ -52,6 +52,20 @@ test('one match goes to the web app with the file path; no hash is needed', asyn
   const { replaced, elements } = await openPage('?name=art%5Calpha.safetensors', listing([{ file_name: 'alpha', folder: 'art', file_path: 'C:\\models\\art\\alpha.safetensors' }]));
   assert.deepEqual(replaced, [`${ROOT}lm-ui/loras?open=C%3A%2Fmodels%2Fart%2Falpha.safetensors`]);
   assert.equal(elements.library.href, `${ROOT}lm-ui/loras`);
+});
+
+test('in the frame of the overlay or sidebar panel every address keeps embed=1 and the library link replaces the page', async () => {
+  const { replaced, elements } = await openPage('?name=alpha&embed=1', listing([{ file_name: 'alpha', folder: 'art', file_path: 'C:/m/art/alpha.safetensors' }]));
+  assert.deepEqual(replaced, [`${ROOT}lm-ui/loras?open=C%3A%2Fm%2Fart%2Falpha.safetensors&embed=1`]);
+  assert.equal(elements.library.href, `${ROOT}lm-ui/loras?embed=1`);
+  let prevented = false;
+  elements.library.listeners.click({ preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(replaced.at(-1), `${ROOT}lm-ui/loras?embed=1`);
+  assert.deepEqual((await openPage('?embed=1', async () => assert.fail('no request'))).replaced, [`${ROOT}lm-ui/loras?embed=1`]);
+  // Outside a frame the library link is a plain link.
+  const plain = await openPage('?name=alpha', listing([{ file_name: 'alpha', folder: 'art', file_path: 'C:/m/art/alpha.safetensors' }]));
+  assert.deepEqual(plain.elements.library.listeners, {});
 });
 
 test('several matches offer a choice, none says the LoRA is not indexed', async () => {

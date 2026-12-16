@@ -105,8 +105,8 @@ These come from bugs we already had. Check them before you start and again befor
 - Do side effects such as advancing a seed only after ComfyUI accepted the prompt. A rejected prompt (HTTP 400) must change nothing.
 - Think about every route into a node: the editor, the API without the frontend, bypassed or muted nodes, pasted and cloned nodes, undo and redo, workflows saved by an older version.
 - Do not reject user input that the downstream node can use; only refuse what would break it.
-- A file in `models/checkpoints` may hold only the diffusion model (most Anima files). Load Checkpoint then outputs CLIP and VAE as `None` and the
-  next node fails with the native "clip input is invalid: None". A node that takes CLIP or VAE checks for `None` and names the loader to add (Prompt Encode, `test_missing_clip_names_the_model_only_checkpoint`).
+- A file in `models/checkpoints` may hold only the diffusion model (most Anima files); Load Checkpoint then outputs CLIP and VAE as `None` and the next node
+  fails with "clip input is invalid: None". The MooBox loaders therefore list checkpoints by what their header holds (`checkpoint_options`, `unet_options` in `loaders.py`, tested in `test_loaders.py`).
 - The minimum height of a DOM widget counts every line it draws, headings included (`listLines` in `web/groupstate.js`). When the content changes, only grow the node to `computeSize()`; setting it back to that size throws away the height the user chose.
 
 **Performance**

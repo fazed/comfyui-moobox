@@ -4,7 +4,8 @@
 // the other with moveBefore, which keeps the app in it running. When both are closed the frame is removed or, with keep,
 // parked off screen in a holder on the body, so the next opening finds the app as it was left. The app pauses its
 // refreshing while its frame is off screen (ui/src/utils/embed.ts). A browser without moveBefore cannot move a frame
-// without reloading it: there every opening makes a new frame, and the app itself opens its last page again.
+// without reloading it: there every opening makes a new frame, and the app itself opens its last page again. A link to
+// one page of the app (overlayAt, panelAt) replaces the frame, on show or parked, by a new one at that page.
 import { glyph } from "./icons.js";
 
 const TITLE = "MooBox LM";
@@ -14,14 +15,23 @@ const TITLE = "MooBox LM";
 // page instead of the last one.
 export const embedUrl = (moduleUrl, fresh) => new URL(`../../lm-ui/?embed=1${fresh ? "&fresh=1" : ""}`, moduleUrl).href;
 
+// The address of a link to MooBox LM (an lm-ui/ page or open-manager.html) as a frame shows it.
+export function embedLink(href) {
+  const url = new URL(href);
+  url.searchParams.set("embed", "1");
+  return url.href;
+}
+
 let frame = null;
 // The holder of a parked frame; it exists only while it holds one.
 let park = null;
+// The address the next showing gives a new frame, from a link to one page of the app.
+let page = null;
 
 // Puts the frame in host. A frame that is on show elsewhere moves there, a parked one only with keep; otherwise, and
 // when host is not part of the page, where nothing can move to, host gets a new frame.
 function showFrame(host, url, keep) {
-  if (frame?.isConnected && host.isConnected && host.moveBefore && (keep || !park)) {
+  if (!page && frame?.isConnected && host.isConnected && host.moveBefore && (keep || !park)) {
     host.moveBefore(frame, null);
     frame.style.width = frame.style.height = "";
   } else {
@@ -29,9 +39,10 @@ function showFrame(host, url, keep) {
     frame = document.createElement("iframe");
     frame.className = "mb-embed-frame";
     frame.title = TITLE;
-    frame.src = url;
+    frame.src = page ?? url;
     host.append(frame);
   }
+  page = null;
   park?.remove();
   park = null;
 }
@@ -59,6 +70,16 @@ function hideFrame(host, keep) {
 // container over just before it puts it in the page, so the frame follows once that has happened. Returns what closes
 // the panel.
 let panel = null;
+
+// Shows the frame at link in the open panel and returns true, or keeps link for the panel that opens next and returns
+// false. An open overlay closes first, so the panel is what shows the page.
+export function panelAt(link, url, keep) {
+  closeOverlay();
+  page = link;
+  if (!panel?.root.isConnected) return false;
+  showFrame(panel.root, url, keep);
+  return true;
+}
 
 export function mountPanel(el, url, keep) {
   if (panel?.el === el && panel.root.parentNode === el) return panel.remove;
@@ -134,7 +155,7 @@ export function toggleOverlay(url, keep, onClose) {
   const onPress = (event) => {
     if (event.target === backdrop) close();
   };
-  const instance = { close };
+  const instance = { close, show: () => showFrame(dialog, url, keep) };
   function close() {
     if (overlay !== instance) return;
     overlay = null;
@@ -155,4 +176,13 @@ export function toggleOverlay(url, keep, onClose) {
   showFrame(dialog, url, keep);
   closeButton.focus();
   return true;
+}
+
+// Shows the overlay with a new frame at link: an open overlay stays and only gets the new frame. Returns whether the
+// overlay opened now, like toggleOverlay.
+export function overlayAt(link, url, keep, onClose) {
+  page = link;
+  if (!overlay) return toggleOverlay(url, keep, onClose);
+  overlay.show();
+  return false;
 }

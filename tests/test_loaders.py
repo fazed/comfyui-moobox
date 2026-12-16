@@ -106,26 +106,26 @@ class ModelFilesTests(unittest.TestCase):
         }
         for name, keys in files.items():
             write_model(name, keys)
-        paths.get_filename_list.return_value = [*files, "broken.safetensors", "old.ckpt", "gone.safetensors"]
-        self.assertEqual(loaders.checkpoints_parts(), {
-            "sdxl.safetensors": {"text_encoder": True, "vae": True},
-            "sd15.safetensors": {"text_encoder": True, "vae": True},
-            "bundled.safetensors": {"text_encoder": True, "vae": True},
-            "te_only.safetensors": {"text_encoder": True, "vae": False},
-            "vae_only.safetensors": {"text_encoder": False, "vae": True},
-            "net.safetensors": {"text_encoder": False, "vae": False},
-            "bare.safetensors": {"text_encoder": False, "vae": False},
-            "sam3.safetensors": {"text_encoder": True, "vae": False},
+        # gone.safetensors is listed but deleted before its header is read: unknown, never an error.
+        list_folders(diffusion_models=["u.safetensors"], checkpoints=[*files, "broken.safetensors", "old.ckpt", "gone.safetensors"])
+        self.assertEqual({name: (info["text_encoder"], info["vae"]) for name in files if (info := loaders.checkpoint_info(name))}, {
+            "sdxl.safetensors": (True, True), "sd15.safetensors": (True, True), "bundled.safetensors": (True, True),
+            "te_only.safetensors": (True, False), "vae_only.safetensors": (False, True),
+            "net.safetensors": (False, False), "bare.safetensors": (False, False), "sam3.safetensors": (True, False),
         })
+        self.assertIsNone(loaders.checkpoint_info("gone.safetensors"))
+        # Load Checkpoint: complete and unknown files; Load Combined: the checkpoints without a text encoder, after the diffusion models.
+        self.assertEqual(loaders.checkpoint_options(), ["sdxl.safetensors", "sd15.safetensors", "bundled.safetensors", "broken.safetensors", "old.ckpt", "gone.safetensors"])
+        self.assertEqual(loaders.unet_options(), ["u.safetensors", "checkpoints:vae_only.safetensors", "checkpoints:net.safetensors", "checkpoints:bare.safetensors"])
 
     def test_parts_are_cached_until_the_file_changes(self):
         write_model("ckpt.safetensors", [BLOCK])
-        paths.get_filename_list.return_value = ["ckpt.safetensors"]
-        self.assertEqual(loaders.checkpoints_parts(), {"ckpt.safetensors": {"text_encoder": False, "vae": False}})
-        self.assertEqual(loaders.checkpoints_parts(), {"ckpt.safetensors": {"text_encoder": False, "vae": False}})
+        list_folders(diffusion_models=[], checkpoints=["ckpt.safetensors"])
+        self.assertEqual((loaders.checkpoint_options(), loaders.unet_options()), ([], ["checkpoints:ckpt.safetensors"]))
+        self.assertEqual((loaders.checkpoint_options(), loaders.unet_options()), ([], ["checkpoints:ckpt.safetensors"]))
         self.assertEqual(self.header.call_count, 1)
         write_model("ckpt.safetensors", [BLOCK, "vae.decoder.weight", "text_encoders.qwen.weight"])
-        self.assertEqual(loaders.checkpoints_parts(), {"ckpt.safetensors": {"text_encoder": True, "vae": True}})
+        self.assertEqual((loaders.checkpoint_options(), loaders.unet_options()), (["ckpt.safetensors"], []))
         self.assertEqual(self.header.call_count, 2)
 
     def test_unknown_files_have_no_parts(self):
@@ -135,7 +135,7 @@ class ModelFilesTests(unittest.TestCase):
 
     def test_combined_names_resolve_in_both_folders(self):
         list_folders(diffusion_models=["cosmos.safetensors", "checkpoints:odd.safetensors"], checkpoints=["anima.safetensors", "odd.safetensors"])
-        self.assertEqual(loaders.unet_options(), ["cosmos.safetensors", "checkpoints:odd.safetensors", "checkpoints:anima.safetensors", "checkpoints:odd.safetensors"])
+        self.assertEqual(loaders.unet_options(), ["cosmos.safetensors", "checkpoints:odd.safetensors", "checkpoints:anima.safetensors"])
         self.assertEqual(loaders.checkpoint_entry("checkpoints:anima.safetensors"), "anima.safetensors")
         self.assertIsNone(loaders.checkpoint_entry("cosmos.safetensors"))
         # An old diffusion_models value keeps its meaning, even one that starts with the prefix.

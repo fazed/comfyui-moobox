@@ -192,7 +192,7 @@ async function launcher({ found = true, mode, reopen } = {}) {
   registered[0].setup();
   await new Promise((resolve) => setTimeout(resolve, 0));
   const [main, options] = registered[1]?.actionBarButtons ?? [];
-  return { app, registered, tabs, opened, apiListeners, toggled, menu, main, options };
+  return { app, registered, tabs, opened, apiListeners, toggled, menu, main, options, exports: module.namespace };
 }
 
 test('without the manager there is no button, panel, command or setting', async () => {
@@ -399,4 +399,74 @@ test('with the setting on "Start on the home page" a closed overlay or panel lea
   tabs[0].destroy();
   assert.deepEqual(document.body.children, [el]);
   assert.equal(el.children.length, 0);
+});
+
+const LINK = 'http://127.0.0.1:8188/lm-ui/checkpoints?open=%2Fm%2Fa.safetensors';
+const EMBEDDED = `${LINK}&embed=1`;
+
+test('a link opens the overlay on its page, an open overlay only gets the new frame, and an opened workflow still closes it', async () => {
+  for (const mode of ['Overlay', undefined]) {
+    const { exports, apiListeners, opened, toggled } = await launcher({ mode });
+    exports.openManagerLink(LINK);
+    assert.equal(overlayOpen(), true);
+    assert.deepEqual(frames(document.body).map((frame) => frame.src), [EMBEDDED]);
+    exports.openManagerLink(`${LINK}x`);
+    assert.equal(overlayOpen(), true);
+    assert.deepEqual(frames(document.body).map((frame) => frame.src), [`${LINK}x&embed=1`]);
+    assert.equal(apiListeners.length, 1);
+    apiListeners[0].listener({});
+    assert.equal(overlayOpen(), false);
+    assert.equal(apiListeners.length + opened.length + toggled.length, 0);
+  }
+});
+
+test('a link in Sidebar mode opens the sidebar tab on its page, or shows the page in the open panel', async () => {
+  const { exports, tabs, toggled, opened } = await launcher({ mode: 'Sidebar', reopen: 'Start on the home page' });
+  exports.openManagerLink(LINK);
+  assert.deepEqual(toggled, ['moobox-lm']);
+  const el = document.createElement('div');
+  document.body.append(el);
+  tabs[0].render(el);
+  assert.deepEqual(frames(el).map((frame) => frame.src), [EMBEDDED]);
+  exports.openManagerLink(`${LINK}x`);
+  assert.deepEqual(toggled, ['moobox-lm']);
+  assert.deepEqual(frames(document.body).map((frame) => frame.src), [`${LINK}x&embed=1`]);
+  assert.equal(opened.length, 0);
+  tabs[0].destroy();
+  assert.equal(frames(document.body).length, 0);
+});
+
+test('a link in New tab mode opens a browser tab and leaves the canvas alone', async () => {
+  const { exports, opened, toggled, apiListeners } = await launcher({ mode: 'New tab' });
+  exports.openManagerLink(LINK);
+  assert.deepEqual(opened, [[LINK, '_blank', 'noopener']]);
+  assert.equal(overlayOpen(), false);
+  assert.equal(frames(document.body).length + toggled.length + apiListeners.length, 0);
+});
+
+test('an anchor keeps its tab for modified clicks and in New tab mode; a plain click follows the setting', async () => {
+  const click = (link, event = {}) => {
+    let prevented = false;
+    link.dispatch('click', { button: 0, ...event, preventDefault: () => { prevented = true; } });
+    return prevented;
+  };
+  const { exports, opened } = await launcher();
+  const link = document.createElement('a');
+  link.href = LINK;
+  const before = [];
+  exports.followButtonSetting(link, () => before.push('closed'));
+  assert.equal(link.listeners.length, 1);
+  for (const modified of [{ button: 1 }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }]) assert.equal(click(link, modified), false);
+  assert.equal(overlayOpen(), false);
+  assert.equal(click(link), true);
+  assert.deepEqual(before, ['closed']);
+  assert.deepEqual(frames(document.body).map((frame) => frame.src), [EMBEDDED]);
+  assert.equal(opened.length, 0);
+  closeOverlay();
+  const tab = await launcher({ mode: 'New tab' });
+  const plain = document.createElement('a');
+  plain.href = LINK;
+  tab.exports.followButtonSetting(plain);
+  assert.equal(click(plain), false);
+  assert.equal(overlayOpen(), false);
 });

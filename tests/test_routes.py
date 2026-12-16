@@ -43,7 +43,7 @@ pack_nodes.tag_categories = Mock(return_value={"wlop": 1, "hatsune_miku": 4})
 pack_loaders = types.ModuleType("moobox_routes_pack.loaders")
 pack_loaders.model_path = Mock()
 pack_loaders.anima_model = Mock()
-pack_loaders.checkpoints_parts = Mock()
+pack_loaders.header_info = Mock()
 modules = {"moobox_routes_pack": package, "comfy": comfy, "comfy.utils": utils, "comfy.model_management": management, "torch": torch,
            "folder_paths": paths, "server": server,
            "moobox_routes_pack.jobs": jobs, "moobox_routes_pack.nodes": pack_nodes, "moobox_routes_pack.loaders": pack_loaders}
@@ -303,10 +303,15 @@ class ModelRouteTests(unittest.TestCase):
         with self.assertRaises(web.HTTPBadRequest):
             asyncio.run(routes.model_family(types.SimpleNamespace(query={"name": "x"})))
 
-    def test_parts_answer_for_the_whole_checkpoints_folder(self):
-        parts = {"anima.safetensors": {"text_encoder": False, "vae": False}, "sdxl.safetensors": {"text_encoder": True, "vae": True}}
-        pack_loaders.checkpoints_parts.return_value = parts
-        self.assertEqual(json.loads(asyncio.run(routes.model_parts(None)).text), parts)
+    def test_parts_answer_for_one_listed_checkpoint(self):
+        pack_loaders.model_path.side_effect = lambda folder, name: f"/m/{folder}/{name}"
+        pack_loaders.header_info.side_effect = {"/m/checkpoints/anima.safetensors": {"anima": True, "text_encoder": False, "vae": True}}.get
+        parts = lambda name: json.loads(asyncio.run(routes.model_parts(types.SimpleNamespace(query={"name": name}))).text)
+        self.assertEqual(parts("anima.safetensors"), {"text_encoder": False, "vae": True})
+        self.assertIsNone(parts("old.ckpt"))
+        pack_loaders.model_path.side_effect = ValueError("Not in the model list: x")
+        with self.assertRaises(web.HTTPBadRequest):
+            parts("x")
 
 class SystemRouteTests(unittest.TestCase):
     def system(self, device):

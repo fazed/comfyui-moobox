@@ -33,10 +33,6 @@ WEIGHT_DTYPES = {
 }
 
 
-def unet_options() -> list[str]:
-    return folder_paths.get_filename_list("diffusion_models") + [CHECKPOINT_ENTRY + name for name in folder_paths.get_filename_list("checkpoints")]
-
-
 def checkpoint_entry(name: str) -> str | None:
     """The checkpoints name of a Load Combined value, or None for a diffusion_models name (which wins if it also starts with the prefix)."""
     if name.startswith(CHECKPOINT_ENTRY) and name not in folder_paths.get_filename_list("diffusion_models"):
@@ -76,17 +72,23 @@ def anima_model(name: str) -> bool:
     return info is not None and info["anima"]
 
 
-def checkpoints_parts() -> dict[str, dict[str, bool]]:
-    """The text encoder and VAE of every checkpoint whose header could be read."""
-    parts = {}
-    for name in folder_paths.get_filename_list("checkpoints"):
-        try:
-            info = header_info(folder_paths.get_full_path_or_raise("checkpoints", name))
-        except OSError:
-            continue
-        if info is not None:
-            parts[name] = {"text_encoder": info["text_encoder"], "vae": info["vae"]}
-    return parts
+def checkpoint_info(name: str) -> dict | None:
+    """header_info of a listed checkpoint; a file that vanished since the listing counts as unknown."""
+    try:
+        return header_info(folder_paths.get_full_path_or_raise("checkpoints", name))
+    except OSError:
+        return None
+
+
+def checkpoint_options() -> list[str]:
+    """Load Checkpoint lists the checkpoints with a text encoder and a VAE, and the files whose header says nothing."""
+    return [name for name in folder_paths.get_filename_list("checkpoints") if (info := checkpoint_info(name)) is None or (info["text_encoder"] and info["vae"])]
+
+
+def unet_options() -> list[str]:
+    """Load Combined lists the diffusion models and, after them, the checkpoints without a text encoder."""
+    checkpoints = [name for name in folder_paths.get_filename_list("checkpoints") if (info := checkpoint_info(name)) is not None and not info["text_encoder"]]
+    return folder_paths.get_filename_list("diffusion_models") + [CHECKPOINT_ENTRY + name for name in checkpoints]
 
 
 class MooBoxCheckpointLoader(io.ComfyNode):
@@ -96,8 +98,8 @@ class MooBoxCheckpointLoader(io.ComfyNode):
             node_id="MooBoxCheckpointLoader",
             display_name="Load Checkpoint (MooBox)",
             category="MooBox/Loaders",
-            description="Load Checkpoint with a preview of each checkpoint in the list.",
-            inputs=[io.Combo.Input("ckpt_name", options=folder_paths.get_filename_list("checkpoints"), tooltip="The name of the checkpoint (model) to load.",
+            description="Load Checkpoint with a preview of each checkpoint in the list. Only checkpoints with a text encoder and a VAE are listed.",
+            inputs=[io.Combo.Input("ckpt_name", options=checkpoint_options(), tooltip="The name of the checkpoint (model) to load.",
                                    extra_dict={"widgetType": "MOOBOX_MODEL", "modelFolder": "checkpoints"})],
             outputs=[io.Model.Output("MODEL"), io.Clip.Output("CLIP"), io.Vae.Output("VAE")],
         )
@@ -134,7 +136,7 @@ class MooBoxCombinedLoader(io.ComfyNode):
             node_id="MooBoxCombinedLoader",
             display_name="Load Combined (MooBox)",
             category="MooBox/Loaders",
-            description="Load Diffusion Model, Load CLIP and Load VAE in one node. The model list also holds the checkpoints, of which only the diffusion model is loaded. An Anima model also gets Model Sampling AuraFlow with shift and sampling.",
+            description="Load Diffusion Model, Load CLIP and Load VAE in one node. The model list also holds the checkpoints without a text encoder, of which only the diffusion model is loaded. An Anima model also gets Model Sampling AuraFlow with shift and sampling.",
             inputs=[
                 io.Combo.Input("unet_name", options=unet_options(), extra_dict={"widgetType": "MOOBOX_MODEL", "modelFolder": "diffusion_models"}),
                 io.Combo.Input("weight_dtype", options=nodes.UNETLoader.INPUT_TYPES()["required"]["weight_dtype"][0], advanced=True),

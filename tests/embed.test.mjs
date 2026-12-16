@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, test } from 'node:test';
 import { attached, createDocument, Element, find, frames } from './dom_support.mjs';
-import { closeOverlay, embedUrl, mountPanel, overlayOpen, toggleOverlay } from '../web/embedpanel.js';
+import { closeOverlay, embedLink, embedUrl, mountPanel, overlayAt, overlayOpen, panelAt, toggleOverlay } from '../web/embedpanel.js';
 
 const MODULE = 'http://127.0.0.1:8188/extensions/comfyui-moobox/launcher.js';
 const URL_ROOT = 'http://127.0.0.1:8188/lm-ui/?embed=1';
@@ -361,4 +361,80 @@ test('the focus is not sent to an opener that left the page', () => {
 test('the panel and the overlay start no timer and no document or window listener', async () => {
   const source = await readFile(new URL('../web/embedpanel.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /setInterval|setTimeout|document\.addEventListener|window\.addEventListener/);
+});
+
+const PAGE = 'http://127.0.0.1:8188/lm-ui/checkpoints?open=%2Fm%2Fa.safetensors&embed=1';
+
+test('a link to MooBox LM gets the embed flag and keeps its own page and query', () => {
+  assert.equal(embedLink('http://127.0.0.1:8188/lm-ui/checkpoints?open=%2Fm%2Fa.safetensors'), PAGE);
+  assert.equal(embedLink('https://example.test/comfy/lm-ui/stacks?open=7'), 'https://example.test/comfy/lm-ui/stacks?open=7&embed=1');
+  assert.equal(embedLink('http://127.0.0.1:8188/extensions/comfyui-moobox/open-manager.html?name=a%5Cb.safetensors'), 'http://127.0.0.1:8188/extensions/comfyui-moobox/open-manager.html?name=a%5Cb.safetensors&embed=1');
+});
+
+for (const keep of [true, false]) {
+  test(`${keep ? 'keep' : 'no keep'}: a link opens the overlay on a new frame at its page; an open overlay only gets the new frame`, () => {
+    const closed = [];
+    assert.equal(overlayAt(PAGE, URL_ROOT, keep, () => closed.push('closed')), true);
+    const [first] = frames(document.body);
+    assert.equal(first.src, PAGE);
+    assert.equal(overlayAt(`${PAGE}#2`, URL_ROOT, keep), false);
+    assert.equal(overlayOpen(), true);
+    const [second] = frames(document.body);
+    assert.equal(frames(document.body).length, 1);
+    assert.equal(second.src, `${PAGE}#2`);
+    assert.equal(first.isConnected, false);
+    closeOverlay();
+    assert.deepEqual(closed, ['closed']);
+    assert.equal(attached(document.body), 0);
+    // The button opens the app as that frame left it (keep) or anew; a link does not stay pending.
+    toggleOverlay(URL_ROOT, keep);
+    assert.deepEqual(frames(document.body).map((frame) => frame === second || frame.src), keep ? [true] : [URL_ROOT]);
+    closeOverlay();
+    // Opening without keep drops the frame, so no later test finds it.
+    toggleOverlay(URL_ROOT, false);
+  });
+}
+
+test('keep: a link replaces a parked frame, and the parked holder goes with it', () => {
+  toggleOverlay(URL_ROOT, true);
+  const [parked] = frames(document.body);
+  closeOverlay();
+  assert.equal(parks().length, 1);
+  overlayAt(PAGE, URL_ROOT, true);
+  assert.equal(parks().length, 0);
+  assert.equal(parked.isConnected, false);
+  assert.deepEqual(frames(document.body).map((frame) => frame.src), [PAGE]);
+  closeOverlay();
+  toggleOverlay(URL_ROOT, false);
+});
+
+// These leave no frame behind: a later test must not get one at the link's page.
+test('a link opens the open sidebar panel on a new frame at its page and closes an overlay first', () => {
+  const el = container();
+  const remove = mountPanel(el, URL_ROOT, false);
+  toggleOverlay(URL_ROOT, false);
+  assert.equal(panelAt(PAGE, URL_ROOT, false), true);
+  assert.equal(overlayOpen(), false);
+  assert.deepEqual(frames(document.body).map((frame) => frame.src), [PAGE]);
+  assert.deepEqual(frames(el).map((frame) => frame.src), [PAGE]);
+  remove();
+  assert.equal(frames(document.body).length, 0);
+});
+
+test('without an open panel a link waits for the panel that mounts next', () => {
+  assert.equal(panelAt(PAGE, URL_ROOT, false), false);
+  const el = container();
+  const remove = mountPanel(el, URL_ROOT, false);
+  assert.deepEqual(frames(el).map((frame) => frame.src), [PAGE]);
+  remove();
+});
+
+test('without moveBefore a link still gives exactly one frame at its page', () => {
+  withoutMoveBefore(() => {
+    toggleOverlay(URL_ROOT, true);
+    overlayAt(PAGE, URL_ROOT, true);
+    assert.deepEqual(frames(document.body).map((frame) => frame.src), [PAGE]);
+    closeOverlay();
+    assert.equal(frames(document.body).length, 0);
+  });
 });

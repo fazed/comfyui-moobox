@@ -75,6 +75,7 @@ async function harness(fetchApi, manager = false) {
     '../../scripts/api.js': { api },
     './bridge.js': bridge,
     './icons.js': { glyph: () => new Element() },
+    './launcher.js': { followButtonSetting: (link) => { link.followsSetting = true; } },
     './state.js': state,
     './styles.js': {},
   };
@@ -151,6 +152,7 @@ test('loading compares revisions once and marks missing LoRAs without changing t
   assert.equal(edit.href, `http://127.0.0.1:8188/lm-ui/stacks?open=${SNAPSHOT.id}`);
   assert.equal(edit.rel, 'noopener noreferrer');
   assert.equal(edit.target, '_blank');
+  assert.equal(edit.followsSetting, true);
   widget.onRemove();
 });
 

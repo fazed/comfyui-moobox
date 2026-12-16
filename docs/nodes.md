@@ -9,7 +9,7 @@ overview and the table of inputs and outputs.
   Cards show the file name and folder, with clear on/off switches;
   × removes a LoRA. The labelled Model and CLIP strengths can be tied together with **Linked**.
   Existing different strengths are left unchanged when a workflow loads.
-  **↗ Manager** opens the selected LoRA in a separate browser tab or window.
+  **↗ Manager** opens the selected LoRA in MooBox LM, the way the MooBox LM button setting says (overlay, sidebar panel or new tab).
   If several files share a name, you can pick the right folder.
 - **Trigger Words (MooBox)**: connect the loader's `trigger_words`. Toggle whole groups
   or single words and adjust the group weight if you like.
@@ -57,7 +57,7 @@ overview and the table of inputs and outputs.
   you press **Refresh from MooBox LM** (undo restores the old copy). **Choose** and **Refresh** also tell the
   manager that the stack was used now, for the order **Last used** on the Preset Stacks page; that is not an
   edit and the node works the same when the manager does not answer. **Edit** opens the stack in MooBox LM
-  in a new tab. LoRAs that are off are not applied and not passed on. `model` and `clip` are optional.
+  the way the MooBox LM button setting says. LoRAs that are off are not applied and not passed on. `model` and `clip` are optional.
   There are two ways to wire it, and a stack should use only one of them. **A:** connect `model` and
   `clip` and use the node's `MODEL` and `CLIP` from there on; chain several stacks through them. `LORA_STACK`
   is not needed. **B:** leave `model` and `clip` empty and connect `LORA_STACK` to the `lora_stack` input of
@@ -272,8 +272,7 @@ The tag list is loaded the first time you type in such a field, not on page load
   Text Prompt (empty trigger words add nothing) and encoded with ComfyUI's own CLIP Text
   Encode. `negative_mode` *text* encodes `negative_text` (Illustrious/SDXL); *zero out*
   runs Conditioning Zero Out on the positive (Krea 2) and ignores `negative_text`.
-  Outputs: `positive`, `negative` and the joined `prompt` text. Without a text encoder on `clip`
-  (a checkpoint that holds only the diffusion model) it stops with an error that names Load CLIP and Load Combined.
+  Outputs: `positive`, `negative` and the joined `prompt` text.
 - **Wildcards (MooBox)**: replaces `__key__` in `text` with one value of that key from the
   wildcard packs switched on in MooBox LM (**Wildcards** page; keys match without regard to case,
   values may hold further references), and `{a|b|c}` with one of its options. `2::value` weighs a
@@ -292,17 +291,20 @@ The tag list is loaded the first time you type in such a field, not on page load
   running, the grid button opens a picker with a folder and a flat view, search, a larger preview,
   the base model and **Recent** (kept in the browser). Without MooBox LM (`MOOBOX_MANAGER=0`) the
   button is not shown; the list and its previews still work. Refresh (R) updates the list.
-  A checkpoint that lacks a part has a badge in the list and on the node: **Model only** (no text
-  encoder and no VAE, as most Anima files), **No text encoder** or **No VAE**; the tooltip says
-  which loader adds it. The parts are read from the `.safetensors` header; other files get no badge.
-  **Only complete checkpoints** in the list leaves those files out (the chosen one stays); it is
-  kept until the page reloads. Such files still load: only the outputs they hold are filled.
+  The list holds only checkpoints whose `.safetensors` header has a text encoder and a VAE, plus
+  files whose header cannot be read (such as `.ckpt`). A checkpoint without them (most Anima files
+  hold only the diffusion model) is for Load Combined or the native Load Checkpoint; a workflow
+  saved with one shows "Incomplete checkpoint"; the tooltip says "No text encoder or VAE: use the native Load Checkpoint" (or the one part it lacks).
+  Next to the grid button, the details button opens the chosen model's page in MooBox LM the way the
+  MooBox LM button setting says (overlay, sidebar panel or new tab), as does **Full details** in the
+  picker; a model the library does not hold yet shows "Not in the MooBox library yet". All three loaders have it.
 - **Load Diffusion Model (MooBox)**: the same for ComfyUI's Load Diffusion Model (`unet_name`).
   `weight_dtype` is an advanced input.
 - **Load Combined (MooBox)**: Load Diffusion Model, Load CLIP (`clip_name`, advanced `type`,
   advanced `device`) and Load VAE (`vae_name`) in one node, with the preview list for the diffusion model.
-  The list also holds the checkpoints, saved as `checkpoints:<name>`; of those only the diffusion
-  model is loaded, so a model-only checkpoint works with a text encoder and VAE from their own folders.
+  The list also holds the checkpoints without a text encoder (model only, or model and VAE), saved as
+  `checkpoints:<name>`; of those only the diffusion model is loaded, with the text encoder and VAE
+  chosen in the node. The grid picker lists the diffusion models only.
   When the chosen model is Anima, `shift` (default 1.73) and the advanced `sampling` appear and
   Model Sampling AuraFlow is applied with them; for other models both stay hidden and are ignored.
   The server reads the model header itself when the node runs, so API prompts and hidden values
@@ -364,7 +366,9 @@ per page load; without a 2xx answer the parts below (browser links, Send to Comf
 Quick Pick) stay hidden and trigger words and search use the local fallback, and a loader that
 was created before the answer shows them when it arrives.
 The **Manager** and **Full details** links open the LoRA in MooBox LM (`/lm-ui/loras?open=<file>`)
-in a new tab; the ComfyUI tab is not changed. Several files with the name offer a choice.
+the way **Settings > MooBox > MooBox LM > The MooBox LM button opens** says: in the overlay or the sidebar
+panel, which then get a new frame at that page (what was kept from the last opening is replaced), or in a
+new tab; a middle or Ctrl/Cmd click always gives a tab. The ComfyUI tab is not changed. Several files with the name offer a choice.
 The canvas talks to MooBox LM only through its local routes and `moobox_lm.*` events
 (`web/bridge.js`): it reports which nodes can receive something (MooBox loaders take LoRA code,
 model loaders a model name, multiline prompts and the tag field of the tag nodes a text) when the editor loads, the workflow changes,

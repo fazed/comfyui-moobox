@@ -83,6 +83,7 @@ async function harness(fetchApi, manager = false) {
     },
     './autocomplete.js': { release: (el) => released.push(el) },
     './icons.js': { glyph: () => new Element() },
+    './launcher.js': { followButtonSetting: (link, before) => { link.followsSetting = before; } },
     './stackstate.js': stackstate,
     './state.js': state,
     './styles.js': {},
@@ -403,7 +404,8 @@ test('the info popover shows read-only details in tabs and links to the exact ma
   assert.equal(new URL(link.href).searchParams.get('name'), 'styles/alpha & beta.safetensors');
   assert.equal(link.target, '_blank');
   assert.ok(link.rel.includes('noopener'));
-  info.click();
+  // A click that the overlay or the sidebar panel takes first closes the popover it would cover.
+  link.followsSetting();
   assert.equal(document.body.children.length, 0);
   assert.equal(document.listeners.size, 0);
   info.click();
