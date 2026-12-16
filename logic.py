@@ -207,6 +207,16 @@ def is_anima(keys) -> bool:
     return False
 
 
+# The key prefixes comfy/supported_models*.py read a bundled text encoder and VAE from (SD1.5, SDXL, SAM3, newer models).
+TEXT_ENCODER_PREFIXES = ("text_encoders.", "text_encoder.", "cond_stage_model.", "conditioner.embedders.", "detector.backbone.language_backbone.")
+VAE_PREFIXES = ("vae.", "first_stage_model.")
+
+
+def checkpoint_parts(keys) -> dict[str, bool]:
+    """Whether a checkpoint holds a text encoder and a VAE beside its diffusion model."""
+    return {"text_encoder": any(key.startswith(TEXT_ENCODER_PREFIXES) for key in keys), "vae": any(key.startswith(VAE_PREFIXES) for key in keys)}
+
+
 PREVIEW_SUFFIXES = (".preview.jpeg", ".preview.jpg", ".preview.png", ".preview.webp", ".jpeg", ".jpg", ".png", ".webp", ".poster.jpeg")
 
 

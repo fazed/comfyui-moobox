@@ -67,3 +67,30 @@ export function rememberModel(recent, row, limit = 20) {
 export function recentRows(recent, rows) {
   return recent.map((item) => rows.find((row) => row.path === item.path)).filter(Boolean);
 }
+
+// Load Combined lists the checkpoints after its diffusion models under this prefix (CHECKPOINT_ENTRY in loaders.py).
+export const CHECKPOINT_ENTRY = "checkpoints:";
+
+// The model folder and file name a list value points to.
+export function modelEntry(value, folder) {
+  return folder === "diffusion_models" && value.startsWith(CHECKPOINT_ENTRY) ? { folder: "checkpoints", name: value.slice(CHECKPOINT_ENTRY.length) } : { folder, name: value };
+}
+
+// The title and folder line of a list value; an entry of another folder names that folder first.
+export function entryLabel(value, folder) {
+  const entry = modelEntry(value, folder);
+  const { title, folder: sub } = loraLabel(entry.name);
+  return { ...entry, title, where: entry.folder === folder ? sub || folder : [entry.folder, sub].filter(Boolean).join(" / ") };
+}
+
+// The badge of a checkpoint by the parts read from its header; complete and unknown files get none.
+export function partsLabel(parts) {
+  if (!parts || (parts.text_encoder && parts.vae)) return undefined;
+  if (!parts.text_encoder && !parts.vae) return { text: "Model only", hint: "This checkpoint holds only the diffusion model: load a text encoder with Load CLIP and a VAE with Load VAE, or use Load Combined." };
+  return parts.vae ? { text: "No text encoder", hint: "This checkpoint has no text encoder: load one with Load CLIP." } : { text: "No VAE", hint: "This checkpoint has no VAE: load one with Load VAE." };
+}
+
+// Only complete checkpoints: names known to lack a part leave the list; the chosen value and unknown files stay.
+export function completeNames(names, parts, value) {
+  return names.filter((name) => name === value || !partsLabel(parts[name]));
+}

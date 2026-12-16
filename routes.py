@@ -19,7 +19,7 @@ from server import PromptServer
 
 from .image_metadata import export_previews
 from .jobs import install as install_jobs
-from .loaders import anima_model, model_path
+from .loaders import anima_model, checkpoints_parts, model_path
 from .logic import header_words, lora_family, order_anima, order_illustrious, preview_file
 from .manager import preview_of
 from .manager.comfy import install_in_comfy
@@ -123,6 +123,12 @@ async def model_family(request: web.Request) -> web.Response:
     except (ValueError, FileNotFoundError) as error:
         raise web.HTTPBadRequest(text=str(error)) from error
     return web.json_response({"anima": anima})
+
+
+# Text encoder and VAE per checkpoint, for the whole folder in one answer; files whose header cannot be read are left out.
+@PromptServer.instance.routes.get("/moobox-model/parts")
+async def model_parts(request: web.Request) -> web.Response:
+    return web.json_response(await asyncio.to_thread(checkpoints_parts))
 
 
 @PromptServer.instance.routes.post("/moobox-save/export")

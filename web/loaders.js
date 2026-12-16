@@ -2,9 +2,9 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { managerAvailable, managerFound } from "./bridge.js";
 import { glyph } from "./icons.js";
-import { comboOptions, folderView, matchNames, modelRows, recentRows, rememberModel, searchRows } from "./loaderstate.js";
+import { comboOptions, completeNames, entryLabel, folderView, matchNames, modelEntry, modelRows, partsLabel, recentRows, rememberModel, searchRows } from "./loaderstate.js";
 import { managerAppUrl } from "./modernui.js";
-import { blurred, hidden, levelOf, loraLabel, parentFolder } from "./state.js";
+import { blurred, hidden, levelOf, parentFolder } from "./state.js";
 import { addWidget, button, closePopover, content, element, json, openPopover, readContent } from "./widgets.js";
 import "./styles.js";
 
@@ -17,11 +17,20 @@ const KINDS = {
   diffusion_models: { page: "checkpoints", type: "diffusion_model", one: "diffusion model", many: "diffusion models" },
 };
 const HINTS = "Up/Down Navigate · Left/Right Folder · Enter Open/Use · Esc Close";
+// Text encoder and VAE per checkpoint name, read when the first Load Checkpoint list appears and again on Refresh.
+let checkpointParts = {}, partsRequest;
+// "Only complete checkpoints" in the checkpoint list; kept while the page is open.
+let completeOnly = false;
 // One picker at a time, appended to the body; it closes on Escape, its close button, the backdrop, a pick or node removal.
 let picker;
 
 function previewUrl(folder, name) {
   return api.apiURL(`/moobox-model/preview?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(name)}`);
+}
+
+function readParts(fresh = false) {
+  if (!partsRequest || fresh) partsRequest = json("/moobox-model/parts").catch(() => ({})).then((parts) => { checkpointParts = parts; });
+  return partsRequest;
 }
 
 function thumbnail(src, mature = false) {
@@ -313,23 +322,30 @@ function modelWidget(node, name, [, spec]) {
   const thumb = thumbnail("");
   const label = element("span", "mb-result-name");
   const where = element("span", "mb-result-folder");
+  const badge = element("span", "mb-badge mb-parts-badge");
+  badge.hidden = true;
   const chevron = glyph("down");
   chevron.classList.add("mb-model-chevron");
   hoverPreview(pick, thumb);
-  pick.append(thumb, label, where, chevron);
+  pick.append(thumb, label, where, badge, chevron);
   root.append(pick);
-  const mature = (item) => blurred(content(kind.page).policy, levelOf(content(kind.page).levels, item).preview);
+  const level = (item) => levelOf(content(kind.page).levels, modelEntry(item, folder).name);
+  const mature = (item) => blurred(content(kind.page).policy, level(item).preview);
+  const parts = (item) => (folder === "checkpoints" ? partsLabel(checkpointParts[item]) : undefined);
 
   const render = () => {
     const names = widget.options.values || [];
-    const { title, folder: sub } = loraLabel(value || "");
-    label.textContent = value ? title : `No ${kind.one}`;
-    where.textContent = !value ? "" : names.includes(value) ? sub || folder : `Not found in ${folder}`;
+    const entry = entryLabel(value || "", folder);
+    const missing = parts(value);
+    label.textContent = value ? entry.title : `No ${kind.one}`;
+    where.textContent = !value ? "" : names.includes(value) ? entry.where : `Not found in ${entry.folder}`;
     root.dataset.missing = String(Boolean(value) && !names.includes(value));
-    pick.title = value;
-    pick.setAttribute("aria-label", `${kind.one}: ${value || "none"}`);
+    badge.hidden = !missing;
+    badge.textContent = missing?.text ?? "";
+    pick.title = missing ? `${value}\n${missing.hint}` : value;
+    pick.setAttribute("aria-label", `${kind.one}: ${value || "none"}${missing ? `, ${missing.text}` : ""}`);
     thumb.classList.toggle("mb-mature", mature(value));
-    if (value) thumb.src = previewUrl(folder, value);
+    if (value) thumb.src = previewUrl(entry.folder, entry.name);
     else { thumb.removeAttribute("src"); thumb.dataset.empty = "true"; }
   };
 
@@ -353,24 +369,46 @@ function modelWidget(node, name, [, spec]) {
     search.setAttribute("aria-label", `Search ${kind.many}`);
     const list = element("div", "mb-model-list");
     list.setAttribute("role", "listbox");
-    box.append(search, list);
+    box.append(search);
+    if (folder === "checkpoints") {
+      const complete = button("Only complete checkpoints", "Leave out checkpoints without a text encoder or VAE", () => {
+        completeOnly = !completeOnly;
+        complete.setAttribute("aria-pressed", String(completeOnly));
+        fill();
+        search.focus({ preventScroll: true });
+      });
+      complete.classList.add("mb-model-complete");
+      complete.setAttribute("aria-pressed", String(completeOnly));
+      box.append(complete);
+    }
+    box.append(list);
     let choices = [], open = true;
     // With show_only_sfw hidden models leave the list; the chosen value always stays.
     const fill = () => {
-      const { policy, levels } = content(kind.page);
-      const matches = matchNames(widget.options.values || [], search.value).filter((item) => item === value || !hidden(policy, levelOf(levels, item).nsfw));
+      const { policy } = content(kind.page);
+      const names = widget.options.values || [];
+      const shown = folder === "checkpoints" && completeOnly ? completeNames(names, checkpointParts, value) : names;
+      const matches = matchNames(shown, search.value).filter((item) => item === value || !hidden(policy, level(item).nsfw));
       highlighted = Math.max(0, matches.indexOf(value));
       choices = matches.map((item, index) => {
-        const { title, folder: sub } = loraLabel(item);
+        const entry = entryLabel(item, folder);
+        const missing = parts(item);
         const choice = button("", item, () => { closePopover(widget); choose(item); pick.focus(); }, "ghost");
         choice.classList.add("mb-result");
         choice.setAttribute("role", "option");
         choice.setAttribute("aria-selected", String(index === highlighted));
         choice.classList.toggle("mb-selected", index === highlighted);
-        const thumb = thumbnail(previewUrl(folder, item), mature(item));
+        const thumb = thumbnail(previewUrl(entry.folder, entry.name), mature(item));
         hoverPreview(choice, thumb);
-        choice.append(thumb, element("span", "mb-result-name", title), element("span", "mb-result-folder", sub || folder));
-        if (item === value) choice.append(element("span", "mb-badge mb-result-add", "Current"));
+        choice.append(thumb, element("span", "mb-result-name", entry.title), element("span", "mb-result-folder", entry.where));
+        const badges = element("span", "mb-result-add mb-result-badges");
+        if (missing) {
+          badges.append(element("span", "mb-badge mb-parts-badge", missing.text));
+          choice.title = `${item}\n${missing.hint}`;
+          choice.setAttribute("aria-label", `${item}, ${missing.text}`);
+        }
+        if (item === value) badges.append(element("span", "mb-badge", "Current"));
+        if (badges.childElementCount) choice.append(badges);
         return choice;
       });
       list.replaceChildren(...choices);
@@ -405,6 +443,7 @@ function modelWidget(node, name, [, spec]) {
       fill();
       render();
     });
+    if (folder === "checkpoints") readParts().then(() => { if (open) fill(); });
   };
   pick.addEventListener("click", (event) => { event.stopPropagation(); openList(); });
 
@@ -446,6 +485,7 @@ function modelWidget(node, name, [, spec]) {
   widget.refreshList = render;
   render();
   readContent(kind.page).then((known) => { if (known.policy.blur && !disposed) render(); });
+  if (folder === "checkpoints") readParts().then(() => { if (!disposed) render(); });
   return { widget };
 }
 
@@ -492,14 +532,18 @@ app.registerExtension({
   // Refresh (R) updates ComfyUI's own combos only; the model lists of these loaders follow here.
   refreshComboInNodes(defs) {
     const graphs = [app.rootGraph, ...(app.rootGraph?.subgraphs?.values?.() || [])];
+    const refreshed = [];
     for (const graph of graphs) forEachLoader(graph, (node) => {
       for (const widget of node.widgets || []) {
         const options = widget.refreshList && comboOptions(defs[node.comfyClass], widget.name);
         if (!options) continue;
         widget.options.values = options;
         widget.refreshList();
+        refreshed.push(widget);
       }
     });
+    // The parts are read again only when a checkpoint list already asked for them.
+    if (partsRequest) readParts(true).then(() => { for (const widget of refreshed) widget.refreshList(); });
   },
   beforeRegisterNodeDef(type, data) {
     if (!LOADERS.includes(data.name)) return;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { comboName, comboOptions, folderView, matchNames, modelRows, recentRows, rememberModel, searchRows } from '../web/loaderstate.js';
+import { CHECKPOINT_ENTRY, comboName, comboOptions, completeNames, entryLabel, folderView, matchNames, modelEntry, modelRows, partsLabel, recentRows, rememberModel, searchRows } from '../web/loaderstate.js';
 
 const names = ['flat.safetensors', 'Family\\one\\Alpha.safetensors', 'Family\\one\\Beta.safetensors', 'Family\\two\\Gamma.safetensors', 'SDXL/Pony.ckpt'];
 
@@ -57,4 +57,29 @@ test('search and recent picks', () => {
   assert.deepEqual(recent.map((item) => item.title), ['Alpha', 'Pony']);
   assert.equal(rememberModel(recent, row('x', 'y'), 2).length, 2);
   assert.deepEqual(recentRows([...recent, row('deleted', 'Gone')], [{ ...rows[1], title: 'Renamed' }]).map((item) => item.title), ['Renamed']);
+});
+
+test('Load Combined values point to a diffusion model or, after the prefix, a checkpoint', () => {
+  assert.equal(CHECKPOINT_ENTRY, 'checkpoints:');
+  assert.deepEqual(modelEntry('Anima\\a.safetensors', 'diffusion_models'), { folder: 'diffusion_models', name: 'Anima\\a.safetensors' });
+  assert.deepEqual(modelEntry('checkpoints:Anima\\a.safetensors', 'diffusion_models'), { folder: 'checkpoints', name: 'Anima\\a.safetensors' });
+  assert.deepEqual(modelEntry('checkpoints:x.safetensors', 'checkpoints'), { folder: 'checkpoints', name: 'checkpoints:x.safetensors' });
+  assert.deepEqual(entryLabel('checkpoints:Anima\\a.safetensors', 'diffusion_models'), { folder: 'checkpoints', name: 'Anima\\a.safetensors', title: 'a', where: 'checkpoints / Anima' });
+  assert.deepEqual(entryLabel('checkpoints:flat.safetensors', 'diffusion_models').where, 'checkpoints');
+  assert.deepEqual(entryLabel('Family/one/Alpha.safetensors', 'diffusion_models'), { folder: 'diffusion_models', name: 'Family/one/Alpha.safetensors', title: 'Alpha', where: 'Family / one' });
+  assert.equal(entryLabel('flat.safetensors', 'checkpoints').where, 'checkpoints');
+});
+
+test('checkpoint badges and the complete-only filter follow the parts read from the header', () => {
+  assert.equal(partsLabel(undefined), undefined);
+  assert.equal(partsLabel({ text_encoder: true, vae: true }), undefined);
+  assert.equal(partsLabel({ text_encoder: false, vae: false }).text, 'Model only');
+  assert.match(partsLabel({ text_encoder: false, vae: true }).hint, /no text encoder: load one with Load CLIP/);
+  assert.equal(partsLabel({ text_encoder: false, vae: true }).text, 'No text encoder');
+  assert.equal(partsLabel({ text_encoder: true, vae: false }).text, 'No VAE');
+  const parts = { 'full.safetensors': { text_encoder: true, vae: true }, 'model.safetensors': { text_encoder: false, vae: false }, 'novae.safetensors': { text_encoder: true, vae: false } };
+  const all = ['full.safetensors', 'model.safetensors', 'novae.safetensors', 'old.ckpt'];
+  assert.deepEqual(completeNames(all, parts, ''), ['full.safetensors', 'old.ckpt']);
+  assert.deepEqual(completeNames(all, parts, 'model.safetensors'), ['full.safetensors', 'model.safetensors', 'old.ckpt']);
+  assert.deepEqual(completeNames(all, {}, ''), all);
 });

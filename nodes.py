@@ -374,6 +374,8 @@ class MooBoxPromptEncode(io.ComfyNode):
 
     @classmethod
     def execute(cls, clip, text, negative_mode, negative_text, trigger_words=None):
+        if clip is None:
+            raise ValueError("No text encoder reached Prompt Encode. The connected checkpoint contains only the diffusion model: add a Load CLIP node or use Load Combined.")
         prompt = join_prompt(text, trigger_words or "")
         positive = nodes.CLIPTextEncode().encode(clip, prompt)[0]
         if negative_mode == "zero out":

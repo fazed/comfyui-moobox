@@ -272,7 +272,8 @@ The tag list is loaded the first time you type in such a field, not on page load
   Text Prompt (empty trigger words add nothing) and encoded with ComfyUI's own CLIP Text
   Encode. `negative_mode` *text* encodes `negative_text` (Illustrious/SDXL); *zero out*
   runs Conditioning Zero Out on the positive (Krea 2) and ignores `negative_text`.
-  Outputs: `positive`, `negative` and the joined `prompt` text.
+  Outputs: `positive`, `negative` and the joined `prompt` text. Without a text encoder on `clip`
+  (a checkpoint that holds only the diffusion model) it stops with an error that names Load CLIP and Load Combined.
 - **Wildcards (MooBox)**: replaces `__key__` in `text` with one value of that key from the
   wildcard packs switched on in MooBox LM (**Wildcards** page; keys match without regard to case,
   values may hold further references), and `{a|b|c}` with one of its options. `2::value` weighs a
@@ -291,10 +292,17 @@ The tag list is loaded the first time you type in such a field, not on page load
   running, the grid button opens a picker with a folder and a flat view, search, a larger preview,
   the base model and **Recent** (kept in the browser). Without MooBox LM (`MOOBOX_MANAGER=0`) the
   button is not shown; the list and its previews still work. Refresh (R) updates the list.
+  A checkpoint that lacks a part has a badge in the list and on the node: **Model only** (no text
+  encoder and no VAE, as most Anima files), **No text encoder** or **No VAE**; the tooltip says
+  which loader adds it. The parts are read from the `.safetensors` header; other files get no badge.
+  **Only complete checkpoints** in the list leaves those files out (the chosen one stays); it is
+  kept until the page reloads. Such files still load: only the outputs they hold are filled.
 - **Load Diffusion Model (MooBox)**: the same for ComfyUI's Load Diffusion Model (`unet_name`).
   `weight_dtype` is an advanced input.
 - **Load Combined (MooBox)**: Load Diffusion Model, Load CLIP (`clip_name`, advanced `type`,
   advanced `device`) and Load VAE (`vae_name`) in one node, with the preview list for the diffusion model.
+  The list also holds the checkpoints, saved as `checkpoints:<name>`; of those only the diffusion
+  model is loaded, so a model-only checkpoint works with a text encoder and VAE from their own folders.
   When the chosen model is Anima, `shift` (default 1.73) and the advanced `sampling` appear and
   Model Sampling AuraFlow is applied with them; for other models both stay hidden and are ignored.
   The server reads the model header itself when the node runs, so API prompts and hidden values
