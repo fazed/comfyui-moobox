@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { setFetch } from '@/api/http'
-import { TAG_MIN_POSTS_STORAGE_KEY, TAG_SEARCH_DEBOUNCE_MS, tagsApi, type TagCatalogState, type TagItem } from '@/api/tags'
+import { TAG_MIN_POSTS_STORAGE_KEY, TAG_SEARCH_DEBOUNCE_MS, tagsApi, type TagCatalogState, type TagItem, type TagSlot } from '@/api/tags'
 import { useConfirm, useToasts } from '@/composables/useFeedback'
 import { RAIL_PAGES } from '@/config/navigation'
 import TagsPage from '@/pages/TagsPage.vue'
@@ -15,7 +15,7 @@ import { formatTag, formatTags } from '@/utils/tagFormat'
 import cases from '../../tests/fixtures/tag-format.json'
 
 function tag(name: string, overrides: Partial<TagItem> = {}): TagItem {
-  return { name, category: 'general', postCount: 1200, slot: null, summary: `About ${name}.`, favorite: false, note: '', aliases: '', ...overrides }
+  return { name, category: 'general', postCount: 1200, slot: null, slotLabel: null, summary: `About ${name}.`, favorite: false, note: '', aliases: '', ...overrides }
 }
 
 interface Call {
@@ -31,12 +31,20 @@ interface Backend {
   noCatalog: boolean
   items: TagItem[]
   hasMore: boolean
-  slots: { slot: string; count: number }[]
+  slots: TagSlot[]
+  slotTotal: number
+  slotLimit: number | null
   format: { spaces: boolean; escape: boolean }
   calls: Call[]
   searches: () => URLSearchParams[]
   posts: (path: string) => Call[]
 }
+
+const SLOTS: TagSlot[] = [
+  { slot: 'clothing:accents', groupLabel: 'Clothing', label: 'Accessories', count: 1200, examples: ['gloves', 'bow'] },
+  { slot: 'clothing:top', groupLabel: 'Clothing', label: 'Top', count: 800, examples: ['shirt'] },
+  { slot: 'creature:animal', groupLabel: 'Creatures', label: 'Animals', count: 505, examples: ['bird'] },
+]
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -49,6 +57,8 @@ function installBackend(overrides: Partial<Backend> = {}): Backend {
     items: [tag('hair_over_one_eye'), tag('fate_(series)', { category: 'copyright' }), tag('score_9_up', { favorite: true, note: 'quality' })],
     hasMore: false,
     slots: [],
+    slotTotal: 0,
+    slotLimit: null,
     format: { spaces: true, escape: true },
     calls: [],
     searches: () => backend.calls.filter((call) => call.path === 'tags/search').map((call) => call.query),
@@ -78,7 +88,7 @@ function installBackend(overrides: Partial<Backend> = {}): Backend {
       backend.state = 'missing'
       return json({ success: true, message: 'removed' })
     }
-    if (path === 'tags/slots') return json({ success: true, slots: backend.slots })
+    if (path === 'tags/slots') return json({ success: true, slots: backend.slots, total: backend.slotTotal, limit: backend.slotLimit })
     if (path === 'tags/format') return json({ success: true, ...backend.format })
     if (path === 'tags/search') {
       if (backend.noCatalog) return json({ success: false, error: 'No tag catalog', code: 'no_catalog' }, 409)
@@ -241,38 +251,117 @@ describe('Tag Explorer page', () => {
     expect(page.get('[data-testid="tag-category-general"]').attributes('aria-pressed')).toBe('false')
   })
 
-  it('limits the list to a taxonomy group or one of its slots and starts over with a category', async () => {
-    const backend = installBackend({ slots: [{ slot: 'clothing:headwear', count: 1200 }, { slot: 'clothing:top', count: 800 }, { slot: 'pose:expression', count: 383 }] })
+  it('lists the groups beside the results and limits the list to a group or one of its slots', async () => {
+    const backend = installBackend({ slots: SLOTS, slotTotal: 5000 })
     const page = await mountPage()
     await flushPromises()
-    expect(backend.calls.find((call) => call.path === 'tags/slots')!.query.get('category')).toBe('general')
-    expect(page.findAll('[data-testid^="tag-group-"]').map((button) => button.text())).toEqual(['All groups', 'Clothing', 'Pose'])
-    expect(page.find('[data-testid="tag-slot-clothing"]').exists()).toBe(false)
-    expect(backend.searches().at(-1)!.has('slot')).toBe(false)
+    expect(Object.fromEntries(backend.calls.find((call) => call.path === 'tags/slots')!.query)).toEqual({ category: 'general', min_posts: '100' })
+    expect(page.findAll('[data-testid^="tag-group-"]').map((button) => button.text())).toEqual([`All groups${(5000).toLocaleString()}`, `Clothing${(2000).toLocaleString()}`, 'Creatures505'])
+    expect(page.find('[data-testid^="tag-slot-"]').exists()).toBe(false)
+    expect(page.get('[data-testid="tag-group-all"]').attributes('aria-current')).toBe('true')
+    expect(page.get('[data-testid="tag-list-hint"]').text()).toBe('Most popular tags. Type to search names and descriptions.')
+    expect(page.find('[data-testid="tag-reset"]').exists()).toBe(false)
 
     await page.get('[data-testid="tag-group-clothing"]').trigger('click')
     await flushPromises()
     expect(backend.searches().at(-1)!.get('slot')).toBe('clothing')
-    expect(page.findAll('[data-testid^="tag-slot-"]').map((button) => button.text())).toEqual(['All clothing', 'Headwear', 'Top'])
-    expect(page.get('[data-testid="tag-slot-clothing"]').attributes('aria-pressed')).toBe('true')
-    await page.get('[data-testid="tag-slot-clothing:headwear"]').trigger('click')
+    // A slot shows its own name, tags that explain it and its count.
+    expect(page.findAll('[data-testid^="tag-slot-"]').map((button) => button.text())).toEqual([`Accessoriesgloves, bow${(1200).toLocaleString()}`, 'Topshirt800'])
+    expect(page.get('[data-testid="tag-group-clothing"]').attributes()).toMatchObject({ 'aria-current': 'true', 'aria-expanded': 'true' })
+    expect(page.get('[data-testid="tag-group-creature"]').attributes('aria-expanded')).toBeUndefined()
+    await page.get('[data-testid="tag-slot-clothing:accents"]').trigger('click')
     await flushPromises()
-    expect(backend.searches().at(-1)!.get('slot')).toBe('clothing:headwear')
-    expect(page.get('[data-testid="tag-group-clothing"]').attributes('aria-pressed')).toBe('true')
+    expect(backend.searches().at(-1)!.get('slot')).toBe('clothing:accents')
+    expect(page.get('[data-testid="tag-slot-clothing:accents"]').attributes('aria-current')).toBe('true')
+    expect(page.get('[data-testid="tag-list-hint"]').text()).toBe('Most popular tags in Clothing · Accessories.')
+    // The chosen group does not change the counts, so the groups are not asked for again.
+    expect(backend.calls.filter((call) => call.path === 'tags/slots')).toHaveLength(1)
 
+    await page.get('[data-testid="tag-group-clear"]').trigger('click')
+    await flushPromises()
+    expect(backend.searches().at(-1)!.has('slot')).toBe(false)
+
+    expect(page.find('[data-testid^="tag-slot-"]').exists()).toBe(false)
+
+    await page.get('[data-testid="tag-group-clothing"]').trigger('click')
     await page.get('[data-testid="tag-category-character"]').trigger('click')
     await flushPromises()
     expect(backend.searches().at(-1)!.has('slot')).toBe(false)
-    expect(backend.calls.filter((call) => call.path === 'tags/slots').at(-1)!.query.get('category')).toBe('character')
-    expect(page.find('[data-testid="tag-slot-clothing"]').exists()).toBe(false)
-    await page.get('[data-testid="tag-group-all"]').trigger('click')
-    expect(page.get('[data-testid="tag-group-all"]').attributes('aria-pressed')).toBe('true')
+    expect(page.find('[data-testid="tag-groups"]').exists()).toBe(false)
   })
 
-  it('shows no group rows when the category has no slots', async () => {
+  it('counts the tags of a search per group and marks a count that reached the limit', async () => {
+    const backend = installBackend({ slots: SLOTS, slotTotal: 5000 })
+    const page = await mountPage()
+    vi.useFakeTimers()
+    backend.slots = [{ ...SLOTS[0], count: 300 }, { ...SLOTS[1], count: 0 }, { ...SLOTS[2], count: 4 }]
+    backend.slotTotal = backend.slotLimit = 300
+    await page.get('[data-testid="tag-search"]').setValue('bow')
+    await vi.advanceTimersByTimeAsync(TAG_SEARCH_DEBOUNCE_MS)
+    vi.useRealTimers()
+    await flushPromises()
+    expect(Object.fromEntries(backend.calls.filter((call) => call.path === 'tags/slots').at(-1)!.query)).toEqual({ category: 'general', q: 'bow', min_posts: '100' })
+    expect(page.findAll('[data-testid^="tag-group-"]').map((button) => button.text())).toEqual(['All groups300+', 'Clothing300+', 'Creatures4'])
+    expect(page.get('[data-testid="tag-list-hint"]').text()).toBe('Best matches for "bow".')
+  })
+
+  it('names the group of a row, which limits the list to it, and leaves the unsorted tags unnamed', async () => {
+    const backend = installBackend({
+      slots: SLOTS,
+      items: [tag('gloves', { slot: 'clothing:accents', slotLabel: 'Clothing · Accessories' }), tag('kimono', { slot: 'other:unclassified', slotLabel: 'Other · Unsorted' }), tag('fate_(series)', { category: 'copyright', slot: 'other:copyright', slotLabel: 'Other · Copyright' })],
+    })
     const page = await mountPage()
     await flushPromises()
-    expect(page.find('[data-testid="tag-group-all"]').exists()).toBe(false)
+    const rows = page.findAll('[data-testid="tag-row"]')
+    expect(rows.map((row) => row.find('.lm-badge').exists() && row.get('.lm-badge').text())).toEqual(['Clothing · Accessories', false, 'copyright'])
+    await rows[0].get('[data-testid="tag-row-group"]').trigger('click')
+    await flushPromises()
+    expect(backend.searches().at(-1)!.get('slot')).toBe('clothing:accents')
+    // Inside its own group a row does not repeat the name.
+    expect(page.find('[data-testid="tag-row-group"]').exists()).toBe(false)
+  })
+
+  it('offers the other groups when a group holds no match, and resets every filter at once', async () => {
+    const backend = installBackend({ slots: SLOTS })
+    const page = await mountPage()
+    await flushPromises()
+    await page.get('[data-testid="tag-group-creature"]').trigger('click')
+    backend.items = []
+    await page.get('[data-testid="tag-favorites"]').trigger('click')
+    await flushPromises()
+    expect(page.text()).toContain('Nothing in Creatures matches.')
+    await page.get('[data-testid="tag-all-groups"]').trigger('click')
+    await flushPromises()
+    expect(backend.searches().at(-1)!.has('slot')).toBe(false)
+    expect(page.text()).toContain('No favourites here yet.')
+
+    await page.get('[data-testid="tag-group-creature"]').trigger('click')
+    await page.get('[data-testid="tag-reset"]').trigger('click')
+    await flushPromises()
+    const last = backend.searches().at(-1)!
+    expect([last.has('slot'), last.has('favorites'), last.get('category')]).toEqual([false, false, 'general'])
+    expect(page.find('[data-testid="tag-reset"]').exists()).toBe(false)
+  })
+
+  it('folds the group list behind a button that names the chosen group', async () => {
+    installBackend({ slots: SLOTS })
+    const page = await mountPage()
+    await flushPromises()
+    const toggle = page.get('[data-testid="tag-groups-toggle"]')
+    expect([toggle.text(), toggle.attributes('aria-expanded'), page.get('#tag-group-list').classes('tablet:hidden')]).toEqual(['Group: All groups', 'false', true])
+    await toggle.trigger('click')
+    expect([toggle.attributes('aria-expanded'), page.get('#tag-group-list').classes('tablet:hidden')]).toEqual(['true', false])
+    // A group with slots stays open for the next choice; a slot folds the list again.
+    await page.get('[data-testid="tag-group-clothing"]').trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    await page.get('[data-testid="tag-slot-clothing:top"]').trigger('click')
+    expect([toggle.text(), toggle.attributes('aria-expanded')]).toEqual(['Group: Clothing · Top', 'false'])
+  })
+
+  it('shows no group list when the category has no slots', async () => {
+    const page = await mountPage()
+    await flushPromises()
+    expect(page.find('[data-testid="tag-groups"]').exists()).toBe(false)
   })
 
   it('drops the waiting search when the page closes', async () => {

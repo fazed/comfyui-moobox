@@ -11,6 +11,7 @@ import os
 import re
 import sqlite3
 import time
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -27,6 +28,11 @@ NAME = "catalog.sqlite"
 CATEGORIES = ("general", "character", "copyright", "artist", "meta")
 MIN_POSTS = 50
 SLOT = re.compile(r"[a-z]+(:[a-z]+)?")
+# The taxonomy groups in the order the pages list them, with their labels; a slot word not named here is shown capitalized.
+SLOT_GROUPS = {"appearance": "Appearance", "clothing": "Clothing", "pose": "Pose", "equipment": "Objects", "creature": "Creatures", "scenery": "Scenery", "other": "Other"}
+SLOT_NAMES = {"accents": "Accessories", "anatomy": "Body", "demographics": "People", "physiological": "Body states", "kinetic": "Movement", "handheld": "Held items",
+              "weapon": "Weapons", "animal": "Animals", "unclassified": "Unsorted"}
+EXAMPLES = 3
 DESCRIPTION_CAP = 600
 SUMMARY_CAP = 240
 BEST = 60
@@ -256,6 +262,14 @@ def quoted(word: str) -> str:
     return '"' + word.replace('"', '""') + '"'
 
 
+def match_terms(connection: sqlite3.Connection, words: list[str]) -> list[str]:
+    terms = [quoted(word) for word in words]
+    # A last word that matches nothing is still being typed: it then matches as the start of a word.
+    if not connection.execute("SELECT 1 FROM tag_fts WHERE tag_fts MATCH ? LIMIT 1", (terms[-1],)).fetchone():
+        terms[-1] += "*"
+    return terms
+
+
 def ranked(connection: sqlite3.Connection, query: str, category: str, own: dict[str, set[str]], floor: int = 0, slot: str = "") -> list[int]:
     """The ids of the tags that match the query, best first. Any word may match; the 300 best by bm25 and post count are then ordered by the share of
     the query words they hold, which is what brings the tag that matches the whole description above a popular tag that matches one word.
@@ -264,10 +278,7 @@ def ranked(connection: sqlite3.Connection, query: str, category: str, own: dict[
     if not words:
         return []
     scope, values = within(category, floor, "t.", slot)
-    terms = [quoted(word) for word in words]
-    # A last word that matches nothing is still being typed: it then matches as the start of a word.
-    if not connection.execute("SELECT 1 FROM tag_fts WHERE tag_fts MATCH ? LIMIT 1", (terms[-1],)).fetchone():
-        terms[-1] += "*"
+    terms = match_terms(connection, words)
     rows = connection.execute(f"SELECT t.id, bm25(tag_fts, {WEIGHTS}) AS score, t.pop FROM tag_fts JOIN tags t ON t.id = tag_fts.rowid "
                               f"WHERE tag_fts MATCH ?{scope} ORDER BY score - t.pop LIMIT {CANDIDATES}", (" OR ".join(terms), *values)).fetchall()
     best = min((row[1] for row in rows), default=-1.0)
@@ -287,6 +298,34 @@ def ranked(connection: sqlite3.Connection, query: str, category: str, own: dict[
     if exact:
         order = [exact[0], *(rowid for rowid in order if rowid != exact[0])]
     return order
+
+
+def slot_labels(slot: str) -> tuple[str, str]:
+    """The labels of a slot's group and of the slot itself: `clothing:accents` is ("Clothing", "Accessories")."""
+    group, _, name = slot.partition(":")
+    return SLOT_GROUPS.get(group, group.capitalize()), SLOT_NAMES.get(name, name.capitalize())
+
+
+def slot_label(slot: str | None) -> str | None:
+    return " · ".join(slot_labels(slot)) if slot else None
+
+
+def slot_order(slot: str) -> tuple:
+    group, _, name = slot.partition(":")
+    return (list(SLOT_GROUPS).index(group) if group in SLOT_GROUPS else len(SLOT_GROUPS), name == "unclassified", slot)
+
+
+def favourite_rows(connection: sqlite3.Connection, notes: dict[str, dict], text: str, category: str, slot: str = "") -> list:
+    """The user's favourites of a category and slot whose name, summary or own search words hold every word of `text`, most posts first."""
+    scope, values = within(category, 0, slot=slot)
+    names = [name for name, note in notes.items() if note["favorite"]]
+    rows = connection.execute(f"SELECT {COLUMNS} FROM tags WHERE name IN ({','.join('?' * len(names))}){scope} ORDER BY post_count DESC", (*names, *values)).fetchall()
+    wanted = terms_of(text)
+    return [row for row in rows if wanted <= terms_of(f"{row[0]} {row[4]} {notes[row[0]]['aliases']}")]
+
+
+def own_words(notes: dict[str, dict]) -> dict[str, set[str]]:
+    return {name: terms_of(note["aliases"]) for name, note in notes.items() if note["aliases"]}
 
 
 def within(category: str, floor: int, prefix: str = "", slot: str = "") -> tuple[str, tuple]:
@@ -459,43 +498,60 @@ class TagCatalog:
             connection = self.open()
             try:
                 if favorites:
-                    scope, values = within(category, 0, slot=slot)
-                    names = [name for name, note in notes.items() if note["favorite"]]
-                    rows = connection.execute(f"SELECT {COLUMNS} FROM tags WHERE name IN ({','.join('?' * len(names))}){scope} ORDER BY post_count DESC", (*names, *values)).fetchall()
-                    wanted = terms_of(text)
-                    rows = [row for row in rows if wanted <= terms_of(f"{row[0]} {row[4]} {notes[row[0]]['aliases']}")]
+                    rows = favourite_rows(connection, notes, text, category, slot)
                     page, more = rows[offset:offset + limit], len(rows) > offset + limit
                 elif not text:
                     scope, values = within(category, floor, slot=slot)
                     rows = connection.execute(f"SELECT {COLUMNS} FROM tags WHERE 1{scope} ORDER BY post_count {'ASC' if sort == 'rare' else 'DESC'} LIMIT ? OFFSET ?", (*values, limit + 1, offset)).fetchall()
                     page, more = rows[:limit], len(rows) > limit
                 else:
-                    ids = ranked(connection, text, category, {name: terms_of(note["aliases"]) for name, note in notes.items() if note["aliases"]}, floor, slot)
+                    ids = ranked(connection, text, category, own_words(notes), floor, slot)
                     rows = {row[0]: row[1:] for row in connection.execute(f"SELECT id, {COLUMNS} FROM tags WHERE id IN ({','.join(map(str, ids))})")}
                     if sort != "relevance":
                         # Only the best matches are ordered by posts: further down the words match ever more loosely.
                         ids = sorted(ids[:BEST], key=lambda rowid: rows[rowid][2], reverse=sort == "popular")
                     page, more = [rows[rowid] for rowid in ids[offset:offset + limit]], len(ids) > offset + limit
                 blank = {"favorite": False, "note": "", "aliases": ""}
-                return {"items": [{"name": row[0], "category": row[1], "postCount": row[2], "slot": row[3], "summary": row[4], **notes.get(row[0], blank)} for row in page], "hasMore": more}
+                return {"items": [{"name": row[0], "category": row[1], "postCount": row[2], "slot": row[3], "slotLabel": slot_label(row[3]), "summary": row[4], **notes.get(row[0], blank)} for row in page], "hasMore": more}
             finally:
                 connection.close()
         return await asyncio.to_thread(work)
 
     async def slots(self, query) -> dict:
-        """The taxonomy slots (`group:subgroup`) with their tag counts, for one category or `all`; the tags without a slot are left out."""
-        category = query.get("category", "all")
+        """The taxonomy slots (`group:subgroup`) of one category or `all`, in the order of `SLOT_GROUPS`, each with its labels, its most used tags as examples and
+        the number of its tags that match a search with the same `q`, `min_posts` and `favorites`. `total` counts those tags over all slots and the tags without one.
+        A search lists at most `limit` tags for a `q`, so a count stops there."""
+        text, category, favorites = query.get("q", "").strip(), query.get("category", "all"), query.get("favorites") == "1"
         if category != "all" and category not in CATEGORIES:
             raise invalid(f"category must be all or one of {', '.join(CATEGORIES)}.")
-        scope, values = within(category, 0)
+        floor = number(query, "min_posts", 0, 0, 1 << 31)
+        words = words_of(text)
+        notes = await self.notes() if favorites else {}
 
-        def work() -> list:
+        def work() -> dict:
             connection = self.open()
             try:
-                return connection.execute(f"SELECT slot, count(*) FROM tags WHERE slot IS NOT NULL{scope} GROUP BY slot ORDER BY slot", values).fetchall()
+                scope, values = within(category, 0 if favorites else floor)
+                found: dict[str, list] = {}
+                for slot, name, count in connection.execute("SELECT slot, name, total FROM (SELECT slot, name, count(*) OVER (PARTITION BY slot) AS total, "
+                                                            f"row_number() OVER (PARTITION BY slot ORDER BY post_count DESC) AS place FROM tags WHERE slot IS NOT NULL{scope}) "
+                                                            f"WHERE place <= {EXAMPLES} ORDER BY place", values):
+                    found.setdefault(slot, [count, []])[1].append(name)
+                if favorites:
+                    counts = Counter(row[3] for row in favourite_rows(connection, notes, text, category))
+                elif words:
+                    scope, values = within(category, floor, "t.")
+                    counts = Counter({slot: min(count, CANDIDATES) for slot, count in connection.execute(
+                        f"SELECT t.slot, count(*) FROM tag_fts JOIN tags t ON t.id = tag_fts.rowid WHERE tag_fts MATCH ?{scope} GROUP BY t.slot", (" OR ".join(match_terms(connection, words)), *values))})
+                else:
+                    counts = Counter({slot: entry[0] for slot, entry in found.items()})
+                    counts[None] = connection.execute(f"SELECT count(*) FROM tags WHERE slot IS NULL{scope}", values).fetchone()[0]
             finally:
                 connection.close()
-        return {"slots": [{"slot": slot, "count": count} for slot, count in await asyncio.to_thread(work)]}
+            slots = [{"slot": slot, "groupLabel": slot_labels(slot)[0], "label": slot_labels(slot)[1], "count": counts[slot], "examples": found[slot][1]} for slot in sorted(found, key=slot_order)]
+            limit = CANDIDATES if words and not favorites else None
+            return {"slots": slots, "total": min(sum(counts.values()), limit or 1 << 31), "limit": limit}
+        return await asyncio.to_thread(work)
 
     async def detail(self, name) -> dict:
         if not isinstance(name, str) or not name:
@@ -510,7 +566,7 @@ class TagCatalog:
                 connection.close()
             if row is None:
                 raise DetailError("not_found", "Tag not found", 404)
-            return {"tag": {"name": row[0], "category": row[1], "postCount": row[2], "slot": row[3], "summary": row[4], "description": row[5],
+            return {"tag": {"name": row[0], "category": row[1], "postCount": row[2], "slot": row[3], "slotLabel": slot_label(row[3]), "summary": row[4], "description": row[5],
                             "aliases": row[6].split("\n") if row[6] else [], "otherNames": row[7].split("\n") if row[7] else [],
                             "favorite": notes["favorite"], "note": notes["note"], "userAliases": notes["aliases"]}}
         return await asyncio.to_thread(work)

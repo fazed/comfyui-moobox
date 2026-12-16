@@ -20,9 +20,19 @@ The catalog, the routes, the Tags page and the tag browser search follow this pr
   form cost rank 1 (0.52 to 0.49) and doubled the query time.
 - The canvas tag browser searches all categories, as its local search does; the Tags page defaults to General.
 - The real implementation was measured with the evaluation set again: rank 1 0.52, top 10 0.76, top 50 0.88, MRR 0.596 (held-out half 0.52, 0.80, 0.94, 0.608), 8.5 ms median.
-- The taxonomy `slot` (`pose:expression`, `clothing:headwear`, …) is a filter: the Tags page has a row of group chips with the slots of the chosen group below it,
-  and the canvas tag browser has a Group list; both are filled from `/lm/tags/slots` and send `slot` to the search. The labels are the capitalized slot words. About a third of the
-  general tags have no slot and show only under All groups.
+- The taxonomy `slot` (`pose:expression`, `clothing:headwear`, …) is the main way to browse general tags, because a tag name alone does not say what kind of tag
+  it is. Both pages are filled from `/lm/tags/slots` and send `slot` to the search:
+  - The Tags page lists the groups beside the results (General and All only; the other categories each fall into one slot). A group opens its slots, each with
+    its three most used tags as an explanation. The counts follow the search words, the least post count and Favourites, so typing `bow` shows in which groups
+    its matches are; a search with words lists at most 300 tags, so such a count stops at `300+`. Every general row names its group (`Clothing · Accessories`)
+    and that name limits the list to it. A line above the results says what is listed, with the chosen group as a removable chip and **Reset filters**; a group
+    without a match offers **Search all groups**. Below 900 px the list folds into a **Group: …** button above the results.
+  - The canvas tag browser has the same list beside its tag grid (a scrolling row above it under 640 px), with Alt+Up and Alt+Down from the filter field, and a
+    catalog hit names its group in its summary line.
+  - The labels come from `SLOT_GROUPS` and `SLOT_NAMES` in `manager/core/tagcatalog.py`, which rename the taxonomy words that mislead (`accents` is Accessories,
+    `physiological` is Body states, `equipment` is Objects); other words are capitalized. The groups keep a fixed order with Other last.
+  - `other:unclassified` (about 10,000 general tags) is the last slot of Other, labelled Unsorted, and its rows name no group. About a third of the general tags
+    have no slot at all; nearly all of them are below the least post count and they show only under All groups.
 - The Tags page has a least post count for general tags (`min_posts`, 100 by default, kept in the browser): a model has rarely seen a tag with fewer posts often enough to
   know it. It changes no evaluation result between 0 and 2,000, because the ranking already counts posts. The canvas tag browser does not send it.
 - Tried for phase 4 and left out: weighting the matched query words by their rarity. It changed nothing on the dev half (MRR 0.582 to 0.577) and the gain on the
@@ -340,7 +350,7 @@ needs a code change (new revision and sha256). The Explorer shows the revisions 
 2. Take 300 candidates with `MATCH 'w1 OR w2 …' ORDER BY bm25(tag_fts, 10, 6, 3, 1, 10) - pop LIMIT 300`, joined to `tags` and filtered by category.
 3. Count the matched words per candidate: one `MATCH ? AND rowid IN (…)` per word.
 4. Sort by `3 * matched / words + bm25 / best_bm25 + 0.2 * pop`. `sort=popular` orders the same candidates by post count instead.
-5. Return name, category, post count, slot, summary, the matched share, and the `tag_notes` fields of the page's tags.
+5. Return name, category, post count, slot, its label (`slotLabel`), summary, the matched share, and the `tag_notes` fields of the page's tags.
 
 An empty query lists tags by post count within the category, from the `tags_popular` index. A query that is an exact tag name or alias puts that tag first.
 
@@ -352,7 +362,7 @@ An empty query lists tags by post count within the category, from the `tags_popu
 | `POST /lm/tag-catalog/build?download_id=…` | Download (if needed) and build, as in 4.4. Uses `posts()` (cross-site guard). Answers when done; the client follows progress through the download events and the status route. |
 | `POST /lm/tag-catalog/remove` | Delete the catalog and the downloaded sources; `tag_notes` stays. |
 | `GET /lm/tags/search?q=&category=general&sort=relevance&limit=50&offset=0` | Results as in 4.5. `category=all` searches every category. `slot=pose` or `slot=pose:expression` limits the results to a taxonomy group or one slot. `409 no_catalog` when no catalog is ready. |
-| `GET /lm/tags/slots?category=all` | `{slots: [{slot, count}]}`: the taxonomy slots with tags in the category, for the group filters of the Tags page and the tag browser. |
+| `GET /lm/tags/slots?category=all&q=&min_posts=&favorites=` | `{slots: [{slot, groupLabel, label, count, examples}], total, limit}`: the taxonomy slots of the category in display order, each with its labels, its three most used tags and the number of its tags that match a search with the same `q`, `min_posts` and `favorites`. `total` also counts the tags without a slot; `limit` is the most a search with words lists (counts stop there), otherwise null. |
 | `GET /lm/tags/detail?name=` | Full record: summary, cleaned description (from `descriptions`, open question 3), aliases, other names, slot, notes. |
 | `POST /lm/tags/notes` | `{name, favorite?, note?, aliases?}`; upsert into `tag_notes`, refresh `user_terms`. |
 | `GET /lm/tags/format` | `{spaces, escape}` for copying (4.9). |
@@ -368,7 +378,7 @@ All are registered only when the manager runs. The node-side `/moobox-tags` rout
   switch (Relevance, Popular). The result list is virtualised with `@tanstack/vue-virtual`, which the app already uses. Each row shows the name, summary, category,
   post count, a favourite star and a checkbox.
 - A selection bar (like `LibrarySelectionBar`) shows the selected count and **Copy** (formatted, comma-separated) and **Clear**. It publishes `--lm-toast-lift`.
-- The detail flyout of a tag has the full description, aliases, other names, slot, note and user aliases, plus Copy name.
+- The detail flyout of a tag has the full description, aliases, other names, group (the slot's label), note and user aliases, plus Copy name.
 - Empty state (`missing`): what the catalog is, its size (about 145 MB download, about 55 MB on disk with the `descriptions` table), the sources and licenses, and the button
   **Download and build tag catalog**. While building it shows the progress. When ready it shows the source revisions, build date and time, tag count and description coverage, with
   **Rebuild** and **Remove**. Settings needs no card of its own; the page holds the action.

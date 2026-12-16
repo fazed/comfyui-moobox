@@ -42,6 +42,8 @@ export interface TagItem {
   category: string
   postCount: number
   slot: string | null
+  /** `Clothing · Headwear`; null without a slot. */
+  slotLabel: string | null
   summary: string
   favorite: boolean
   note: string
@@ -54,6 +56,7 @@ export interface TagDetail {
   category: string
   postCount: number
   slot: string | null
+  slotLabel: string | null
   summary: string
   description: string
   aliases: string[]
@@ -70,29 +73,41 @@ export interface TagNotes {
   aliases: string
 }
 
-/** A taxonomy slot as `group:subgroup` (`pose:expression`) with the number of tags in it. */
+/** A taxonomy slot as `group:subgroup` (`pose:expression`) with its labels, its most used tags and the number of tags a search with the same filters lists in it. */
 export interface TagSlot {
   slot: string
+  groupLabel: string
+  label: string
   count: number
+  examples: string[]
+}
+
+export interface TagSlots {
+  slots: TagSlot[]
+  /** The tags of all slots and of none. */
+  total: number
+  /** The most tags a search with words lists; a count that reaches it is shown as "300+". */
+  limit: number | null
 }
 
 export interface TagSlotGroup {
   group: string
   label: string
   count: number
-  slots: { slot: string; label: string; count: number }[]
+  slots: TagSlot[]
 }
 
-const capitalized = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1)
+/** The tags the taxonomy could not place; their slot says nothing about them. */
+export const TAG_SLOT_UNSORTED = 'other:unclassified'
 
-/** The slots as groups in the order the catalog gives them; labels are the capitalized taxonomy words. */
-export function groupSlots(slots: TagSlot[]): TagSlotGroup[] {
+/** The slots as groups in the order the catalog gives them; a group's count stops at `limit` like those of its slots. */
+export function groupSlots(slots: TagSlot[], limit: number | null = null): TagSlotGroup[] {
   const groups = new Map<string, TagSlotGroup>()
-  for (const { slot, count } of slots) {
-    const [group, name] = slot.split(':')
-    const entry = groups.get(group) ?? { group, label: capitalized(group), count: 0, slots: [] }
-    entry.count += count
-    entry.slots.push({ slot, label: capitalized(name), count })
+  for (const slot of slots) {
+    const group = slot.slot.split(':')[0]
+    const entry = groups.get(group) ?? { group, label: slot.groupLabel, count: 0, slots: [] }
+    entry.count = Math.min(entry.count + slot.count, limit ?? Infinity)
+    entry.slots.push(slot)
     groups.set(group, entry)
   }
   return [...groups.values()]
@@ -132,8 +147,9 @@ export const tagsApi = {
   /** Answers 409 `no_catalog` when no catalog is ready. */
   search: ({ favorites, min_posts, slot, ...params }: TagSearchParams, signal?: AbortSignal) =>
     request<{ items: TagItem[]; hasMore: boolean }>('tags/search', { query: { ...params, favorites: favorites ? 1 : undefined, min_posts: min_posts || undefined, slot: slot || undefined, limit: TAG_PAGE_SIZE }, signal }),
-  /** The slots with tags in a category; answers 409 `no_catalog` when no catalog is ready. */
-  slots: async (category: TagCategory) => (await request<{ slots: TagSlot[] }>('tags/slots', { query: { category } })).slots,
+  /** The slots of a category with the counts for a search; answers 409 `no_catalog` when no catalog is ready. */
+  slots: ({ favorites, min_posts, q, category }: Pick<TagSearchParams, 'q' | 'category' | 'favorites' | 'min_posts'>, signal?: AbortSignal) =>
+    request<TagSlots>('tags/slots', { query: { category, q: q || undefined, favorites: favorites ? 1 : undefined, min_posts: min_posts || undefined }, signal }),
   detail: async (name: string) => (await request<{ tag: TagDetail }>('tags/detail', { query: { name } })).tag,
   notes: async (body: { name: string; favorite?: boolean; note?: string; aliases?: string }) =>
     (await request<{ notes: TagNotes }>('tags/notes', { method: 'POST', body })).notes,

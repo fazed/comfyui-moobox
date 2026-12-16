@@ -122,9 +122,9 @@ onMounted(load)
               <dt class="lm-overline">{{ t('tags.detail.otherNames') }}</dt>
               <dd class="wrap-anywhere">{{ tag.otherNames.join(', ') }}</dd>
             </div>
-            <div v-if="tag.slot">
+            <div v-if="tag.slotLabel">
               <dt class="lm-overline">{{ t('tags.detail.slot') }}</dt>
-              <dd>{{ tag.slot }}</dd>
+              <dd>{{ tag.slotLabel }}</dd>
             </div>
           </dl>
 

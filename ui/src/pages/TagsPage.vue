@@ -7,6 +7,10 @@
  * text in the format of the tag autocomplete (read once from `tags/format` when the page opens). Send to ComfyUI
  * adds that same text to a prompt or tag node of the open workflow, for the selection or for one row. A row opens
  * the tag's details (components/TagDrawer.vue).
+ *
+ * General tags are divided into taxonomy groups (Clothing > Headwear). The groups are the list beside the results,
+ * with the number of tags the current search finds in each, and every row names its group; that name limits the
+ * list to the group. Below the `tablet` width the list folds into a button above the results.
  */
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
@@ -17,7 +21,7 @@ import TagCatalogPanel from '@/components/TagCatalogPanel.vue'
 import TagDrawer from '@/components/TagDrawer.vue'
 import TagSelectionBar from '@/components/TagSelectionBar.vue'
 import { errorCode } from '@/api/stacks'
-import { TAG_CATEGORIES, TAG_MIN_POSTS, TAG_MIN_POSTS_DEFAULT, TAG_MIN_POSTS_STORAGE_KEY, TAG_SEARCH_DEBOUNCE_MS, TAG_SORTS, groupSlots, tagsApi, type TagCategory, type TagFormatOptions, type TagItem, type TagNotes, type TagSlotGroup, type TagSort } from '@/api/tags'
+import { TAG_CATEGORIES, TAG_MIN_POSTS, TAG_MIN_POSTS_DEFAULT, TAG_MIN_POSTS_STORAGE_KEY, TAG_SEARCH_DEBOUNCE_MS, TAG_SLOT_UNSORTED, TAG_SORTS, groupSlots, tagsApi, type TagCategory, type TagFormatOptions, type TagItem, type TagNotes, type TagSlotGroup, type TagSort } from '@/api/tags'
 import { copyText, useToasts } from '@/composables/useFeedback'
 import { useRefreshHandler } from '@/composables/useRefresh'
 import { useSendToWorkflow } from '@/composables/useSendToWorkflow'
@@ -36,6 +40,11 @@ const sort = ref<TagSort>('relevance')
 /** A taxonomy group or slot (`clothing`, `clothing:headwear`) the list is limited to; empty shows all. */
 const slot = ref('')
 const slotGroups = ref<TagSlotGroup[]>([])
+/** The tags the search finds over all groups, and the most a search with words lists. */
+const slotTotal = ref(0)
+const slotLimit = ref<number | null>(null)
+/** Below the `tablet` width the group list is folded away until its button opens it. */
+const groupsOpen = ref(false)
 const favorites = ref(false)
 /** Kept between visits; general tags with fewer posts stay out of the list. */
 const minPosts = useLocalStorage<number>(TAG_MIN_POSTS_STORAGE_KEY, TAG_MIN_POSTS_DEFAULT)
@@ -49,7 +58,19 @@ const selected = ref<string[]>([])
 const opened = ref<string | null>(null)
 const format = ref<TagFormatOptions>({ spaces: true, escape: true })
 
+/** Only general tags have a group; the other categories each fall into one slot of their own. */
+const grouped = computed(() => (category.value === 'general' || category.value === 'all') && slotGroups.value.length > 0)
 const activeGroup = computed(() => slotGroups.value.find((entry) => entry.group === slot.value.split(':')[0]))
+const activeSlot = computed(() => activeGroup.value?.slots.find((entry) => entry.slot === slot.value))
+const slotName = computed(() => (activeSlot.value ? `${activeGroup.value!.label} · ${activeSlot.value.label}` : (activeGroup.value?.label ?? '')))
+const filtered = computed(() => Boolean(query.value.trim() || slot.value || favorites.value || category.value !== 'general'))
+const listHint = computed(() => {
+  const text = query.value.trim()
+  const name = slotName.value
+  if (favorites.value) return name ? t('tags.favoritesIn', { name }) : t('tags.favoritesHint')
+  if (text) return name ? t('tags.matchesIn', { query: text, name }) : t('tags.matches', { query: text })
+  return name ? t('tags.popularIn', { name }) : t('tags.popularHint')
+})
 const searchable = computed(() => catalog.busy.value !== 'build' && (status.value?.state === 'ready' || status.value?.state === 'outdated'))
 const formatHint = computed(() =>
   t('tags.formatHint', {
@@ -75,6 +96,7 @@ async function search(more = false): Promise<void> {
   if (!searchable.value) return
   const request = (controller = new AbortController())
   loading.value = true
+  if (!more) void loadSlots()
   try {
     const offset = more ? items.value.length : 0
     const page = await tagsApi.search({ q: query.value.trim(), category: category.value, slot: slot.value, sort: sort.value, favorites: favorites.value, min_posts: minPosts.value, offset }, request.signal)
@@ -105,18 +127,44 @@ watch(category, () => {
 })
 watch([category, sort, favorites, minPosts, slot, searchable], () => void search())
 
-/** The groups of the category; without them the group rows stay hidden. */
-async function loadSlots(): Promise<void> {
+let slotsFor = ''
+
+/** The groups with the counts of the current search; the chosen group does not change them, so it asks nothing. */
+async function loadSlots(force = false): Promise<void> {
   if (!searchable.value) return
-  const wanted = category.value
+  const params = { q: query.value.trim(), category: category.value, favorites: favorites.value, min_posts: minPosts.value }
+  const wanted = JSON.stringify(params)
+  if (wanted === slotsFor && !force) return
+  slotsFor = wanted
   try {
-    const groups = groupSlots(await tagsApi.slots(wanted))
-    if (wanted === category.value) slotGroups.value = groups
+    const answer = await tagsApi.slots(params)
+    if (wanted !== slotsFor) return
+    slotGroups.value = groupSlots(answer.slots, answer.limit)
+    slotTotal.value = answer.total
+    slotLimit.value = answer.limit
   } catch {
-    slotGroups.value = []
+    if (wanted === slotsFor) slotGroups.value = []
   }
 }
-watch([category, searchable], () => void loadSlots(), { immediate: true })
+
+const counted = (count: number): string => (slotLimit.value && count >= slotLimit.value ? `${slotLimit.value.toLocaleString()}+` : count.toLocaleString())
+
+/** A group with slots stays open below the `tablet` width so one of them can be picked next. */
+function pickSlot(value: string): void {
+  slot.value = value
+  const group = slotGroups.value.find((entry) => entry.group === value)
+  if (!group || group.slots.length < 2) groupsOpen.value = false
+}
+
+/** The group a row names: general tags only, and not the tags the taxonomy left unsorted. */
+const rowGroup = (item: TagItem): string | null => (item.category === 'general' && item.slot !== TAG_SLOT_UNSORTED && item.slot !== slot.value ? item.slotLabel : null)
+
+function resetFilters(): void {
+  query.value = ''
+  favorites.value = false
+  category.value = 'general'
+  slot.value = ''
+}
 
 function toggleSelected(name: string): void {
   selected.value = selected.value.includes(name) ? selected.value.filter((item) => item !== name) : [...selected.value, name]
@@ -144,7 +192,7 @@ async function toggleFavorite(item: TagItem): Promise<void> {
 useRefreshHandler({
   run: async () => {
     await catalog.load()
-    await Promise.all([search(), loadSlots()])
+    await Promise.all([search(), loadSlots(true)])
     const failed = catalog.error.value ?? error.value
     if (failed) throw new Error(failed)
   },
@@ -214,7 +262,7 @@ onBeforeUnmount(cancelPending)
             <div class="lm-seg lm-seg--sm" role="radiogroup" :aria-label="t('tags.sort')">
               <label v-for="value in TAG_SORTS" :key="value">
                 <input v-model="sort" type="radio" class="peer sr-only" name="tag-sort" :value="value" :data-testid="`tag-sort-${value}`" />
-                <span class="lm-seg__opt">{{ t(`tags.sort.${value}`) }}</span>
+                <span class="lm-seg__opt whitespace-nowrap">{{ t(`tags.sort.${value}`) }}</span>
               </label>
             </div>
             <button
@@ -227,115 +275,145 @@ onBeforeUnmount(cancelPending)
             >
               <AppIcon name="star" :size="12" :filled="favorites" />{{ t('tags.favorites') }}
             </button>
-            <label class="flex items-center gap-2 text-xs text-muted" :title="t('tags.minPostsHint')">
+            <label class="flex items-center gap-2 text-xs whitespace-nowrap text-muted" :title="t('tags.minPostsHint')">
               {{ t('tags.minPosts') }}
               <select v-model.number="minPosts" class="lm-select min-h-control-sm" data-testid="tag-min-posts">
                 <option v-for="value in TAG_MIN_POSTS" :key="value" :value="value">{{ value ? value.toLocaleString() : t('tags.minPosts.any') }}</option>
               </select>
             </label>
           </div>
-
-          <div v-if="slotGroups.length" class="flex flex-col gap-1" role="group" :aria-label="t('tags.group')">
-            <div class="flex flex-wrap gap-1">
-              <button type="button" class="lm-chip phone:min-h-touch phone:px-3" :class="!slot ? 'lm-chip--active font-medium' : ''" :aria-pressed="!slot" data-testid="tag-group-all" @click="slot = ''">
-                {{ t('tags.group.all') }}
-              </button>
-              <button
-                v-for="entry in slotGroups"
-                :key="entry.group"
-                type="button"
-                class="lm-chip phone:min-h-touch phone:px-3"
-                :class="activeGroup === entry ? 'lm-chip--active font-medium' : ''"
-                :aria-pressed="activeGroup === entry"
-                :title="entry.count.toLocaleString()"
-                :data-testid="`tag-group-${entry.group}`"
-                @click="slot = entry.group"
-              >
-                {{ entry.label }}
-              </button>
-            </div>
-            <div v-if="activeGroup" class="flex flex-wrap gap-1">
-              <button
-                type="button"
-                class="lm-chip phone:min-h-touch phone:px-3"
-                :class="slot === activeGroup.group ? 'lm-chip--active font-medium' : ''"
-                :aria-pressed="slot === activeGroup.group"
-                :data-testid="`tag-slot-${activeGroup.group}`"
-                @click="slot = activeGroup.group"
-              >
-                {{ t('tags.group.allOf', { name: activeGroup.label.toLowerCase() }) }}
-              </button>
-              <button
-                v-for="entry in activeGroup.slots"
-                :key="entry.slot"
-                type="button"
-                class="lm-chip phone:min-h-touch phone:px-3"
-                :class="slot === entry.slot ? 'lm-chip--active font-medium' : ''"
-                :aria-pressed="slot === entry.slot"
-                :title="entry.count.toLocaleString()"
-                :data-testid="`tag-slot-${entry.slot}`"
-                @click="slot = entry.slot"
-              >
-                {{ entry.label }}
-              </button>
-            </div>
-          </div>
         </div>
 
-        <StateBlock v-if="error" kind="error" :message="error" compact @retry="search()" />
-        <StateBlock v-else-if="!searched" kind="loading" />
-        <StateBlock v-else-if="!items.length" kind="empty" icon="tag" :title="t('tags.emptyTitle')" :message="favorites && !query.trim() ? t('tags.emptyFavorites') : t('tags.emptyMessage')" />
-        <template v-else>
-          <p v-if="!query.trim() && !favorites" class="lm-hint mt-0">{{ t('tags.popularHint') }}</p>
-          <ul id="tag-results" class="flex flex-col" :aria-label="t('tags.results')" :aria-busy="loading" data-testid="tag-results">
-            <li
-              v-for="item in items"
-              :key="item.name"
-              class="lm-row flex items-center gap-2 px-2 py-1 hover:bg-sunken"
-              :class="selected.includes(item.name) ? 'bg-accent-soft' : ''"
-              data-testid="tag-row"
+        <div class="grid items-start gap-5 narrow:gap-4 tablet:grid-cols-1" :class="grouped ? 'grid-cols-[minmax(12rem,15rem)_minmax(0,1fr)]' : 'grid-cols-1'">
+          <nav v-if="grouped" class="lm-panel sticky top-0 flex max-h-[calc(100dvh-2rem)] flex-col overflow-y-auto p-2 tablet:static tablet:max-h-none" :aria-label="t('tags.groups')" data-testid="tag-groups">
+            <h2 class="lm-overline px-2 py-1 tablet:hidden">{{ t('tags.groups') }}</h2>
+            <button
+              type="button"
+              class="lm-row hidden w-full cursor-pointer items-center gap-2 px-2 py-1 text-left text-sm tablet:flex phone:min-h-touch"
+              :aria-expanded="groupsOpen"
+              aria-controls="tag-group-list"
+              data-testid="tag-groups-toggle"
+              @click="groupsOpen = !groupsOpen"
             >
-              <input
-                type="checkbox"
-                class="size-[1rem] flex-none cursor-pointer accent-accent phone:size-[1.25rem]"
-                :checked="selected.includes(item.name)"
-                :aria-label="t('tags.select', { name: item.name })"
-                @change="toggleSelected(item.name)"
-              />
-              <button type="button" class="flex min-w-0 flex-1 cursor-pointer flex-col items-start py-1 text-left" :aria-label="t('tags.open', { name: item.name })" @click="opened = item.name">
-                <span class="flex max-w-full items-center gap-2">
-                  <span class="truncate font-mono text-sm font-medium">{{ item.name }}</span>
-                  <AppIcon v-if="item.note" class="flex-none text-muted" name="pencil" :size="12" :label="t('tags.hasNote')" />
-                </span>
-                <span v-if="item.summary" class="line-clamp-2 text-xs text-muted">{{ item.summary }}</span>
-              </button>
-              <span class="lm-badge flex-none phone:hidden">{{ item.category }}</span>
-              <span class="w-[4.5rem] flex-none text-right text-xs text-muted tabular-nums" :title="t('tags.postsHint', { count: item.postCount.toLocaleString() })">{{ item.postCount.toLocaleString() }}</span>
-              <button
-                type="button"
-                class="lm-btn lm-btn--ghost lm-btn--icon lm-btn--sm flex-none phone:min-h-touch phone:min-w-touch"
-                :aria-label="t('tags.sendOne', { name: item.name })"
-                :title="t('tags.sendOne', { name: item.name })"
-                data-testid="tag-send-row"
-                @click="sendTags(formatTag(item.name, format), item.name)"
-              >
-                <AppIcon name="send" :size="14" />
-              </button>
-              <button
-                type="button"
-                class="lm-btn lm-btn--ghost lm-btn--icon lm-btn--sm flex-none phone:min-h-touch phone:min-w-touch"
-                :class="item.favorite ? 'text-accent' : ''"
-                :aria-pressed="item.favorite"
-                :aria-label="t(item.favorite ? 'tags.favoriteRemove' : 'tags.favoriteAdd', { name: item.name })"
-                data-testid="tag-favorite"
-                @click="toggleFavorite(item)"
-              >
-                <AppIcon name="star" :size="14" :filled="item.favorite" />
-              </button>
-            </li>
-          </ul>
-          <button v-if="hasMore" type="button" class="lm-btn self-center phone:min-h-touch" :disabled="loading" data-testid="tag-more" @click="search(true)">{{ t('tags.loadMore') }}</button>
-        </template>
+              <AppIcon name="filter" :size="14" class="flex-none text-muted" />
+              <span class="min-w-0 flex-1 truncate font-medium">{{ t('tags.group.choose', { name: slotName || t('tags.group.all') }) }}</span>
+              <AppIcon :name="groupsOpen ? 'chevronDown' : 'chevronRight'" :size="14" class="flex-none text-muted" />
+            </button>
+            <ul id="tag-group-list" class="flex flex-col gap-px" :class="groupsOpen ? '' : 'tablet:hidden'">
+              <li>
+                <button type="button" class="lm-row flex w-full cursor-pointer items-center gap-2 px-2 py-1 text-left text-sm phone:min-h-touch" :class="!slot ? 'is-selected' : ''" :aria-current="!slot" data-testid="tag-group-all" @click="pickSlot('')">
+                  <span class="min-w-0 flex-1 truncate pl-[1.375rem]">{{ t('tags.group.all') }}</span>
+                  <span class="flex-none text-xs tabular-nums opacity-70">{{ counted(slotTotal) }}</span>
+                </button>
+              </li>
+              <li v-for="entry in slotGroups" :key="entry.group">
+                <button
+                  type="button"
+                  class="lm-row flex w-full cursor-pointer items-center gap-2 px-2 py-1 text-left text-sm phone:min-h-touch"
+                  :class="[slot === entry.group ? 'is-selected' : activeGroup === entry ? 'font-medium' : '', entry.count ? '' : 'text-muted']"
+                  :aria-current="slot === entry.group"
+                  :aria-expanded="entry.slots.length > 1 ? activeGroup === entry : undefined"
+                  :title="t('tags.group.examples', { tags: entry.slots.map((child) => child.examples[0]).join(', ') })"
+                  :data-testid="`tag-group-${entry.group}`"
+                  @click="pickSlot(entry.group)"
+                >
+                  <AppIcon v-if="entry.slots.length > 1" :name="activeGroup === entry ? 'chevronDown' : 'chevronRight'" :size="14" class="flex-none opacity-70" />
+                  <span class="min-w-0 flex-1 truncate" :class="entry.slots.length > 1 ? '' : 'pl-[1.375rem]'">{{ entry.label }}</span>
+                  <span class="flex-none text-xs tabular-nums opacity-70">{{ counted(entry.count) }}</span>
+                </button>
+                <ul v-if="activeGroup === entry && entry.slots.length > 1" class="flex flex-col gap-px">
+                  <li v-for="child in entry.slots" :key="child.slot">
+                    <button
+                      type="button"
+                      class="lm-row flex w-full cursor-pointer items-start gap-2 py-1 pr-2 pl-[1.875rem] text-left text-sm phone:min-h-touch"
+                      :class="[slot === child.slot ? 'is-selected' : '', child.count ? '' : 'text-muted']"
+                      :aria-current="slot === child.slot"
+                      :data-testid="`tag-slot-${child.slot}`"
+                      @click="pickSlot(child.slot)"
+                    >
+                      <span class="flex min-w-0 flex-1 flex-col">
+                        <span class="truncate">{{ child.label }}</span>
+                        <span class="truncate font-mono text-[0.6875rem] opacity-70">{{ child.examples.join(', ') }}</span>
+                      </span>
+                      <span class="flex-none text-xs tabular-nums opacity-70">{{ counted(child.count) }}</span>
+                    </button>
+                  </li>
+                </ul>
+              </li>
+            </ul>
+          </nav>
+
+          <div class="flex min-w-0 flex-col gap-3">
+            <StateBlock v-if="error" kind="error" :message="error" compact @retry="search()" />
+            <StateBlock v-else-if="!searched" kind="loading" />
+            <template v-else>
+              <div class="flex flex-wrap items-center gap-2">
+                <p class="lm-hint mt-0 min-w-0 flex-1 phone:basis-full" data-testid="tag-list-hint">{{ listHint }}</p>
+                <button v-if="slotName" type="button" class="lm-chip lm-chip--active phone:min-h-touch phone:px-3" :aria-label="t('tags.group.remove', { name: slotName })" :title="t('tags.group.remove', { name: slotName })" data-testid="tag-group-clear" @click="slot = ''">
+                  {{ slotName }}<AppIcon name="close" :size="12" />
+                </button>
+                <button v-if="filtered" type="button" class="lm-btn lm-btn--ghost lm-btn--sm phone:min-h-touch" data-testid="tag-reset" @click="resetFilters">{{ t('tags.reset') }}</button>
+              </div>
+              <StateBlock v-if="!items.length" kind="empty" icon="tag" :title="t('tags.emptyTitle')" :message="slotName ? t('tags.emptyGroup', { name: slotName }) : favorites && !query.trim() ? t('tags.emptyFavorites') : t('tags.emptyMessage')">
+                <button v-if="slotName" type="button" class="lm-btn phone:min-h-touch" data-testid="tag-all-groups" @click="slot = ''">{{ t('tags.searchAllGroups') }}</button>
+              </StateBlock>
+              <template v-else>
+                <ul id="tag-results" class="flex flex-col" :aria-label="t('tags.results')" :aria-busy="loading" data-testid="tag-results">
+                  <li
+                    v-for="item in items"
+                    :key="item.name"
+                    class="lm-row flex items-center gap-2 px-2 py-1 hover:bg-sunken"
+                    :class="selected.includes(item.name) ? 'bg-accent-soft' : ''"
+                    data-testid="tag-row"
+                  >
+                    <input
+                      type="checkbox"
+                      class="size-[1rem] flex-none cursor-pointer accent-accent phone:size-[1.25rem]"
+                      :checked="selected.includes(item.name)"
+                      :aria-label="t('tags.select', { name: item.name })"
+                      @change="toggleSelected(item.name)"
+                    />
+                    <div class="flex min-w-0 flex-1 flex-col items-start py-1">
+                      <span class="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
+                        <button type="button" class="max-w-full min-w-0 cursor-pointer truncate font-mono text-sm font-medium" :aria-label="t('tags.open', { name: item.name })" data-testid="tag-open" @click="opened = item.name">{{ item.name }}</button>
+                        <AppIcon v-if="item.note" class="flex-none text-muted" name="pencil" :size="12" :label="t('tags.hasNote')" />
+                        <button v-if="rowGroup(item)" type="button" class="lm-badge max-w-full min-w-0 cursor-pointer truncate hover:text-fg" :title="t('tags.group.only', { name: rowGroup(item)! })" data-testid="tag-row-group" @click="pickSlot(item.slot!)">
+                          {{ rowGroup(item) }}
+                        </button>
+                        <span v-else-if="item.category !== 'general'" class="lm-badge flex-none">{{ item.category }}</span>
+                      </span>
+                      <!-- The summary opens the details for the mouse; the name above is the button for the keyboard. -->
+                      <p v-if="item.summary" class="line-clamp-2 cursor-pointer text-xs text-muted" @click="opened = item.name">{{ item.summary }}</p>
+                    </div>
+                    <span class="w-[4.5rem] flex-none text-right text-xs text-muted tabular-nums phone:hidden" :title="t('tags.postsHint', { count: item.postCount.toLocaleString() })">{{ item.postCount.toLocaleString() }}</span>
+                    <button
+                      type="button"
+                      class="lm-btn lm-btn--ghost lm-btn--icon lm-btn--sm flex-none phone:min-h-touch phone:min-w-touch"
+                      :aria-label="t('tags.sendOne', { name: item.name })"
+                      :title="t('tags.sendOne', { name: item.name })"
+                      data-testid="tag-send-row"
+                      @click="sendTags(formatTag(item.name, format), item.name)"
+                    >
+                      <AppIcon name="send" :size="14" />
+                    </button>
+                    <button
+                      type="button"
+                      class="lm-btn lm-btn--ghost lm-btn--icon lm-btn--sm flex-none phone:min-h-touch phone:min-w-touch"
+                      :class="item.favorite ? 'text-accent' : ''"
+                      :aria-pressed="item.favorite"
+                      :aria-label="t(item.favorite ? 'tags.favoriteRemove' : 'tags.favoriteAdd', { name: item.name })"
+                      data-testid="tag-favorite"
+                      @click="toggleFavorite(item)"
+                    >
+                      <AppIcon name="star" :size="14" :filled="item.favorite" />
+                    </button>
+                  </li>
+                </ul>
+                <button v-if="hasMore" type="button" class="lm-btn self-center phone:min-h-touch" :disabled="loading" data-testid="tag-more" @click="search(true)">{{ t('tags.loadMore') }}</button>
+              </template>
+            </template>
+          </div>
+        </div>
       </template>
     </template>
 

@@ -2,7 +2,7 @@ import { api } from "../../scripts/api.js";
 import { tagList, tagText } from "./autocomplete.js";
 import { managerAvailable } from "./bridge.js";
 import { glyph } from "./icons.js";
-import { TAG_SORTS, browseTags, bumpUsage, catalogReady, catalogRows, promptTags, slotGroups, tagSearchPath, toggleTag } from "./tags.js";
+import { TAG_SORTS, browseTags, bumpUsage, catalogReady, catalogRows, groupRows, promptTags, slotGroups, tagSearchPath, toggleTag } from "./tags.js";
 import "./styles.js";
 
 const USAGE_KEY = "moobox.tagUsage";
@@ -10,7 +10,7 @@ const USAGE_CAP = 300;
 const PAGE = 96;
 const MODES = [["popular", "Popular"], ["used", "Most used"]];
 const NAMES = "Searching names", DESCRIBED = "Searching names and descriptions";
-const HINTS = "Type to filter · Arrows Move · Enter Add/Remove · Tab Popular/Most used · Esc Close";
+const HINTS = "Type to filter · Arrows Move · Alt+Up/Down Group · Enter Add/Remove · Tab Popular/Most used · Esc Close";
 // One tag browser at a time, appended to the body; it closes on Escape, its close button, the backdrop or node removal.
 let browser;
 
@@ -47,7 +47,8 @@ export function openTagBrowser(node, area, anchor) {
   let mode = "popular", shown = PAGE, hits = [], chips = [], active = 0, entries = [], timer, closed = false, ready = false;
   // With the manager's tag catalog the filter of Popular is answered by its search; `request` is the one still in flight.
   let catalog = false, source = "", hasMore = false, remote = false, request;
-  const groupNames = new Map();
+  // The taxonomy group or slot the list is limited to ("clothing", "clothing:headwear") and the groups of the catalog.
+  let slot = "", groups = [];
   const opened = new AbortController();
   const backdrop = element("div", "mb-popup mb-quick-backdrop");
   const dialog = element("div", "mb-quick");
@@ -82,23 +83,24 @@ export function openTagBrowser(node, area, anchor) {
     order.append(option);
   }
   order.value = "relevance";
-  // The taxonomy groups of the catalog (poses, clothing, …); hidden until the catalog answers.
-  const group = element("select", "mb-input");
-  group.title = "Group";
-  group.setAttribute("aria-label", "Group");
-  group.hidden = true;
   const filter = element("div", "mb-joined");
-  filter.append(input, group, order);
+  filter.append(input, order);
   const tools = element("div", "mb-quick-tools");
   tools.append(filter);
   const grid = element("div", "mb-tag-grid");
   const list = element("div", "mb-quick-list");
   list.append(grid);
+  // The taxonomy groups of the catalog (poses, clothing, …) beside the tags; hidden until the catalog answers.
+  const rail = element("nav", "mb-tag-groups");
+  rail.setAttribute("aria-label", "Groups");
+  rail.hidden = true;
+  const body = element("div", "mb-tag-body");
+  body.append(rail, list);
   const status = element("span", "mb-status");
   status.setAttribute("role", "status");
   const foot = element("div", "mb-quick-foot");
   foot.append(status, element("span", "mb-quick-hints", HINTS));
-  dialog.append(head, tabs, tools, list, foot);
+  dialog.append(head, tabs, tools, body, foot);
   backdrop.append(dialog);
 
   const close = () => {
@@ -114,21 +116,25 @@ export function openTagBrowser(node, area, anchor) {
   };
 
   const updateStatus = () => {
-    const total = mode === "popular" && !input.value.trim() ? ` of ${entries.length.toLocaleString("en")}` : "";
+    const total = mode === "popular" && !remote && !input.value.trim() ? ` of ${entries.length.toLocaleString("en")}` : "";
     status.textContent = ready ? `${hits.length.toLocaleString("en")}${total} shown · ${promptTags(area.value).length} in prompt${source && ` · ${source}`}` : "Loading tags…";
   };
 
   const fill = (from) => {
     const current = new Set(promptTags(area.value).map((tag) => tag.toLowerCase()));
     const added = hits.slice(from).map((hit, offset) => {
-      const chip = element("button", hit.summary ? "mb-btn mb-tag-chip mb-tag-described" : "mb-btn mb-tag-chip");
+      // Inside its own slot a tag does not repeat the name of it.
+      const group = hit.group && hit.slot !== slot ? hit.group : "";
+      const chip = element("button", hit.summary || group ? "mb-btn mb-tag-chip mb-tag-described" : "mb-btn mb-tag-chip");
       chip.type = "button";
       chip.tabIndex = -1;
       chip.setAttribute("aria-pressed", String(current.has(hit.text.toLowerCase())));
       chip.append(element("span", "mb-quick-name", hit.text), element("span", "mb-muted", hit.count.toLocaleString("en")));
-      if (hit.summary) {
-        chip.title = hit.summary;
-        chip.append(element("span", "mb-tag-summary", hit.summary));
+      if (hit.summary || group) {
+        chip.title = [group, hit.summary].filter(Boolean).join("\n");
+        const summary = element("span", "mb-tag-summary", hit.summary);
+        if (group) summary.prepend(element("span", "mb-tag-group", group));
+        chip.append(summary);
       }
       chip.addEventListener("mousedown", (event) => event.preventDefault());
       chip.addEventListener("click", () => { setActive(from + offset); toggle(from + offset); input.focus(); });
@@ -164,11 +170,11 @@ export function openTagBrowser(node, area, anchor) {
     const abort = request = new AbortController();
     let answer;
     try {
-      const response = await api.fetchApi(tagSearchPath(input.value, PAGE, offset, order.value, group.value), { signal: abort.signal });
+      const response = await api.fetchApi(tagSearchPath(input.value, PAGE, offset, order.value, slot), { signal: abort.signal });
       if (response.status === 409) {
         catalog = false;
-        group.value = "";
-        group.hidden = true;
+        slot = "";
+        rail.hidden = true;
       }
       else if (response.ok) answer = await response.json();
     } catch {
@@ -185,7 +191,7 @@ export function openTagBrowser(node, area, anchor) {
     hasMore = answer.hasMore && rows.length > 0;
     if (!offset) {
       remote = true;
-      return show(rows, groupNames.get(group.value) || DESCRIBED);
+      return show(rows, slotName() || DESCRIBED);
     }
     const from = hits.length;
     hits = hits.concat(rows);
@@ -196,7 +202,7 @@ export function openTagBrowser(node, area, anchor) {
   const render = () => {
     request?.abort();
     request = undefined;
-    if (catalog && mode === "popular" && (group.value || (order.value === "relevance" && input.value.trim()))) search(0);
+    if (catalog && mode === "popular" && (slot || (order.value === "relevance" && input.value.trim()))) search(0);
     else local();
   };
 
@@ -235,10 +241,51 @@ export function openTagBrowser(node, area, anchor) {
     updateStatus();
   }
 
+  const slotName = () => {
+    const group = groups.find((entry) => entry.group === slot.split(":")[0]);
+    const child = group?.slots.find((entry) => entry.slot === slot);
+    return child && group.slots.length > 1 ? `${group.label} · ${child.label}` : group?.label || "";
+  };
+
+  // A group is a slot prefix: its row lists the whole group and opens its slots below it. Most used has no groups.
+  function fillRail() {
+    let current;
+    rail.replaceChildren(...groupRows(groups, slot).map(({ value, label, count, examples, open, child }) => {
+      const row = element("button", child ? "mb-btn mb-tag-group-row mb-tag-slot" : "mb-btn mb-tag-group-row");
+      row.type = "button";
+      row.dataset.variant = "ghost";
+      row.disabled = mode === "used";
+      row.setAttribute("aria-current", String(value === slot));
+      if (value === slot) current = row;
+      if (open !== undefined) row.setAttribute("aria-expanded", String(open));
+      row.append(element("span", "mb-quick-name", label));
+      if (count !== undefined) row.append(element("span", "mb-muted", count.toLocaleString("en")));
+      if (examples) row.title = `Such as ${examples.join(", ")}`;
+      row.addEventListener("mousedown", (event) => event.preventDefault());
+      row.addEventListener("click", () => { setSlot(value); input.focus(); });
+      return row;
+    }));
+    current.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  function setSlot(value) {
+    slot = value;
+    fillRail();
+    render();
+  }
+
+  // Alt+Up and Alt+Down in the filter walk the rows of the group list.
+  function stepSlot(step) {
+    if (rail.hidden || mode === "used") return;
+    const values = groupRows(groups, slot).map((row) => row.value);
+    setSlot(values[Math.max(0, Math.min(values.length - 1, values.indexOf(slot) + step))]);
+  }
+
   const setMode = (name) => {
     mode = name;
     for (const choice of tabs.children) choice.setAttribute("aria-selected", String(choice.dataset.mode === name));
-    order.disabled = group.disabled = name === "used";
+    order.disabled = name === "used";
+    fillRail();
     render();
   };
   for (const [name, text] of MODES) {
@@ -258,14 +305,14 @@ export function openTagBrowser(node, area, anchor) {
   });
   input.addEventListener("keydown", (event) => {
     const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns(), ArrowUp: -columns() }[event.key];
-    if (step) setActive(active + step);
+    if (step && event.altKey) stepSlot(Math.sign(step));
+    else if (step) setActive(active + step);
     else if (event.key === "Enter") toggle(active);
     else if (event.key === "Tab") setMode(mode === "popular" ? "used" : "popular");
     else return;
     event.preventDefault();
   });
   order.addEventListener("change", () => { render(); input.focus(); });
-  group.addEventListener("change", () => { render(); input.focus(); });
   list.addEventListener("scroll", () => {
     if (list.scrollTop + list.clientHeight > list.scrollHeight - 200) more();
   });
@@ -289,29 +336,12 @@ export function openTagBrowser(node, area, anchor) {
     ready = true;
     render();
   });
-  // A group is a slot prefix: "All clothing" is the group itself, its choices are the slots.
   const fillGroups = async () => {
     const response = await api.fetchApi("/lm/tags/slots?category=general", { signal: opened.signal });
     if (!response.ok || closed) return;
-    const all = element("option", "", "All groups");
-    all.value = "";
-    group.replaceChildren(all);
-    for (const { group: name, label, count, slots } of slotGroups((await response.json()).slots)) {
-      const section = element("optgroup");
-      section.label = label;
-      const whole = element("option", "", `All ${label.toLowerCase()} (${count.toLocaleString("en")})`);
-      whole.value = name;
-      groupNames.set(name, label);
-      section.append(whole);
-      for (const slot of slots) {
-        const choice = element("option", "", `${slot.label} (${slot.count.toLocaleString("en")})`);
-        choice.value = slot.slot;
-        groupNames.set(slot.slot, `${label}: ${slot.label}`);
-        section.append(choice);
-      }
-      group.append(section);
-    }
-    group.hidden = false;
+    groups = slotGroups((await response.json()).slots);
+    rail.hidden = false;
+    fillRail();
   };
   managerAvailable().then(async (found) => {
     if (!found || closed) return;

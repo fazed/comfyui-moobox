@@ -76,24 +76,36 @@ export function tagSearchPath(query, limit, offset, sort = "relevance", slot = "
   return `/lm/tags/search?${new URLSearchParams({ q: query.trim(), category: "all", sort, limit, offset, ...(slot && { slot }) })}`;
 }
 
-const capitalized = (word) => word.charAt(0).toUpperCase() + word.slice(1);
-
-// The answer of /lm/tags/slots as groups of slots, in the order the catalog gives them; labels are the capitalized taxonomy words.
+// The answer of /lm/tags/slots as groups of slots, in the order and with the labels the catalog gives them.
 export function slotGroups(slots) {
   const groups = new Map();
-  for (const { slot, count } of slots) {
-    const [group, name] = slot.split(":");
-    const entry = groups.get(group) || { group, label: capitalized(group), count: 0, slots: [] };
-    entry.count += count;
-    entry.slots.push({ slot, label: capitalized(name), count });
+  for (const slot of slots) {
+    const group = slot.slot.split(":")[0];
+    const entry = groups.get(group) || { group, label: slot.groupLabel, count: 0, slots: [] };
+    entry.count += slot.count;
+    entry.slots.push(slot);
     groups.set(group, entry);
   }
   return [...groups.values()];
 }
 
-// Catalog hits as rows of the tag browser; `name` is in the form of the local list.
+// The rows of the group list: all groups, every group and, under the group of `slot`, its slots. A group with one slot is that slot.
+export function groupRows(groups, slot) {
+  const rows = [{ value: "", label: "All groups" }];
+  for (const { group, label, count, slots } of groups) {
+    const open = slots.length > 1 && slot.split(":")[0] === group;
+    rows.push({ value: group, label, count, examples: slots.map((entry) => entry.examples[0]), ...(slots.length > 1 && { open }) });
+    if (open) rows.push(...slots.map((entry) => ({ value: entry.slot, label: entry.label, count: entry.count, examples: entry.examples, child: true })));
+  }
+  return rows;
+}
+
+// The tags the taxonomy could not place; their slot says nothing about them.
+const UNSORTED = "other:unclassified";
+
+// Catalog hits as rows of the tag browser; `name` is in the form of the local list. `group` names the taxonomy group of a general tag, such as "Clothing · Headwear".
 export function catalogRows(items, format) {
-  return items.map(({ name, postCount, summary }) => ({ text: format(name), count: postCount || 0, summary: summary || "" }));
+  return items.map(({ name, postCount, summary, category, slot, slotLabel }) => ({ text: format(name), count: postCount || 0, summary: summary || "", slot, group: category === "general" && slot !== UNSORTED && slotLabel || "" }));
 }
 
 export function bumpUsage(usage, text, cap) {

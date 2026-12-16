@@ -204,7 +204,7 @@ class Routes(SyncCase):
         self.assertGreater(status["sizeBytes"], 0)
 
         found = await self.get("tags/search", q="hair covering one eye")
-        self.assertEqual(found["items"][0], {"name": "hair_over_one_eye", "category": "general", "postCount": 300000, "slot": None, "summary": "Hair that covers one eye of the character.",
+        self.assertEqual(found["items"][0], {"name": "hair_over_one_eye", "category": "general", "postCount": 300000, "slot": None, "slotLabel": None, "summary": "Hair that covers one eye of the character.",
                                               "favorite": False, "note": "", "aliases": ""})
         popular = await self.get("tags/search", limit=2)
         self.assertEqual(([item["name"] for item in popular["items"]], popular["hasMore"]), (["long_hair", "twintails"], True))
@@ -225,8 +225,18 @@ class Routes(SyncCase):
         self.assertEqual([item["name"] for item in (await self.get("tags/search", q="strand", slot="appearance"))["items"]], ["ahoge"])
         self.assertEqual((await self.get("tags/search", slot="appear"))["items"], [])
         self.assertEqual((await self.get("tags/search", slot="appearance:eyes"))["items"], [])
-        self.assertEqual((await self.get("tags/slots"))["slots"], [{"slot": "appearance:hair", "count": 3}])
-        self.assertEqual((await self.get("tags/slots", category="character"))["slots"], [])
+        self.assertEqual((await self.get("tags/search", slot="appearance"))["items"][0]["slotLabel"], "Appearance · Hair")
+        # The slots carry their labels and most used tags; the counts follow the search they are asked with.
+        hair_slot = {"slot": "appearance:hair", "groupLabel": "Appearance", "label": "Hair", "count": 3, "examples": hair}
+        slots = await self.get("tags/slots")
+        self.assertEqual((slots["slots"], slots["total"], slots["limit"]), ([hair_slot], 7, None))
+        slots = await self.get("tags/slots", category="general", q="strand")
+        self.assertEqual((slots["slots"], slots["total"], slots["limit"]), ([{**hair_slot, "count": 1}], 1, tagcatalog.CANDIDATES))
+        slots = await self.get("tags/slots", category="general", q="eye")
+        self.assertEqual((slots["slots"][0]["count"], slots["total"]), (0, 2))
+        self.assertEqual((await self.get("tags/slots", min_posts=1000000))["slots"], [{**hair_slot, "count": 1, "examples": ["long_hair"]}])
+        self.assertEqual(await self.get("tags/slots", category="character"), {"success": True, "slots": [], "total": 0, "limit": None})
+        self.assertEqual((await self.get("tags/slots", 400, min_posts="-1"))["code"], "invalid_parameter")
         for params in ({"category": "nope"}, {"sort": "nope"}, {"slot": "a%"}, {"slot": "pose:"}, {"slot": "Pose"}, {"limit": "0"}, {"limit": "x"}, {"offset": "-1"}, {"min_posts": "-1"}):
             self.assertEqual((await self.get("tags/search", 400, **params))["code"], "invalid_parameter", params)
 
@@ -280,6 +290,8 @@ class Routes(SyncCase):
         self.assertEqual([(item["name"], item["favorite"], item["aliases"]) for item in found["items"]], [("jitome", True, "deadpan, sleepy lids")])
         self.assertEqual([item["name"] for item in (await self.get("tags/search", favorites="1"))["items"]], ["ahoge", "jitome"])
         self.assertEqual([item["name"] for item in (await self.get("tags/search", favorites="1", q="lids"))["items"]], ["jitome"])
+        favourites = await self.get("tags/slots", favorites="1")
+        self.assertEqual(([(slot["slot"], slot["count"]) for slot in favourites["slots"]], favourites["total"]), ([("appearance:hair", 1)], 2))
         self.assertEqual((await self.get("tags/detail", name="jitome"))["tag"]["userAliases"], "deadpan, sleepy lids")
 
         await self.post("tag-catalog/remove")

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import * as tagsModule from '../web/tags.js';
-import { browseTags, bumpUsage, catalogReady, catalogRows, completion, currentToken, formatTags, inGroup, parseTags, promptTags, searchTags, slotGroups, tagSearchPath, tidyWhitespace, toggleTag } from '../web/tags.js';
+import { browseTags, bumpUsage, catalogReady, catalogRows, completion, currentToken, formatTags, groupRows, inGroup, parseTags, promptTags, searchTags, slotGroups, tagSearchPath, tidyWhitespace, toggleTag } from '../web/tags.js';
 
 test('formatTags matches the Python format_tags on the shared cases', async () => {
   for (const [text, expected] of JSON.parse(await readFile(new URL('./format_cases.json', import.meta.url), 'utf8'))) assert.equal(formatTags(text), expected);
@@ -113,6 +113,7 @@ class Element extends EventTarget {
   style = {};
   value = '';
   append(...items) { items.forEach((item) => { item.parentNode = this; }); this.children.push(...items); }
+  prepend(...items) { items.forEach((item) => { item.parentNode = this; }); this.children.unshift(...items); }
   replaceChildren(...items) { this.children = []; this.append(...items); }
   remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((child) => child !== this); }
   attributes = {};
@@ -247,8 +248,18 @@ test('only a ready or outdated catalog answers the filter', () => {
 });
 
 test('catalog hits become browser rows in the prompt format', () => {
-  const items = [{ name: 'looking_back', category: 'general', postCount: 7, summary: 'Head turned to the viewer.' }, { name: 'solo', summary: null }];
-  assert.deepEqual(catalogRows(items, (tag) => tag.replaceAll('_', ' ')), [{ text: 'looking back', count: 7, summary: 'Head turned to the viewer.' }, { text: 'solo', count: 0, summary: '' }]);
+  const items = [
+    { name: 'looking_back', category: 'general', postCount: 7, summary: 'Head turned to the viewer.', slot: 'pose:posture', slotLabel: 'Pose · Posture' },
+    { name: 'kimono', category: 'general', slot: 'other:unclassified', slotLabel: 'Other · Unsorted', summary: null },
+    { name: 'fennec_girl', category: 'character', slot: 'other:character', slotLabel: 'Other · Character', summary: '' },
+    { name: 'solo', category: 'general', slot: null, slotLabel: null, summary: '' },
+  ];
+  assert.deepEqual(catalogRows(items, (tag) => tag.replaceAll('_', ' ')), [
+    { text: 'looking back', count: 7, summary: 'Head turned to the viewer.', slot: 'pose:posture', group: 'Pose · Posture' },
+    { text: 'kimono', count: 0, summary: '', slot: 'other:unclassified', group: '' },
+    { text: 'fennec girl', count: 0, summary: '', slot: 'other:character', group: '' },
+    { text: 'solo', count: 0, summary: '', slot: null, group: '' },
+  ]);
 });
 
 const answer = (body, status = 200) => ({ ok: status < 300, status, json: async () => body });
@@ -276,11 +287,18 @@ async function tagBrowser({ manager = true, state = 'ready', search = () => foun
   const area = { value: '' };
   module.openTagBrowser({ id: 1, setDirtyCanvas() {} }, area, new Element());
   await settle();
-  const [, tabs, tools, list, foot] = document.body.children[0].children[0].children;
-  const [input, group, order] = tools.children[0].children;
+  const [, tabs, tools, body, foot] = document.body.children[0].children[0].children;
+  const [rail, list] = body.children;
+  const [input, order] = tools.children[0].children;
   const edit = (text) => { input.value = text; input.dispatchEvent(new Event('input')); };
   return {
-    module, document, area, requests, pending, input, group, order, tabs, edit,
+    module, document, area, requests, pending, input, rail, order, tabs, edit,
+    groups: () => rail.children.map((row) => row.children.map((part) => part.textContent).join(' ')),
+    current: () => rail.children.filter((row) => row.getAttribute('aria-current') === 'true').map((row) => row.children[0].textContent),
+    async pick(label) {
+      rail.children.find((row) => row.children[0].textContent === label).dispatchEvent(new Event('click'));
+      await settle();
+    },
     chips: () => list.children[0].children,
     names: () => list.children[0].children.map((chip) => chip.children[0].textContent),
     status: () => foot.children[0].textContent,
@@ -334,43 +352,86 @@ test('with a catalog the Popular filter shows the search hits with their summary
   assert.deepEqual(browser.names().slice(0, 2), ['1girl', 'long hair']);
 });
 
-test('the group list offers the taxonomy groups and a group lists its tags without a query', async () => {
-  const slots = [{ slot: 'clothing:headwear', count: 1200 }, { slot: 'clothing:top', count: 800 }, { slot: 'pose:expression', count: 383 }];
-  const browser = await tagBrowser({ slots, search: (path) => (path.includes('slot=pose') ? found('smile') : found('hat')) });
-  assert.equal(browser.group.hidden, false);
-  const [all, ...sections] = browser.group.children;
-  assert.deepEqual([all.textContent, all.value], ['All groups', '']);
-  assert.deepEqual(sections.map((section) => [section.label, section.children.map((option) => [option.textContent, option.value])]), [
-    ['Clothing', [['All clothing (2,000)', 'clothing'], ['Headwear (1,200)', 'clothing:headwear'], ['Top (800)', 'clothing:top']]],
-    ['Pose', [['All pose (383)', 'pose'], ['Expression (383)', 'pose:expression']]],
-  ]);
-  browser.group.value = 'pose:expression';
-  browser.group.dispatchEvent(new Event('change'));
-  await settle();
-  assert.deepEqual(browser.requests.map(({ path }) => path).slice(1), ['/lm/tags/search?q=&category=all&sort=relevance&limit=96&offset=0&slot=pose%3Aexpression']);
-  assert.deepEqual(browser.names(), ['smile']);
-  assert.match(browser.status(), /· Pose: Expression$/);
+const SLOTS = [
+  { slot: 'clothing:accents', groupLabel: 'Clothing', label: 'Accessories', count: 1200, examples: ['gloves', 'bow'] },
+  { slot: 'clothing:top', groupLabel: 'Clothing', label: 'Top', count: 800, examples: ['shirt'] },
+  { slot: 'pose:expression', groupLabel: 'Pose', label: 'Expression', count: 383, examples: ['smile', 'blush'] },
+  { slot: 'pose:posture', groupLabel: 'Pose', label: 'Posture', count: 100, examples: ['standing'] },
+  { slot: 'creature:animal', groupLabel: 'Creatures', label: 'Animals', count: 505, examples: ['bird'] },
+];
+
+test('the group list stands beside the tags, opens the slots of a group and lists its tags without a query', async () => {
+  const browser = await tagBrowser({ slots: SLOTS, search: (path) => (path.includes('slot=pose') ? found('smile') : found('hat')) });
+  assert.equal(browser.rail.hidden, false);
+  assert.deepEqual(browser.groups(), ['All groups', 'Clothing 2,000', 'Pose 483', 'Creatures 505']);
+  assert.deepEqual(browser.current(), ['All groups']);
+  assert.equal(browser.rail.children[1].title, 'Such as gloves, shirt');
+  await browser.pick('Pose');
+  assert.deepEqual(browser.requests.map(({ path }) => path).slice(1), ['/lm/tags/search?q=&category=all&sort=relevance&limit=96&offset=0&slot=pose']);
+  assert.deepEqual(browser.groups(), ['All groups', 'Clothing 2,000', 'Pose 483', 'Expression 383', 'Posture 100', 'Creatures 505']);
+  assert.deepEqual([browser.rail.children[2].getAttribute('aria-expanded'), browser.rail.children[1].getAttribute('aria-expanded'), browser.rail.children[5].getAttribute('aria-expanded')], ['true', 'false', null]);
+  assert.match(browser.status(), /^1 shown · 0 in prompt · Pose$/, 'the size of the local list says nothing about a group');
+  await browser.pick('Expression');
+  assert.match(browser.requests.at(-1).path, /slot=pose%3Aexpression$/);
+  assert.deepEqual([browser.current(), browser.names(), browser.rail.children[3].title], [['Expression'], ['smile'], 'Such as smile, blush']);
+  assert.match(browser.status(), /· Pose · Expression$/);
   browser.order.value = 'popular';
   browser.order.dispatchEvent(new Event('change'));
   await settle();
   assert.match(browser.requests.at(-1).path, /sort=popular.*slot=pose%3Aexpression$/);
   browser.tabs.children[1].dispatchEvent(new Event('click'));
-  assert.equal(browser.group.disabled, true);
+  assert.ok(browser.rail.children.every((row) => row.disabled), 'Most used has no groups');
   browser.tabs.children[0].dispatchEvent(new Event('click'));
-  browser.group.value = '';
-  browser.group.dispatchEvent(new Event('change'));
+  assert.ok(browser.rail.children.every((row) => !row.disabled));
+  await browser.pick('All groups');
   assert.deepEqual(browser.names().slice(0, 2), ['1girl', 'long hair'], 'without a group an empty filter is the local list again');
+  assert.deepEqual(browser.groups(), ['All groups', 'Clothing 2,000', 'Pose 483', 'Creatures 505']);
+});
+
+test('Alt with the up and down arrows walks the group list from the filter field', async () => {
+  const browser = await tagBrowser({ slots: SLOTS });
+  const press = async (key) => {
+    browser.input.dispatchEvent(Object.assign(new Event('keydown'), { key, altKey: true }));
+    await settle();
+  };
+  await press('ArrowDown');
+  assert.deepEqual(browser.current(), ['Clothing']);
+  await press('ArrowDown');
+  assert.deepEqual(browser.current(), ['Accessories']);
+  assert.match(browser.requests.at(-1).path, /slot=clothing%3Aaccents$/);
+  await press('ArrowUp');
+  await press('ArrowUp');
+  await press('ArrowUp');
+  assert.deepEqual(browser.current(), ['All groups']);
+  browser.tabs.children[1].dispatchEvent(new Event('click'));
+  await press('ArrowDown');
+  assert.deepEqual(browser.current(), ['All groups'], 'Most used has no groups');
+});
+
+test('a search hit names its group, except inside that group and for unsorted tags', async () => {
+  const items = [
+    { name: 'gloves', category: 'general', postCount: 3, summary: 'A covering for the hands.', slot: 'clothing:accents', slotLabel: 'Clothing · Accessories' },
+    { name: 'kimono', category: 'general', postCount: 2, summary: '', slot: 'other:unclassified', slotLabel: 'Other · Unsorted' },
+    { name: 'bow_(weapon)', category: 'general', postCount: 1, summary: '', slot: 'equipment:weapon', slotLabel: 'Objects · Weapons' },
+  ];
+  const browser = await tagBrowser({ slots: SLOTS, search: () => answer({ success: true, items, hasMore: false }) });
+  await browser.type('bow');
+  const [gloves, kimono, weapon] = browser.chips();
+  assert.deepEqual([gloves.title, gloves.children[2].children[0].textContent, gloves.children[2].children[0].className], ['Clothing · Accessories\nA covering for the hands.', 'Clothing · Accessories', 'mb-tag-group']);
+  assert.deepEqual([kimono.children.length, kimono.className], [2, 'mb-btn mb-tag-chip']);
+  assert.deepEqual([weapon.title, weapon.className], ['Objects · Weapons', 'mb-btn mb-tag-chip mb-tag-described']);
+  await browser.pick('Clothing');
+  await browser.pick('Accessories');
+  assert.deepEqual(browser.chips()[0].children[2].children, [], 'inside its own slot a tag does not repeat the name');
 });
 
 test('the group list stays hidden without a catalog and goes when the catalog is gone', async () => {
-  const missing = await tagBrowser({ state: 'missing', slots: [{ slot: 'pose:expression', count: 1 }] });
-  assert.equal(missing.group.hidden, true);
-  const gone = await tagBrowser({ slots: [{ slot: 'pose:expression', count: 1 }], search: () => answer({ success: false, code: 'no_catalog' }, 409) });
-  gone.group.value = 'pose';
-  gone.group.dispatchEvent(new Event('change'));
-  await settle();
-  assert.deepEqual([gone.group.hidden, gone.group.value], [true, '']);
-  assert.match(gone.status(), /shown/);
+  const missing = await tagBrowser({ state: 'missing', slots: SLOTS });
+  assert.equal(missing.rail.hidden, true);
+  const gone = await tagBrowser({ slots: SLOTS, search: () => answer({ success: false, code: 'no_catalog' }, 409) });
+  await gone.pick('Creatures');
+  assert.equal(gone.rail.hidden, true);
+  assert.match(gone.status(), /in prompt$/, 'the local list, with no group named');
 });
 
 test('the next page of catalog hits is asked for once while hasMore is set', async () => {
@@ -464,11 +525,19 @@ test('closing the tag browser before the catalog status answered starts nothing'
   assert.equal(requests.length, 1);
 });
 
-test('slotGroups gathers the slots of a group with capitalized labels', () => {
-  const groups = slotGroups([{ slot: 'clothing:top', count: 5 }, { slot: 'clothing:headwear', count: 2 }, { slot: 'pose:expression', count: 3 }]);
-  assert.deepEqual(groups, [
-    { group: 'clothing', label: 'Clothing', count: 7, slots: [{ slot: 'clothing:top', label: 'Top', count: 5 }, { slot: 'clothing:headwear', label: 'Headwear', count: 2 }] },
-    { group: 'pose', label: 'Pose', count: 3, slots: [{ slot: 'pose:expression', label: 'Expression', count: 3 }] },
+test('slotGroups gathers the slots of a group and groupRows lists them under the chosen group', () => {
+  const groups = slotGroups(SLOTS);
+  assert.deepEqual(groups.map(({ group, label, count, slots }) => [group, label, count, slots.map(({ slot }) => slot)]), [
+    ['clothing', 'Clothing', 2000, ['clothing:accents', 'clothing:top']],
+    ['pose', 'Pose', 483, ['pose:expression', 'pose:posture']],
+    ['creature', 'Creatures', 505, ['creature:animal']],
   ]);
   assert.deepEqual(slotGroups([]), []);
+  assert.deepEqual(groupRows(groups, '').map(({ value, open }) => [value, open]), [['', undefined], ['clothing', false], ['pose', false], ['creature', undefined]]);
+  for (const slot of ['clothing', 'clothing:top']) {
+    assert.deepEqual(groupRows(groups, slot).map(({ value }) => value), ['', 'clothing', 'clothing:accents', 'clothing:top', 'pose', 'creature']);
+  }
+  assert.deepEqual(groupRows(groups, 'clothing')[2], { value: 'clothing:accents', label: 'Accessories', count: 1200, examples: ['gloves', 'bow'], child: true });
+  assert.deepEqual(groupRows(groups, 'creature').map(({ value }) => value), ['', 'clothing', 'pose', 'creature'], 'a group with one slot has no rows of its own');
+  assert.deepEqual(groupRows([], ''), [{ value: '', label: 'All groups' }]);
 });
