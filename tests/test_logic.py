@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from logic import chain_stack, lora_stack_entries, stack_entries, stack_rows, stack_words, filter_groups, filter_words, format_tags, is_anima, join_prompt, listed_name, preview_file, order_anima, order_illustrious, krea2_shift, read_categories, resolve_lora_name, lora_tag, merge_words, header_words, sidecar_words, split_sigmas, split_words
+from logic import anima_to_illustrious, chain_stack, lora_stack_entries, stack_entries, stack_rows, stack_words, filter_groups, filter_words, format_tags, is_anima, join_prompt, listed_name, preview_file, order_anima, order_illustrious, krea2_shift, read_categories, resolve_lora_name, lora_tag, merge_words, header_words, sidecar_words, split_sigmas, split_words
 from migrate_workflow import convert_workflow
 
 
@@ -149,6 +149,25 @@ class PromptOrderTests(unittest.TestCase):
         self.assertEqual(order_anima("long hair, (wlop:1.5), @someone new, mylora, vocaloid", self.categories, unknown_early=True), "vocaloid, mylora, (@wlop:1.5), @someone new, long hair")
         self.assertEqual(order_anima("long hair, wlop, 1girl", self.categories, sort=False), "long hair, @wlop, 1girl")
         self.assertEqual(order_anima("@wlop, 1girl", self.categories), "1girl, @wlop")
+
+    def test_anima_to_illustrious(self):
+        categories = {**self.categories, "@_@": 0, "@shun": 1, "@est@": 1, "ebifurya_(x)": 1}
+        convert = lambda text, **options: anima_to_illustrious(text, categories, **options)
+        self.assertEqual(convert("score_7, masterpiece, safe, year 2025, 1girl, hatsune miku, vocaloid, @wlop, long hair, mylora"), "masterpiece, year 2025, 1girl, hatsune miku, vocaloid, general, wlop, long hair, mylora")
+        # An artist the tag list does not know still goes where the artists go.
+        self.assertEqual(convert("long hair, mylora, @someone new, 1girl"), "1girl, someone new, long hair, mylora")
+        self.assertEqual(convert("long hair, @someone new, 1girl", artist_last=True), "1girl, long hair, someone new")
+        self.assertEqual(convert("@someone new, mylora", unknown_early=True, quality_first=False), "mylora, someone new")
+        # Weights, escaped brackets and groups.
+        self.assertEqual(convert(r"long hair, (@someone new:1.5), ((@wlop)), (@ebifurya \(x\):0.8), (score_9:1.2), (safe:1.1)"), r"(general:1.1), (someone new:1.5), ((wlop)), (ebifurya \(x\):0.8), long hair")
+        self.assertEqual(convert("(@wlop, @someone new:1.2)"), "(wlop, someone new:1.2)")
+        # An @ that belongs to the tag stays; Anima Prompt writes the artist @est@ as @@est@.
+        self.assertEqual(convert("@_@, (@_@:1.2), @shun, @@est@"), "@shun, @est@, @_@, (@_@:1.2)")
+        self.assertEqual(anima_to_illustrious("@_@, @wlop, wlop", {}), "wlop, @_@")
+        self.assertEqual(convert(" score_9, "), "")
+
+    def test_anima_round_trip_keeps_the_artists(self):
+        self.assertEqual(anima_to_illustrious(order_anima("long hair, (wlop:1.5), 1girl", self.categories), self.categories), "1girl, (wlop:1.5), long hair")
 
     def test_illustrious_order(self):
         text = "long hair, wlop, vocaloid, translated, hatsune miku, 1girl, (smile:1.2), masterpiece, solo, year 2024"

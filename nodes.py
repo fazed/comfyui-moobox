@@ -15,7 +15,7 @@ from comfy.cldm.control_types import UNION_CONTROLNET_TYPES
 import nodes
 from comfy_api.latest import io
 
-from .logic import ILLUSTRIOUS_RESOLUTIONS, chain_stack, filter_words, format_tags, header_words, join_prompt, lora_stack_entries, lora_tag, merge_words, order_anima, order_illustrious, read_categories, krea2_shift, read_state, resolve_lora_name, sidecar_words, split_sigmas, stack_entries, stack_rows, stack_words
+from .logic import ILLUSTRIOUS_RESOLUTIONS, anima_to_illustrious, chain_stack, filter_words, format_tags, header_words, join_prompt, lora_stack_entries, lora_tag, merge_words, order_anima, order_illustrious, read_categories, krea2_shift, read_state, resolve_lora_name, sidecar_words, split_sigmas, stack_entries, stack_rows, stack_words
 from .manager import active_wildcards, sidecar_of, wildcards_revision
 from .manager.core.expand import expand
 
@@ -352,6 +352,28 @@ class MooBoxAnimaPrompt(io.ComfyNode):
     def execute(cls, tags, unknown_tags, sort, trigger_words=None, natural_text=""):
         ordered = order_anima(join_prompt(tags, trigger_words or ""), tag_categories(), unknown_tags == "after series", sort)
         return io.NodeOutput(join_prompt(ordered, natural_text), ordered)
+
+
+class MooBoxAnimaToIllustrious(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="MooBoxAnimaToIllustrious",
+            display_name="Anima to Illustrious Tags (MooBox)",
+            category="MooBox/Prompt",
+            description="Rewrites Anima tags for Illustrious: artists without the `@`, no score tags, and the order Illustrious models expect.",
+            inputs=[
+                io.String.Input("tags", default="", multiline=True, tooltip="Anima tags, such as the tags output of Anima Prompt. Leave sentences out: they are split at their commas."),
+                io.Combo.Input("quality_tags", options=["front", "end"], tooltip="Where quality and year tags go. The rest is ordered: count, character, series, rating, artist, general, meta."),
+                io.Combo.Input("unknown_tags", options=["end", "after series"], tooltip="Where tags missing from the tag list go, such as LoRA trigger words: after the meta tags, or before the artist, where a model weighs them more."),
+                io.Combo.Input("artist_tags", options=["before general", "after general"], tooltip="NoobAI was trained with the artist before the general tags, Illustrious with the artist after them."),
+            ],
+            outputs=[io.String.Output("tags")],
+        )
+
+    @classmethod
+    def execute(cls, tags, quality_tags, unknown_tags, artist_tags):
+        return io.NodeOutput(anima_to_illustrious(tags, tag_categories(), quality_tags == "front", unknown_tags == "after series", artist_tags == "after general"))
 
 
 class MooBoxPromptEncode(io.ComfyNode):

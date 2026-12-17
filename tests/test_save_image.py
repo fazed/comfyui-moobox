@@ -85,6 +85,12 @@ class GraphTests(unittest.TestCase):
         prompt["5"]["inputs"]["text"] = ["11", 1]
         self.assertEqual(extract(prompt, {"wlop": 1, "smiling": 0})["prompt"], "score_7, 1girl, @wlop")
 
+    def test_anima_tags_converted_for_illustrious(self):
+        prompt = graph(**{"5": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["4", 0], "text": ["12", 0]}},
+                          "11": {"class_type": "MooBoxAnimaPrompt", "inputs": {"tags": "long hair, wlop, score_7, 1girl", "unknown_tags": "end", "sort": True, "natural_text": "She waits."}},
+                          "12": {"class_type": "MooBoxAnimaToIllustrious", "inputs": {"tags": ["11", 1], "quality_tags": "front", "unknown_tags": "end", "artist_tags": "after general"}}})
+        self.assertEqual(extract(prompt, {"wlop": 1, "long_hair": 0})["prompt"], "1girl, long hair, wlop")
+
     def test_cycles_end_without_hanging(self):
         prompt = graph(**{
             "2": {"class_type": "LoraLoader", "inputs": {"model": ["3", 0], "clip": ["1", 1], "lora_name": "style.safetensors", "strength_model": 0.8}},

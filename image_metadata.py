@@ -6,7 +6,7 @@ import re
 from collections import Counter, deque
 from datetime import datetime
 
-from .logic import filter_words, format_tags, join_prompt, merge_words, order_anima, order_illustrious, read_state, stack_entries
+from .logic import anima_to_illustrious, filter_words, format_tags, join_prompt, merge_words, order_anima, order_illustrious, read_state, stack_entries
 
 # Reads the API prompt graph to describe how an image was made, and plans file names for MooBox Save Image.
 # Nothing here imports ComfyUI, so it runs in the tests as is.
@@ -73,6 +73,11 @@ def anima_prompt(graph, inputs, index):
     return None if natural is None else join_prompt(ordered, natural)
 
 
+def illustrious_from_anima(graph, inputs, index):
+    tags = graph.text(inputs.get("tags", ""))
+    return None if tags is None else anima_to_illustrious(tags, graph.categories, inputs.get("quality_tags") != "end", inputs.get("unknown_tags") == "after series", inputs.get("artist_tags") == "after general")
+
+
 def trigger_words(graph, inputs, index):
     selection = read_state(graph.value(inputs.get("selection", "{}")))
     source = graph.text(inputs["trigger_words"]) if "trigger_words" in inputs else selection.get("source", "")
@@ -121,6 +126,7 @@ VALUE_NODES = {
     "MooBoxTagTextPrompt": tag_text_prompt,
     "MooBoxIllustriousTags": illustrious_tags,
     "MooBoxAnimaPrompt": anima_prompt,
+    "MooBoxAnimaToIllustrious": illustrious_from_anima,
     "MooBoxTriggerWords": trigger_words,
     "MooBoxLoraLoader": loader_words,
     "MooBoxLoraTriggers": lora_trigger_words,

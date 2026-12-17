@@ -268,6 +268,13 @@ The tag list is loaded the first time you type in such a field, not on page load
   Illustrious Tags and Anima Prompt have a **Sort** button next to Browse: it writes the tags
   into the field in the order the node sends them, with the node's current settings (also when
   `sort` is off), so you can see and adjust the result. The `trigger_words` input is not part of it.
+- **Anima to Illustrious Tags (MooBox)**: rewrites Anima tags for Illustrious and NoobAI. Connect the
+  `tags` output of Anima Prompt, or paste tags. `@name` becomes `name`, also inside a weight
+  (`(@name:1.5)` becomes `(name:1.5)`), and is placed as an artist even when the tag list does not know
+  it. `safe` becomes `general`, score tags (`score_7`) are left out and doubles are removed; weights and
+  all other tags stay as written. A tag with an `@` of its own keeps it: `@_@`, and artists such as `@shun`
+  that are in the tag list that way. The order and the choices `quality_tags`, `unknown_tags` and
+  `artist_tags` are those of Illustrious Tags. Leave sentences out: they are split at their commas.
 - **Prompt Encode (MooBox)**: replaces text → concatenate trigger words → CLIP Text
   Encode → negative. `text` and the optional `trigger_words` input are joined like Tag +
   Text Prompt (empty trigger words add nothing) and encoded with ComfyUI's own CLIP Text

@@ -173,6 +173,27 @@ def order_anima(text: str, categories: dict[str, int], unknown_early: bool = Fal
     return ", ".join(re.sub(r"^\(*", r"\g<0>@", tag) if categories.get(tag_key(tag)) == 1 else tag for tag in tags)
 
 
+def anima_to_illustrious(text: str, categories: dict[str, int], quality_first: bool = True, unknown_early: bool = False, artist_last: bool = False) -> str:
+    """Anima tags in the notation and order of Illustrious: `@name` becomes `name` and still counts as an artist, `safe` becomes `general`, score tags go.
+    A tag that has an @ of its own (`@_@`, or an artist such as `@shun` in the tag list) keeps it."""
+    artists = {}
+
+    def plain_artist(match) -> str:
+        key = tag_key(re.sub(r"(:[\d.]+)?(?<!\\)\)+$", "", match[2]))
+        if key == "@_@" or key in categories:
+            return match[0]
+        artists[key[1:]] = 1
+        return match[1] + match[2][1:]
+
+    tags = []
+    for tag in split_words(format_tags(text)):
+        key = tag_key(tag)
+        if SCORE_TAG.fullmatch(key):
+            continue
+        tags.append(re.sub("safe", "general", tag, flags=re.IGNORECASE) if key == "safe" else re.sub(r"((?:^|,)[\s(]*)(@[^,]+)", plain_artist, tag))
+    return order_illustrious(", ".join(tags), {**categories, **artists}, quality_first, unknown_early, artist_last)
+
+
 # Checked in order: the specific layouts first, then the shared SD/SDXL UNet names.
 LORA_FAMILY_KEYS = (
     ("Krea 2", re.compile(r"diffusion_model\.blocks\.\d+\.attn\.wq\.lora_A\.weight$"), 6144),
