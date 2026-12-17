@@ -493,6 +493,15 @@ class PromptEncodeTests(unittest.TestCase):
             self.assertEqual(pack.MooBoxPromptEncode.execute("clip", "a woman ", "zero out", "", trigger_words=words).result[2], "a woman")
 
 
+class AnimaPromptTests(unittest.TestCase):
+    def test_tags_output_leaves_out_the_natural_text(self):
+        with patch.object(pack, "tag_categories", return_value={"wlop": 1, "long_hair": 0}):
+            run = pack.MooBoxAnimaPrompt.execute
+            self.assertEqual(run("long hair, wlop, 1girl", "end", True, "trig", "She waits, smiling.").result, ("1girl, @wlop, long hair, trig, She waits, smiling.", "1girl, @wlop, long hair, trig"))
+            self.assertEqual(run("long hair, wlop", "end", False).result, ("long hair, @wlop", "long hair, @wlop"))
+            self.assertEqual(run("", "end", True, natural_text="She waits.").result, ("She waits.", ""))
+
+
 class Img2ImgPassTests(unittest.TestCase):
     settings = {"seed": 7, "steps": 12, "cfg": 4.5, "sampler_name": "euler", "scheduler": "karras", "denoise": 0.4}
 

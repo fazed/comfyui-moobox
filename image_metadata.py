@@ -63,10 +63,14 @@ def illustrious_tags(graph, inputs, index):
 
 
 def anima_prompt(graph, inputs, index):
-    tags, words, natural = (graph.text(inputs.get(name, "")) for name in ("tags", "trigger_words", "natural_text"))
-    if tags is None or words is None or natural is None:
+    tags, words = graph.text(inputs.get("tags", "")), graph.text(inputs.get("trigger_words", ""))
+    if tags is None or words is None:
         return None
-    return join_prompt(order_anima(join_prompt(tags, words), graph.categories, inputs.get("unknown_tags") == "after series", inputs.get("sort") is not False), natural)
+    ordered = order_anima(join_prompt(tags, words), graph.categories, inputs.get("unknown_tags") == "after series", inputs.get("sort") is not False)
+    if index == 1:
+        return ordered
+    natural = graph.text(inputs.get("natural_text", ""))
+    return None if natural is None else join_prompt(ordered, natural)
 
 
 def trigger_words(graph, inputs, index):

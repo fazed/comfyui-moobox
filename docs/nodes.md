@@ -263,7 +263,8 @@ The tag list is loaded the first time you type in such a field, not on page load
   wrote with `@` always counts as an artist. `unknown_tags` and `sort` work as on
   Illustrious Tags. Sentences go in `natural_text`: they follow the tags exactly as you
   wrote them, never sorted or split. A sentence typed in `tags` is split at its commas and
-  treated as unknown tags.
+  treated as unknown tags. Outputs: `prompt` (tags and sentences) and `tags` (the same ordered
+  tags and trigger words, without `natural_text`).
   Illustrious Tags and Anima Prompt have a **Sort** button next to Browse: it writes the tags
   into the field in the order the node sends them, with the node's current settings (also when
   `sort` is off), so you can see and adjust the result. The `trigger_words` input is not part of it.

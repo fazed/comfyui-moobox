@@ -345,13 +345,13 @@ class MooBoxAnimaPrompt(io.ComfyNode):
                 io.String.Input("trigger_words", optional=True, force_input=True),
                 io.String.Input("natural_text", default="", multiline=True, optional=True, tooltip="Sentences for Anima, added after the tags exactly as written."),
             ],
-            outputs=[io.String.Output("prompt")],
+            outputs=[io.String.Output("prompt"), io.String.Output("tags", tooltip="The tags and trigger words as they are in the prompt, without natural_text.")],
         )
 
     @classmethod
     def execute(cls, tags, unknown_tags, sort, trigger_words=None, natural_text=""):
         ordered = order_anima(join_prompt(tags, trigger_words or ""), tag_categories(), unknown_tags == "after series", sort)
-        return io.NodeOutput(join_prompt(ordered, natural_text))
+        return io.NodeOutput(join_prompt(ordered, natural_text), ordered)
 
 
 class MooBoxPromptEncode(io.ComfyNode):

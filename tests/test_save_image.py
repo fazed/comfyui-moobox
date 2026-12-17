@@ -82,6 +82,8 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(extract(prompt, {"wlop": 1})["prompt"], "score_7, 1girl, @wlop")
         prompt["11"]["inputs"]["natural_text"] = "She waits in the rain, smiling."
         self.assertEqual(extract(prompt, {"wlop": 1, "smiling": 0})["prompt"], "score_7, 1girl, @wlop, She waits in the rain, smiling.")
+        prompt["5"]["inputs"]["text"] = ["11", 1]
+        self.assertEqual(extract(prompt, {"wlop": 1, "smiling": 0})["prompt"], "score_7, 1girl, @wlop")
 
     def test_cycles_end_without_hanging(self):
         prompt = graph(**{
