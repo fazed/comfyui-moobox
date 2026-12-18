@@ -153,11 +153,11 @@ SCORE_TAG = re.compile(r"score_\d(_up)?")
 
 def order_anima(text: str, categories: dict[str, int], unknown_early: bool = False, sort: bool = True) -> str:
     """The order of the Anima model card: quality, score, meta, year and rating, then count, character, series, artist and general tags.
-    Anima only follows an artist written as `@name`, so artists of the tag list that lack the @ get it.
+    Anima only follows an artist written as `@name`, so artists of the tag list that lack the @ get it; a tag of the tag list that starts with @ (`@_@`) keeps its own place.
     Tags missing from the tag list (LoRA trigger words, sentences) go last, or before the artist with `unknown_early`."""
     def bucket(tag: str) -> int:
         key = tag_key(tag)
-        if key.startswith("@"):
+        if key.startswith("@") and key not in categories:
             return 5
         if key in QUALITY_TAGS or key in RATING_TAGS or YEAR_TAG.fullmatch(key) or SCORE_TAG.fullmatch(key):
             return 0

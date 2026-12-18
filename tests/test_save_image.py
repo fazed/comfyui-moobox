@@ -82,6 +82,8 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(extract(prompt, {"wlop": 1})["prompt"], "score_7, 1girl, @wlop")
         prompt["11"]["inputs"]["natural_text"] = "She waits in the rain, smiling."
         self.assertEqual(extract(prompt, {"wlop": 1, "smiling": 0})["prompt"], "score_7, 1girl, @wlop, She waits in the rain, smiling.")
+        prompt["11"]["inputs"]["trigger_words"] = "trig"
+        self.assertEqual(extract(prompt, {"wlop": 1, "smiling": 0})["prompt"], "score_7, 1girl, @wlop, trig, She waits in the rain, smiling.")
         prompt["5"]["inputs"]["text"] = ["11", 1]
         self.assertEqual(extract(prompt, {"wlop": 1, "smiling": 0})["prompt"], "score_7, 1girl, @wlop")
 
@@ -90,6 +92,8 @@ class GraphTests(unittest.TestCase):
                           "11": {"class_type": "MooBoxAnimaPrompt", "inputs": {"tags": "long hair, wlop, score_7, 1girl", "unknown_tags": "end", "sort": True, "natural_text": "She waits."}},
                           "12": {"class_type": "MooBoxAnimaToIllustrious", "inputs": {"tags": ["11", 1], "quality_tags": "front", "unknown_tags": "end", "artist_tags": "after general"}}})
         self.assertEqual(extract(prompt, {"wlop": 1, "long_hair": 0})["prompt"], "1girl, long hair, wlop")
+        prompt["12"]["inputs"].update(extra_tags="masterpiece, detailed eyes", trigger_words="trig")
+        self.assertEqual(extract(prompt, {"wlop": 1, "long_hair": 0})["prompt"], "masterpiece, 1girl, long hair, wlop, detailed eyes, trig")
 
     def test_cycles_end_without_hanging(self):
         prompt = graph(**{

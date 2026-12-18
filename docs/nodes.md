@@ -47,6 +47,11 @@ overview and the table of inputs and outputs.
   keep their meaning and no conversion is needed. A Load LoRA Stack node with `model` and `clip` connected
   already applies its LoRAs; if its `LORA_STACK` also goes into a loader, those LoRAs are applied **twice**.
   Use a Load LoRA Stack node without `model` and `clip` for that, and chain several through `lora_stack`.
+  **One stack for two models:** with **family** set on a loader, it applies only the LoRAs of the
+  incoming stack that belong to that family, plus files whose family cannot be read; with *Any* it applies
+  all of them, as before. A Preset Stack can so hold a character LoRA for Anima and one for Illustrious,
+  each with its own strength and word choices: connect the same `LORA_STACK` to a loader with family
+  *Anima* on the base model and to one with *SDXL* on the refiner. The node's own list is never filtered.
 - **Load LoRA Stack (MooBox)**: loads a Preset Stack of MooBox LM. **Choose** lists the stacks of the
   library and copies the picked one into the node; the node runs from that copy (the `stack` value: id,
   name, revision and the LoRAs with strengths, on/off and their trigger word choices), never from the manager, so it also works with
@@ -263,8 +268,9 @@ The tag list is loaded the first time you type in such a field, not on page load
   wrote with `@` always counts as an artist. `unknown_tags` and `sort` work as on
   Illustrious Tags. Sentences go in `natural_text`: they follow the tags exactly as you
   wrote them, never sorted or split. A sentence typed in `tags` is split at its commas and
-  treated as unknown tags. Outputs: `prompt` (tags and sentences) and `tags` (the same ordered
-  tags and trigger words, without `natural_text`).
+  treated as unknown tags. Outputs: `prompt` (tags, trigger words and sentences) and `tags` (the
+  tags of the node itself in the same order, without `trigger_words` and `natural_text`), for a second
+  model that has LoRAs and trigger words of its own.
   Illustrious Tags and Anima Prompt have a **Sort** button next to Browse: it writes the tags
   into the field in the order the node sends them, with the node's current settings (also when
   `sort` is off), so you can see and adjust the result. The `trigger_words` input is not part of it.
@@ -275,6 +281,10 @@ The tag list is loaded the first time you type in such a field, not on page load
   all other tags stay as written. A tag with an `@` of its own keeps it: `@_@`, and artists such as `@shun`
   that are in the tag list that way. The order and the choices `quality_tags`, `unknown_tags` and
   `artist_tags` are those of Illustrious Tags. Leave sentences out: they are split at their commas.
+  `extra_tags` holds what Illustrious should get on top, such as `masterpiece, best quality, detailed eyes,
+  clean lineart`, and `trigger_words` takes the trigger words of the LoRAs of the Illustrious model; both
+  are ordered along and doubles are removed. So one Anima prompt also drives an Illustrious refiner:
+  Anima Prompt `tags` → this node → the text encoder of the refiner.
 - **Prompt Encode (MooBox)**: replaces text → concatenate trigger words → CLIP Text
   Encode → negative. `text` and the optional `trigger_words` input are joined like Tag +
   Text Prompt (empty trigger words add nothing) and encoded with ComfyUI's own CLIP Text

@@ -63,19 +63,18 @@ def illustrious_tags(graph, inputs, index):
 
 
 def anima_prompt(graph, inputs, index):
-    tags, words = graph.text(inputs.get("tags", "")), graph.text(inputs.get("trigger_words", ""))
-    if tags is None or words is None:
+    tags, words, natural = (graph.text(inputs.get(name, "")) for name in ("tags", "trigger_words", "natural_text"))
+    if tags is None:
         return None
-    ordered = order_anima(join_prompt(tags, words), graph.categories, inputs.get("unknown_tags") == "after series", inputs.get("sort") is not False)
+    options = graph.categories, inputs.get("unknown_tags") == "after series", inputs.get("sort") is not False
     if index == 1:
-        return ordered
-    natural = graph.text(inputs.get("natural_text", ""))
-    return None if natural is None else join_prompt(ordered, natural)
+        return order_anima(tags, *options)
+    return None if words is None or natural is None else join_prompt(order_anima(join_prompt(tags, words), *options), natural)
 
 
 def illustrious_from_anima(graph, inputs, index):
-    tags = graph.text(inputs.get("tags", ""))
-    return None if tags is None else anima_to_illustrious(tags, graph.categories, inputs.get("quality_tags") != "end", inputs.get("unknown_tags") == "after series", inputs.get("artist_tags") == "after general")
+    parts = [graph.text(inputs.get(name, "")) for name in ("tags", "extra_tags", "trigger_words")]
+    return None if None in parts else anima_to_illustrious(join_prompt(join_prompt(*parts[:2]), parts[2]), graph.categories, inputs.get("quality_tags") != "end", inputs.get("unknown_tags") == "after series", inputs.get("artist_tags") == "after general")
 
 
 def trigger_words(graph, inputs, index):

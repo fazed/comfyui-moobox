@@ -2,10 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
-import json
 import os
 import socket
-import struct
 from urllib.parse import urljoin, urlsplit
 
 import aiohttp
@@ -20,13 +18,13 @@ from server import PromptServer
 from .image_metadata import export_previews
 from .jobs import install as install_jobs
 from .loaders import anima_model, header_info, model_path
-from .logic import header_words, lora_family, order_anima, order_illustrious, preview_file
+from .logic import header_words, order_anima, order_illustrious, preview_file
 from .manager import preview_of
 from .manager.comfy import install_in_comfy
 from .manager.core.netfetch import MAX_REDIRECTS, check_addresses
 from .manager.core.sidecar import DetailError
 from .manager.http.guard import guard_write
-from .nodes import TAGS_FILE, resolve_lora, tag_categories
+from .nodes import TAGS_FILE, file_family, resolve_lora, tag_categories
 
 install_jobs(PromptServer.instance)
 install_in_comfy()
@@ -47,28 +45,6 @@ def embedded_words(name: str) -> list[str]:
     if not path.lower().endswith(".safetensors"):
         return []
     return header_words(comfy.utils.safetensors_header(path))
-
-
-# Header classifications by path, valid while size and mtime are unchanged; memory only.
-_families: dict[str, tuple[tuple[int, int], str]] = {}
-
-
-def file_family(name: str) -> str:
-    path = folder_paths.get_full_path("loras", name)
-    if path is None or not path.lower().endswith(".safetensors"):
-        return "Unknown"
-    stat = os.stat(path)
-    key = (stat.st_size, stat.st_mtime_ns)
-    cached = _families.get(path)
-    if cached is None or cached[0] != key:
-        try:
-            header = comfy.utils.safetensors_header(path)
-            tensors = json.loads(header) if header else {}
-        except (OSError, struct.error, ValueError):
-            tensors = {}
-        tensors.pop("__metadata__", None)
-        cached = _families[path] = (key, lora_family(tensors))
-    return cached[1]
 
 
 def search_names(query: list[str], family: str) -> list[str]:

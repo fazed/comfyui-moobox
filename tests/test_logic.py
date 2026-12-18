@@ -149,6 +149,8 @@ class PromptOrderTests(unittest.TestCase):
         self.assertEqual(order_anima("long hair, (wlop:1.5), @someone new, mylora, vocaloid", self.categories, unknown_early=True), "vocaloid, mylora, (@wlop:1.5), @someone new, long hair")
         self.assertEqual(order_anima("long hair, wlop, 1girl", self.categories, sort=False), "long hair, @wlop, 1girl")
         self.assertEqual(order_anima("@wlop, 1girl", self.categories), "1girl, @wlop")
+        # A tag of the tag list that starts with @ is no artist.
+        self.assertEqual(order_anima("@_@, @wlop, 1girl", {**self.categories, "@_@": 0}), "1girl, @wlop, @_@")
 
     def test_anima_to_illustrious(self):
         categories = {**self.categories, "@_@": 0, "@shun": 1, "@est@": 1, "ebifurya_(x)": 1}

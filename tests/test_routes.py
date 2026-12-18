@@ -40,6 +40,7 @@ pack_nodes = types.ModuleType("moobox_routes_pack.nodes")
 pack_nodes.TAGS_FILE = os.path.join(folder, "moobox", "tags.csv")
 pack_nodes.resolve_lora = Mock(side_effect=lambda name: f"/loras/{name}")
 pack_nodes.tag_categories = Mock(return_value={"wlop": 1, "hatsune_miku": 4})
+pack_nodes.file_family = Mock()
 pack_loaders = types.ModuleType("moobox_routes_pack.loaders")
 pack_loaders.model_path = Mock()
 pack_loaders.anima_model = Mock()
@@ -179,35 +180,10 @@ class EmbeddedWordsTests(unittest.TestCase):
         self.assertEqual(routes.embedded_words("a.ckpt"), [])
 
 
-def write_lora(path, tensors):
-    header = json.dumps({"__metadata__": {"ss_output_name": "x"}, **{key: {"dtype": "F16", "shape": shape, "data_offsets": [0, 0]} for key, shape in tensors.items()}}).encode()
-    with open(path, "wb") as file:
-        file.write(len(header).to_bytes(8, "little") + header)
-
-
-def read_header(path):
-    with open(path, "rb") as file:
-        return file.read(int.from_bytes(file.read(8), "little"))
-
-
 class FamilySearchTests(unittest.TestCase):
     def setUp(self):
-        self.loras = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.loras)
-        write_lora(os.path.join(self.loras, "anima_style.safetensors"), {"lora_unet_blocks_0_self_attn_q_proj.lora_down.weight": [16, 2048]})
-        write_lora(os.path.join(self.loras, "sdxl_style.safetensors"), {"lora_unet_input_blocks_4_1_proj_in.lora_down.weight": [8, 640]})
-        write_lora(os.path.join(self.loras, "krea_style.safetensors"), {"diffusion_model.blocks.0.attn.wq.lora_A.weight": [16, 6144]})
-        write_lora(os.path.join(self.loras, "odd_style.safetensors"), {"something.weight": [4, 4]})
-        with open(os.path.join(self.loras, "broken_style.safetensors"), "wb") as file:
-            file.write(b"\x01")
-        names = sorted(os.listdir(self.loras))
-        routes._families.clear()
-        patches = [
-            patch.object(paths, "get_filename_list", Mock(return_value=names), create=True),
-            patch.object(paths, "get_full_path", Mock(side_effect=lambda folder, name: os.path.join(self.loras, name)), create=True),
-            patch.object(utils, "safetensors_header", Mock(side_effect=read_header)),
-        ]
-        for item in patches:
+        families = {"anima_style.safetensors": "Anima", "sdxl_style.safetensors": "SDXL", "odd_style.safetensors": "Unknown"}
+        for item in (patch.object(paths, "get_filename_list", Mock(return_value=sorted(families)), create=True), patch.object(routes, "file_family", Mock(side_effect=families.get))):
             item.start()
             self.addCleanup(item.stop)
 
@@ -215,32 +191,21 @@ class FamilySearchTests(unittest.TestCase):
         return json.loads(asyncio.run(routes.search(types.SimpleNamespace(query=query))).text)
 
     def test_any_or_absent_family_keeps_every_match_without_reading_headers(self):
-        self.assertEqual(self.search(q="style")["total"], 5)
-        self.assertEqual(self.search(q="style", family="Any")["total"], 5)
-        utils.safetensors_header.assert_not_called()
+        self.assertEqual(self.search(q="style")["total"], 3)
+        self.assertEqual(self.search(q="style", family="Any")["total"], 3)
+        routes.file_family.assert_not_called()
 
-    def test_family_filters_by_header_and_unknown_keeps_the_rest(self):
+    def test_family_filters_and_only_reads_query_matches(self):
         self.assertEqual(self.search(q="style", family="SDXL"), {"names": ["sdxl_style.safetensors"], "total": 1})
-        self.assertEqual(self.search(q="style", family="Anima")["names"], ["anima_style.safetensors"])
-        self.assertEqual(self.search(q="style", family="Krea 2")["names"], ["krea_style.safetensors"])
-        self.assertEqual(self.search(q="style", family="MOSS")["names"], [])
-        self.assertEqual(self.search(q="style", family="Unknown")["names"], ["broken_style.safetensors", "odd_style.safetensors"])
-
-    def test_only_query_matches_are_read_and_cached_until_the_file_changes(self):
-        self.search(q="anima", family="SDXL")
-        self.assertEqual(utils.safetensors_header.call_count, 1)
-        self.search(q="anima", family="Anima")
-        self.assertEqual(utils.safetensors_header.call_count, 1)
-        path = os.path.join(self.loras, "anima_style.safetensors")
-        write_lora(path, {"lora_unet_output_blocks_0_proj_in.lora_down.weight": [8, 1280], "pad": [1, 1]})
-        self.assertEqual(self.search(q="anima", family="SDXL")["names"], ["anima_style.safetensors"])
-        self.assertEqual(utils.safetensors_header.call_count, 2)
+        self.assertEqual(self.search(q="style", family="Unknown")["names"], ["odd_style.safetensors"])
+        routes.file_family.reset_mock()
+        self.assertEqual(self.search(q="anima", family="SDXL")["names"], [])
+        routes.file_family.assert_called_once_with("anima_style.safetensors")
 
 
 class SearchPagingTests(unittest.TestCase):
     def setUp(self):
         self.names = [f"style_{index:03}.safetensors" for index in range(120)] + ["other.safetensors"]
-        routes._families.clear()
         patches = [
             patch.object(paths, "get_filename_list", Mock(return_value=self.names), create=True),
             patch.object(routes, "file_family", Mock(side_effect=lambda name: "SDXL" if int(name[6:9]) % 2 else "Anima")),

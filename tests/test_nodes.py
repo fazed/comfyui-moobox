@@ -497,9 +497,76 @@ class AnimaPromptTests(unittest.TestCase):
     def test_tags_output_leaves_out_the_natural_text(self):
         with patch.object(pack, "tag_categories", return_value={"wlop": 1, "long_hair": 0}):
             run = pack.MooBoxAnimaPrompt.execute
-            self.assertEqual(run("long hair, wlop, 1girl", "end", True, "trig", "She waits, smiling.").result, ("1girl, @wlop, long hair, trig, She waits, smiling.", "1girl, @wlop, long hair, trig"))
+            self.assertEqual(run("long hair, wlop, 1girl", "end", True, "trig", "She waits, smiling.").result, ("1girl, @wlop, long hair, trig, She waits, smiling.", "1girl, @wlop, long hair"))
             self.assertEqual(run("long hair, wlop", "end", False).result, ("long hair, @wlop", "long hair, @wlop"))
             self.assertEqual(run("", "end", True, natural_text="She waits.").result, ("She waits.", ""))
+
+
+class AnimaToIllustriousTests(unittest.TestCase):
+    def test_extra_tags_and_trigger_words_are_ordered_along(self):
+        with patch.object(pack, "tag_categories", return_value={"wlop": 1, "long_hair": 0}):
+            run = pack.MooBoxAnimaToIllustrious.execute
+            self.assertEqual(run("score_7, 1girl, @wlop, long hair", "front", "end", "before general").result, ("1girl, wlop, long hair",))
+            self.assertEqual(run("score_7, 1girl, @wlop, long hair", "front", "end", "after general", "masterpiece, detailed eyes, long hair", "trig").result,
+                             ("masterpiece, 1girl, long hair, wlop, detailed eyes, trig",))
+            self.assertEqual(run("", "front", "end", "before general", " ", None).result, ("",))
+
+
+def write_lora(path, tensors):
+    header = json.dumps({"__metadata__": {"ss_output_name": "x"}, **{key: {"dtype": "F16", "shape": shape, "data_offsets": [0, 0]} for key, shape in tensors.items()}}).encode()
+    with open(path, "wb") as file:
+        file.write(len(header).to_bytes(8, "little") + header)
+
+
+def read_header(path):
+    with open(path, "rb") as file:
+        return file.read(int.from_bytes(file.read(8), "little"))
+
+
+class LoraFamilyTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(directory.cleanup)
+        self.folder = Path(directory.name)
+        write_lora(self.folder / "anima.safetensors", {"lora_unet_blocks_0_self_attn_q_proj.lora_down.weight": [16, 2048]})
+        write_lora(self.folder / "sdxl.safetensors", {"lora_unet_input_blocks_4_1_proj_in.lora_down.weight": [8, 640]})
+        write_lora(self.folder / "krea.safetensors", {"diffusion_model.blocks.0.attn.wq.lora_A.weight": [16, 6144]})
+        write_lora(self.folder / "odd.safetensors", {"something.weight": [4, 4]})
+        (self.folder / "broken.safetensors").write_bytes(b"\x01")
+        pack._families.clear()
+        native.LoraLoader.reset_mock()
+        native.LoraLoader.return_value.load_lora = Mock(return_value=("patched_model", "patched_clip"))
+        names = sorted(path.name for path in self.folder.iterdir())
+        for item in (patch.object(paths, "get_filename_list", return_value=names), patch.object(paths, "get_full_path", Mock(side_effect=lambda kind, name: str(self.folder / name)), create=True),
+                     patch.object(paths, "get_full_path_or_raise", side_effect=lambda kind, name: str(self.folder / name)), patch.object(utils, "safetensors_header", Mock(side_effect=read_header))):
+            item.start()
+            self.addCleanup(item.stop)
+
+    def test_family_is_read_from_the_header(self):
+        self.assertEqual([pack.file_family(name + ".safetensors") for name in ("anima", "sdxl", "krea", "odd", "broken")], ["Anima", "SDXL", "Krea 2", "Unknown", "Unknown"])
+        self.assertEqual(pack.file_family("old.ckpt"), "Unknown")
+
+    def test_header_is_cached_until_the_file_changes(self):
+        self.assertEqual((pack.file_family("anima.safetensors"), pack.file_family("anima.safetensors")), ("Anima", "Anima"))
+        self.assertEqual(utils.safetensors_header.call_count, 1)
+        write_lora(self.folder / "anima.safetensors", {"lora_unet_output_blocks_0_proj_in.lora_down.weight": [8, 1280], "pad": [1, 1]})
+        self.assertEqual(pack.file_family("anima.safetensors"), "SDXL")
+        self.assertEqual(utils.safetensors_header.call_count, 2)
+
+    def test_a_loader_with_a_family_applies_only_that_family_of_the_incoming_stack(self):
+        stack = [("anima.safetensors", 0.9, 0.9, None), ("sdxl.safetensors", 0.4, 0.4, None), ("odd.safetensors", 1.0, 1.0, None)]
+        loaded = lambda node, family, **settings: node.execute("model", "[]", family=family, lora_stack=stack, **settings).result[3]
+        for node in (pack.MooBoxLoraLoader, pack.MooBoxLoraTriggers):
+            self.assertEqual(loaded(node, "Anima"), "<lora:anima:0.9> <lora:odd:1>")
+            self.assertEqual(loaded(node, "SDXL"), "<lora:sdxl:0.4> <lora:odd:1>")
+            self.assertEqual(loaded(node, "Any"), "<lora:anima:0.9> <lora:sdxl:0.4> <lora:odd:1>")
+        # The node's own list is never filtered.
+        own = pack.MooBoxLoraLoader.execute("model", json.dumps([{"name": "sdxl"}]), family="Anima", lora_stack=stack[:2]).result[3]
+        self.assertEqual(own, "<lora:anima:0.9> <lora:sdxl:1>")
+
+    def test_any_classifies_no_file(self):
+        pack.MooBoxLoraLoader.execute("model", "[]", lora_stack=[("anima.safetensors", 1.0, 1.0, None)])
+        self.assertEqual(pack._families, {})
 
 
 class Img2ImgPassTests(unittest.TestCase):

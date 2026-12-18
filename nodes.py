@@ -15,7 +15,7 @@ from comfy.cldm.control_types import UNION_CONTROLNET_TYPES
 import nodes
 from comfy_api.latest import io
 
-from .logic import ILLUSTRIOUS_RESOLUTIONS, anima_to_illustrious, chain_stack, filter_words, format_tags, header_words, join_prompt, lora_stack_entries, lora_tag, merge_words, order_anima, order_illustrious, read_categories, krea2_shift, read_state, resolve_lora_name, sidecar_words, split_sigmas, stack_entries, stack_rows, stack_words
+from .logic import ILLUSTRIOUS_RESOLUTIONS, anima_to_illustrious, chain_stack, filter_words, format_tags, header_words, join_prompt, lora_family, lora_stack_entries, lora_tag, merge_words, order_anima, order_illustrious, read_categories, krea2_shift, read_state, resolve_lora_name, sidecar_words, split_sigmas, stack_entries, stack_rows, stack_words
 from .manager import active_wildcards, sidecar_of, wildcards_revision
 from .manager.core.expand import expand
 
@@ -56,6 +56,35 @@ def file_words(path: str) -> list[str]:
         return []
 
 
+# Header classifications by path, valid while size and mtime are unchanged; memory only.
+_families: dict[str, tuple[tuple[int, int], str]] = {}
+
+
+def file_family(name: str) -> str:
+    path = folder_paths.get_full_path("loras", name)
+    if path is None or not path.lower().endswith(".safetensors"):
+        return "Unknown"
+    stat = os.stat(path)
+    key = (stat.st_size, stat.st_mtime_ns)
+    cached = _families.get(path)
+    if cached is None or cached[0] != key:
+        try:
+            header = comfy.utils.safetensors_header(path)
+            tensors = json.loads(header) if header else {}
+        except (OSError, struct.error, ValueError):
+            tensors = {}
+        tensors.pop("__metadata__", None)
+        cached = _families[path] = (key, lora_family(tensors))
+    return cached[1]
+
+
+def family_rows(lora_stack, family: str):
+    """The rows of an incoming LORA_STACK a loader of this family applies: with a family chosen, those of that family and files of no known family."""
+    if family == "Any":
+        return lora_stack
+    return [row for row in lora_stack or [] if file_family(row[0]) in (family, "Unknown")]
+
+
 def missing_loras(entries: list[dict]) -> str | bool:
     files = folder_paths.get_filename_list("loras")
     problems = []
@@ -88,7 +117,7 @@ def load_loras(model, clip, entries: list[dict]):
     return model, clip, " ".join(loaded), words
 
 
-FAMILY_TOOLTIP = "Only show LoRAs of this model family in the search, read from the file header. SDXL also covers Illustrious, NoobAI, Pony and SD 1.5. Unknown lists files that match no family. Search filter only; added LoRAs are kept."
+FAMILY_TOOLTIP = "Only show LoRAs of this model family in the search, read from the file header. SDXL also covers Illustrious, NoobAI, Pony and SD 1.5. Unknown lists files that match no family. In the list of this node it only filters the search; added LoRAs are kept. Of a connected lora_stack only the LoRAs of this family are applied, so one stack can hold the LoRAs of two models."
 FAMILIES = ["Any", "SDXL", "Anima", "Krea 2", "MOSS", "Unknown"]
 LORA_STACK_TOOLTIP = "LoRAs of a stack node, such as Load LoRA Stack without model and clip. They are applied here before the list of this node; their trigger words follow the word choices of the stack."
 
@@ -116,7 +145,7 @@ class MooBoxLoraLoader(io.ComfyNode):
 
     @classmethod
     def execute(cls, model, loras, clip=None, family="Any", lora_stack=None):
-        stacked = lora_stack_entries(lora_stack)
+        stacked = lora_stack_entries(family_rows(lora_stack, family))
         model, clip, loaded, words = load_loras(model, clip, stacked + read_state(loras))
         message = merge_words([stack_words(entry, found) if index < len(stacked) else found for index, (entry, found) in enumerate(words)])
         return io.NodeOutput(model, clip, message, loaded, ui={"trigger_words": [message]})
@@ -147,7 +176,7 @@ class MooBoxLoraTriggers(io.ComfyNode):
 
     @classmethod
     def execute(cls, model, loras, clip=None, family="Any", default_active=False, lora_stack=None):
-        stacked = lora_stack_entries(lora_stack)
+        stacked = lora_stack_entries(family_rows(lora_stack, family))
         model, clip, loaded, words = load_loras(model, clip, stacked + read_state(loras))
         # LoRAs of the incoming stack use the stack's selection, where groups it does not know start on.
         parts = [filter_words(merge_words([found]), entry.get("selection") or {"groups": []}, default_active or index < len(stacked)) for index, (entry, found) in enumerate(words)]
@@ -345,13 +374,14 @@ class MooBoxAnimaPrompt(io.ComfyNode):
                 io.String.Input("trigger_words", optional=True, force_input=True),
                 io.String.Input("natural_text", default="", multiline=True, optional=True, tooltip="Sentences for Anima, added after the tags exactly as written."),
             ],
-            outputs=[io.String.Output("prompt"), io.String.Output("tags", tooltip="The tags and trigger words as they are in the prompt, without natural_text.")],
+            outputs=[io.String.Output("prompt"), io.String.Output("tags", tooltip="The tags of this node as they are in the prompt, without trigger_words and natural_text.")],
         )
 
     @classmethod
     def execute(cls, tags, unknown_tags, sort, trigger_words=None, natural_text=""):
-        ordered = order_anima(join_prompt(tags, trigger_words or ""), tag_categories(), unknown_tags == "after series", sort)
-        return io.NodeOutput(join_prompt(ordered, natural_text), ordered)
+        categories = tag_categories()
+        ordered = order_anima(join_prompt(tags, trigger_words or ""), categories, unknown_tags == "after series", sort)
+        return io.NodeOutput(join_prompt(ordered, natural_text), order_anima(tags, categories, unknown_tags == "after series", sort))
 
 
 class MooBoxAnimaToIllustrious(io.ComfyNode):
@@ -367,13 +397,16 @@ class MooBoxAnimaToIllustrious(io.ComfyNode):
                 io.Combo.Input("quality_tags", options=["front", "end"], tooltip="Where quality and year tags go. The rest is ordered: count, character, series, rating, artist, general, meta."),
                 io.Combo.Input("unknown_tags", options=["end", "after series"], tooltip="Where tags missing from the tag list go, such as LoRA trigger words: after the meta tags, or before the artist, where a model weighs them more."),
                 io.Combo.Input("artist_tags", options=["before general", "after general"], tooltip="NoobAI was trained with the artist before the general tags, Illustrious with the artist after them."),
+                io.String.Input("extra_tags", default="", multiline=True, optional=True, tooltip="Tags to add for Illustrious, such as its quality tags and tags that ask for detail. They are ordered along with the rest."),
+                io.String.Input("trigger_words", optional=True, force_input=True, tooltip="Trigger words of the LoRAs of the Illustrious model."),
             ],
             outputs=[io.String.Output("tags")],
         )
 
     @classmethod
-    def execute(cls, tags, quality_tags, unknown_tags, artist_tags):
-        return io.NodeOutput(anima_to_illustrious(tags, tag_categories(), quality_tags == "front", unknown_tags == "after series", artist_tags == "after general"))
+    def execute(cls, tags, quality_tags, unknown_tags, artist_tags, extra_tags="", trigger_words=None):
+        text = join_prompt(join_prompt(tags, extra_tags), trigger_words or "")
+        return io.NodeOutput(anima_to_illustrious(text, tag_categories(), quality_tags == "front", unknown_tags == "after series", artist_tags == "after general"))
 
 
 class MooBoxPromptEncode(io.ComfyNode):
