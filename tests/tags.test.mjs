@@ -234,7 +234,7 @@ test('Expand edits the text of a field in a large editor, which leaves nothing b
 
   expand.dispatchEvent(new Event('click'));
   const text = open().children[1];
-  assert.deepEqual([open().attributes['aria-label'], text.value, text.dataset.mbTagField], ['tags · Anima Prompt', '1girl', '1']);
+  assert.deepEqual([open().attributes['aria-label'], text.value, { ...text.dataset }], ['tags · Anima Prompt', '1girl', { mbTagField: '1' }]);
   text.value = '1girl, solo';
   const escape = Object.assign(new Event('keydown'), { key: 'Escape' });
   open().dispatchEvent(escape);
@@ -249,6 +249,30 @@ test('Expand edits the text of a field in a large editor, which leaves nothing b
   assert.equal(document.body.children.length, 1);
   module.closeEditor(area);
   assert.deepEqual([document.body.children, listeners, timers], [[], [], []]);
+});
+
+test('the text widget is a field with the editor; sentences get no tag autocomplete', async () => {
+  const released = [];
+  const editors = [];
+  let extension;
+  const { listeners, timers } = await load('tagprompt.js', {
+    '../../scripts/api.js': { api: {} },
+    '../../scripts/app.js': { app: { registerExtension(value) { extension = value; } } },
+    './autocomplete.js': { release: (el) => released.push(el) },
+    './icons.js': { glyph: () => new Element() },
+    './tagmodal.js': { closeTagBrowser() {}, openTagBrowser() {}, recordTag() {} },
+    './tags.js': tagsModule,
+    './textfield.js': textfieldMock(editors),
+  });
+  const node = { addDOMWidget: (name, type, element, options) => ({ name, element, options }) };
+  const make = (name) => extension.getCustomWidgets().MOOBOX_TEXT(node, name).widget;
+  const text = make('text');
+  const area = text.element.children[1];
+  text.options.setValue('a {red|blue} hat');
+  assert.deepEqual([text.options.getValue(), { ...area.dataset }], ['a {red|blue} hat', { mbTextField: '1' }]);
+  assert.deepEqual({ ...make('natural_text').element.children[1].dataset }, { mbNoAc: '1' });
+  text.onRemove();
+  assert.deepEqual([released, editors, listeners, timers], [[area], [area], [], []]);
 });
 
 test('Sort writes the order of the node into the field, on the ordering nodes only', async () => {

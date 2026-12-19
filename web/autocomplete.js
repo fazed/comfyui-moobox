@@ -144,7 +144,7 @@ function update(textarea) {
 
 function usable(target) {
   const picker = target instanceof HTMLInputElement && target.dataset.mbTagPicker;
-  const text = target instanceof HTMLTextAreaElement && !target.readOnly && !target.dataset.mbNoAc && target.placeholder !== NATURAL_TEXT && !target.closest(`[data-widget-name="${NATURAL_TEXT}"]`) && (target.dataset.mbTagField || target.closest(TEXT_FIELDS));
+  const text = target instanceof HTMLTextAreaElement && !target.readOnly && !target.dataset.mbNoAc && target.placeholder !== NATURAL_TEXT && !target.closest(`[data-widget-name="${NATURAL_TEXT}"]`) && (target.dataset.mbTagField || target.dataset.mbTextField || target.closest(TEXT_FIELDS));
   return (picker || text) && setting("Enabled");
 }
 

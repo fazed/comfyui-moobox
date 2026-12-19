@@ -7,6 +7,8 @@ import { formatTags } from "./tags.js";
 import { closeEditor, textField } from "./textfield.js";
 
 const MIN_HEIGHT = 120;
+// The minimum of ComfyUI's own multiline widget, so nodes saved with one keep their size.
+const TEXT_MIN_HEIGHT = 50;
 // The nodes that order their tags when they run; Sort writes that order into the field.
 const ORDERING = ["MooBoxIllustriousTags", "MooBoxAnimaPrompt"];
 const ORDER_OPTIONS = ["quality_tags", "unknown_tags", "artist_tags"];
@@ -101,6 +103,32 @@ function tagWidget(node, name) {
   return { widget, minWidth: 300, minHeight: MIN_HEIGHT };
 }
 
+// The multiline text inputs of the MooBox nodes: the same field and editor as the tags, with tag autocomplete except for sentences.
+function textWidget(node, name) {
+  const area = element("textarea", "mb-input");
+  area.spellcheck = false;
+  area.dataset[name === "natural_text" ? "mbNoAc" : "mbTextField"] = "1";
+  const root = textField(area, name, () => `${name} · ${node.title}`);
+  root.dataset.captureWheel = "true";
+  root.addEventListener("pointerdown", (event) => event.stopPropagation());
+  root.addEventListener("wheel", (event) => event.stopPropagation());
+  const widget = node.addDOMWidget(name, "custom", root, {
+    getValue: () => area.value,
+    setValue: (value) => { area.value = value; },
+    serialize: true,
+    hideInPanel: true,
+    getMinHeight: () => TEXT_MIN_HEIGHT,
+  });
+  widget.computeLayoutSize = () => ({ minHeight: TEXT_MIN_HEIGHT, minWidth: 200 });
+  const removed = widget.onRemove;
+  widget.onRemove = function () {
+    release(area);
+    closeEditor(area);
+    return removed?.apply(this, arguments);
+  };
+  return { widget, minWidth: 200, minHeight: TEXT_MIN_HEIGHT };
+}
+
 app.registerExtension({
   name: "MooBox.TagPrompt",
   // Workflows saved before natural_text moved to the top hold their values in this order.
@@ -108,6 +136,6 @@ app.registerExtension({
     if (nodeData.name === "MooBoxAnimaPrompt") nodeData.fallbackWidgetsValuesNames = ["tags", "unknown_tags", "sort", "natural_text"];
   },
   getCustomWidgets() {
-    return { MOOBOX_TAGS: tagWidget };
+    return { MOOBOX_TAGS: tagWidget, MOOBOX_TEXT: textWidget };
   },
 });

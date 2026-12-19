@@ -40,7 +40,8 @@ function openEditor(area, title, anchor) {
   text.readOnly = area.readOnly;
   text.spellcheck = false;
   text.setAttribute("aria-label", title);
-  if (area.dataset.mbTagField) text.dataset.mbTagField = "1";
+  // Tag autocomplete follows the field: on for tags and prompts, off for sentences.
+  Object.assign(text.dataset, area.dataset);
   const full = iconButton("expand", "Fill the window");
   full.setAttribute("aria-pressed", "false");
   full.addEventListener("click", () => {

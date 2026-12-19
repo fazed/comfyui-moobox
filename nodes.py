@@ -265,7 +265,7 @@ class MooBoxTagTextPrompt(io.ComfyNode):
             category="MooBox/Prompt",
             inputs=[
                 io.String.Input("tags", default="", extra_dict={"widgetType": "MOOBOX_TAGS"}),
-                io.String.Input("natural_text", default="", multiline=True),
+                io.String.Input("natural_text", default="", multiline=True, extra_dict={"widgetType": "MOOBOX_TEXT"}),
                 io.Combo.Input("order", options=["tags first", "text first"]),
             ],
             outputs=[io.String.Output("prompt"), io.String.Output("tags"), io.String.Output("natural_language")],
@@ -286,7 +286,7 @@ class MooBoxWildcards(io.ComfyNode):
             category="MooBox/Prompt",
             description="Replaces __key__ with a value of an active wildcard pack of MooBox LM and {a|b} with one of its options; the seed decides the picks.",
             inputs=[
-                io.String.Input("text", default="", multiline=True),
+                io.String.Input("text", default="", multiline=True, extra_dict={"widgetType": "MOOBOX_TEXT"}),
                 io.Int.Input("seed", default=0, min=0, max=0xffffffffffffffff, control_after_generate=True),
             ],
             outputs=[io.String.Output("text")],
@@ -368,7 +368,7 @@ class MooBoxAnimaPrompt(io.ComfyNode):
             display_name="Anima Prompt (MooBox)",
             category="MooBox/Prompt",
             inputs=[
-                io.String.Input("natural_text", default="", multiline=True, optional=True, tooltip="Sentences for Anima, added after the tags exactly as written."),
+                io.String.Input("natural_text", default="", multiline=True, extra_dict={"widgetType": "MOOBOX_TEXT"}, optional=True, tooltip="Sentences for Anima, added after the tags exactly as written."),
                 io.String.Input("tags", default="", optional=True, extra_dict={"widgetType": "MOOBOX_TAGS"}),
                 io.String.Input("trigger_words", optional=True, force_input=True),
                 io.Combo.Input("unknown_tags", options=["end", "after series"], optional=True, advanced=True, tooltip="Where tags missing from the tag list go, such as LoRA trigger words: last, or before the artist, where a model weighs them more."),
@@ -393,11 +393,11 @@ class MooBoxAnimaToIllustrious(io.ComfyNode):
             category="MooBox/Prompt",
             description="Rewrites Anima tags for Illustrious: artists without the `@`, no score tags, and the order Illustrious models expect.",
             inputs=[
-                io.String.Input("tags", default="", multiline=True, tooltip="Anima tags, such as the tags output of Anima Prompt. Leave sentences out: they are split at their commas."),
+                io.String.Input("tags", default="", multiline=True, extra_dict={"widgetType": "MOOBOX_TEXT"}, tooltip="Anima tags, such as the tags output of Anima Prompt. Leave sentences out: they are split at their commas."),
                 io.Combo.Input("quality_tags", options=["front", "end"], tooltip="Where quality and year tags go. The rest is ordered: count, character, series, rating, artist, general, meta."),
                 io.Combo.Input("unknown_tags", options=["end", "after series"], tooltip="Where tags missing from the tag list go, such as LoRA trigger words: after the meta tags, or before the artist, where a model weighs them more."),
                 io.Combo.Input("artist_tags", options=["before general", "after general"], tooltip="NoobAI was trained with the artist before the general tags, Illustrious with the artist after them."),
-                io.String.Input("extra_tags", default="", multiline=True, optional=True, tooltip="Tags to add for Illustrious, such as its quality tags and tags that ask for detail. They are ordered along with the rest."),
+                io.String.Input("extra_tags", default="", multiline=True, extra_dict={"widgetType": "MOOBOX_TEXT"}, optional=True, tooltip="Tags to add for Illustrious, such as its quality tags and tags that ask for detail. They are ordered along with the rest."),
                 io.String.Input("trigger_words", optional=True, force_input=True, tooltip="Trigger words of the LoRAs of the Illustrious model."),
             ],
             outputs=[io.String.Output("tags")],
@@ -419,10 +419,10 @@ class MooBoxPromptEncode(io.ComfyNode):
             description="Encodes the text plus trigger words as positive and builds the negative from its own text or by zeroing out the positive.",
             inputs=[
                 io.Clip.Input("clip"),
-                io.String.Input("text", default="", multiline=True),
+                io.String.Input("text", default="", multiline=True, extra_dict={"widgetType": "MOOBOX_TEXT"}),
                 io.String.Input("trigger_words", optional=True, force_input=True),
                 io.Combo.Input("negative_mode", options=["text", "zero out"], tooltip="text: encode negative_text, for SDXL, Anima and MOSS. zero out: zero the positive conditioning, for models without a negative prompt such as Krea 2."),
-                io.String.Input("negative_text", default="", multiline=True, tooltip="Only used when negative_mode is text."),
+                io.String.Input("negative_text", default="", multiline=True, extra_dict={"widgetType": "MOOBOX_TEXT"}, tooltip="Only used when negative_mode is text."),
             ],
             outputs=[io.Conditioning.Output("positive"), io.Conditioning.Output("negative"), io.String.Output("prompt")],
         )
