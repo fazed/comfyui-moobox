@@ -93,7 +93,7 @@ These come from bugs we already had. Check them before you start and again befor
 - A bypassed or muted node removes its links from the prompt. A node that falls back to saved text when its input is missing will then send stale values. Decide what it should output in that case.
 
 **Saved workflows**
-- Append new widgets at the end and never reorder `widgets_values`; keep widget names stable. When a change makes old values mean something else, ship the conversion in `migrate_workflow.py` with the change.
+- Append new widgets at the end and never reorder `widgets_values`; keep widget names stable. When a change makes old values mean something else, ship the conversion in `migrate_workflow.py` with the change. The one way to move a widget that already ships: give the node definition the old order as `nodeData.fallbackWidgetsValuesNames` in `beforeRegisterNodeDef` (Anima Prompt in `web/tagprompt.js`), so the frontend reads saved values by name, and test a workflow saved in the old order in both views.
 - State that must survive a reload belongs in a widget value. Say in the README what does not survive (for example Image Compare results).
 - Saved entries that can pile up (such as trigger groups that are no longer present) need a way to forget them.
 - A Load LoRA Stack node reports **changed in library** when the `revision` of its stack differs from its copy. Raise the revision only for what the node

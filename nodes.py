@@ -368,17 +368,17 @@ class MooBoxAnimaPrompt(io.ComfyNode):
             display_name="Anima Prompt (MooBox)",
             category="MooBox/Prompt",
             inputs=[
-                io.String.Input("tags", default="", extra_dict={"widgetType": "MOOBOX_TAGS"}),
-                io.Combo.Input("unknown_tags", options=["end", "after series"], tooltip="Where tags missing from the tag list go, such as LoRA trigger words: last, or before the artist, where a model weighs them more."),
-                io.Boolean.Input("sort", default=True, tooltip="The order of the Anima model card: quality, score, meta, year and rating, then count, character, series, artist, general. Off: the tags keep the order you wrote them in. Artists of the tag list are written as @name either way; Anima barely follows an artist without the @."),
-                io.String.Input("trigger_words", optional=True, force_input=True),
                 io.String.Input("natural_text", default="", multiline=True, optional=True, tooltip="Sentences for Anima, added after the tags exactly as written."),
+                io.String.Input("tags", default="", optional=True, extra_dict={"widgetType": "MOOBOX_TAGS"}),
+                io.String.Input("trigger_words", optional=True, force_input=True),
+                io.Combo.Input("unknown_tags", options=["end", "after series"], optional=True, advanced=True, tooltip="Where tags missing from the tag list go, such as LoRA trigger words: last, or before the artist, where a model weighs them more."),
+                io.Boolean.Input("sort", default=True, optional=True, advanced=True, tooltip="The order of the Anima model card: quality, score, meta, year and rating, then count, character, series, artist, general. Off: the tags keep the order you wrote them in. Artists of the tag list are written as @name either way; Anima barely follows an artist without the @."),
             ],
             outputs=[io.String.Output("prompt"), io.String.Output("tags", tooltip="The tags of this node as they are in the prompt, without trigger_words and natural_text.")],
         )
 
     @classmethod
-    def execute(cls, tags, unknown_tags, sort, trigger_words=None, natural_text=""):
+    def execute(cls, natural_text="", tags="", trigger_words=None, unknown_tags="end", sort=True):
         categories = tag_categories()
         ordered = order_anima(join_prompt(tags, trigger_words or ""), categories, unknown_tags == "after series", sort)
         return io.NodeOutput(join_prompt(ordered, natural_text), order_anima(tags, categories, unknown_tags == "after series", sort))

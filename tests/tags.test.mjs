@@ -223,8 +223,12 @@ test('Sort writes the order of the node into the field, on the ordering nodes on
     return extension.getCustomWidgets().MOOBOX_TAGS(node, 'tags').widget.element;
   };
   assert.equal(make('MooBoxTagPrompt').children[0].children.length, 2);
+  const illustrious = make('MooBoxIllustriousTags');
+  assert.deepEqual([illustrious.children[0].children.length, illustrious.children[1].dataset.mbTagField], [3, '1']);
+  // Anima Prompt has the tag field above its tools.
   const root = make('MooBoxAnimaPrompt');
-  const [sort, area] = [root.children[0].children[2], root.children[1]];
+  const [area, sort] = [root.children[0], root.children[1].children[2]];
+  assert.equal(area.dataset.mbTagField, '1');
   area.value = 'wlop, 1girl';
   sort.dispatchEvent(new Event('click'));
   await settle();
@@ -234,6 +238,23 @@ test('Sort writes the order of the node into the field, on the ordering nodes on
   sort.dispatchEvent(new Event('click'));
   await settle();
   assert.deepEqual([area.value, sort.disabled, sort.title], ['1girl, @wlop', false, 'Could not sort the tags: HTTP 500']);
+});
+
+test('Anima Prompt reads values saved in its earlier widget order by name', async () => {
+  let extension;
+  await load('tagprompt.js', {
+    '../../scripts/api.js': { api: {} },
+    '../../scripts/app.js': { app: { registerExtension(value) { extension = value; } } },
+    './autocomplete.js': { release() {} },
+    './icons.js': { glyph: () => new Element() },
+    './tagmodal.js': { closeTagBrowser() {}, openTagBrowser() {}, recordTag() {} },
+    './tags.js': tagsModule,
+  });
+  const [anima, other] = [{ name: 'MooBoxAnimaPrompt' }, { name: 'MooBoxIllustriousTags' }];
+  extension.beforeRegisterNodeDef({}, anima);
+  extension.beforeRegisterNodeDef({}, other);
+  assert.deepEqual([...anima.fallbackWidgetsValuesNames], ['tags', 'unknown_tags', 'sort', 'natural_text']);
+  assert.equal('fallbackWidgetsValuesNames' in other, false);
 });
 
 test('the catalog search asks for general tags by relevance, one page at an offset', () => {

@@ -265,9 +265,10 @@ The tag list is loaded the first time you type in such a field, not on page load
   score (`score_7`), meta, year and rating first, then count, character, series, artist,
   general. Anima barely follows an artist without `@`, so artists of
   the tag list are written as `@name` (also inside a weight, `(@name:1.5)`); a tag you
-  wrote with `@` always counts as an artist. `unknown_tags` and `sort` work as on
-  Illustrious Tags. Sentences go in `natural_text`: they follow the tags exactly as you
-  wrote them, never sorted or split. A sentence typed in `tags` is split at its commas and
+  wrote with `@` always counts as an artist. Sentences go in `natural_text`, the top field: they
+  follow the tags exactly as you wrote them, never sorted or split. The tag field is below it, with
+  **Browse** and **Sort** under the tags. `unknown_tags` and `sort` work as on Illustrious Tags and
+  are advanced inputs; their defaults (*end*, on) are the order of the Anima model card. A sentence typed in `tags` is split at its commas and
   treated as unknown tags. Outputs: `prompt` (tags, trigger words and sentences) and `tags` (the
   tags of the node itself in the same order, without `trigger_words` and `natural_text`), for a second
   model that has LoRAs and trigger words of its own.

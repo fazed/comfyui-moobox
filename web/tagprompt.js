@@ -37,9 +37,10 @@ function tagWidget(node, name) {
   browse.addEventListener("click", () => openTagBrowser(node, area, browse));
   const bar = element("div", "mb-joined");
   bar.append(picker, browse);
-  root.append(bar, area);
-
   const kind = node.comfyClass ?? node.type;
+  // Anima Prompt reads top down: sentences, tags, then the tools for the tags.
+  root.append(...(kind === "MooBoxAnimaPrompt" ? [area, bar] : [bar, area]));
+
   if (ORDERING.includes(kind)) {
     const sort = element("button", "mb-btn mb-tag-sort");
     sort.type = "button";
@@ -98,6 +99,10 @@ function tagWidget(node, name) {
 
 app.registerExtension({
   name: "MooBox.TagPrompt",
+  // Workflows saved before natural_text moved to the top hold their values in this order.
+  beforeRegisterNodeDef(nodeType, nodeData) {
+    if (nodeData.name === "MooBoxAnimaPrompt") nodeData.fallbackWidgetsValuesNames = ["tags", "unknown_tags", "sort", "natural_text"];
+  },
   getCustomWidgets() {
     return { MOOBOX_TAGS: tagWidget };
   },
