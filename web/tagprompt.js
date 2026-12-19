@@ -6,7 +6,7 @@ import { closeTagBrowser, openTagBrowser, recordTag } from "./tagmodal.js";
 import { formatTags } from "./tags.js";
 import { closeEditor, textField } from "./textfield.js";
 
-const MIN_HEIGHT = 190;
+const MIN_HEIGHT = 120;
 // The nodes that order their tags when they run; Sort writes that order into the field.
 const ORDERING = ["MooBoxIllustriousTags", "MooBoxAnimaPrompt"];
 const ORDER_OPTIONS = ["quality_tags", "unknown_tags", "artist_tags"];

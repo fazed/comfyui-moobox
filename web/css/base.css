@@ -32,14 +32,22 @@ select.mb-input { appearance: auto; padding: 0 4px; }
 
 /* A multiline field in the look of ComfyUI's own textarea widget; the font size follows its textarea setting. */
 .mb-textfield { box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--mb-r-s); background: var(--mb-field); }
-.mb-textfield:focus-within { outline: 1px solid var(--mb-accent); }
+.mb-textfield:focus-within { outline: 1px solid var(--mb-ring); }
 .mb-textfield-head { display: flex; align-items: center; flex-shrink: 0; height: 24px; padding: 0 4px 0 12px; color: var(--mb-muted); font: 10px/1.4 system-ui, sans-serif; }
 .mb-textfield-head > .mb-btn { min-width: 20px; min-height: 20px; padding: 2px 4px; margin-left: auto; opacity: 0; }
+.mb-textfield-head > .mb-btn > svg { width: 12px; height: 12px; }
 .mb-textfield:is(:hover, :focus-within) > .mb-textfield-head > .mb-btn { opacity: 1; }
 .mb-textfield > textarea { flex: 1; box-sizing: border-box; width: 100%; min-height: 0; height: auto; padding: 0 12px 8px; border: 0; border-radius: 0; outline: 0; background: transparent; resize: none; font: var(--comfy-textarea-font-size, 10px)/1.5 ui-monospace, monospace; scrollbar-width: thin; scrollbar-color: var(--mb-line) transparent; }
-.mb-editor { width: min(760px, 100%); }
-.mb-editor[data-full] { width: 100%; height: 100%; }
-.mb-editor-text { flex: 1; min-height: 0; padding: 10px 12px; resize: none; font: 13px/1.5 ui-monospace, monospace; }
+/* The large editor of a field: the shell of the one ComfyUI opens for its own text fields, with the room given to the text. */
+.mb-quick.mb-editor { gap: 0; width: min(960px, 100%); height: min(658px, 100%); padding: 0; overflow: hidden; border-radius: 16px; background: var(--mb-dialog); }
+.mb-quick-backdrop:has(> .mb-editor[data-full]) { padding: 8px; }
+.mb-quick.mb-editor[data-full] { width: 100%; height: 100%; }
+.mb-editor > .mb-quick-head { gap: 4px; height: 44px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--mb-line); }
+.mb-editor .mb-quick-title { font-weight: 500; opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mb-editor > .mb-quick-head > .mb-btn { min-width: 32px; min-height: 32px; color: var(--mb-ring); border-radius: var(--mb-r-m); }
+.mb-editor > .mb-quick-head > .mb-btn > svg { width: 16px; height: 16px; }
+.mb-editor-text { flex: 1; box-sizing: border-box; width: 100%; min-height: 0; height: auto; padding: 12px 16px; border: 0; border-radius: 0; outline: 0; background: transparent; resize: none; font: 13px/1.5 ui-monospace, monospace; scrollbar-width: thin; scrollbar-color: var(--mb-line) transparent; }
+.mb-popup .mb-editor-text:focus-visible, .mb-textfield > textarea:focus-visible, .mb-tagbox .mb-joined > .mb-input:focus-visible { outline: 0; }
 
 .mb-joined { display: flex; align-items: stretch; }
 .mb-joined > * { height: 30px; min-height: 30px; margin-left: -1px; border-radius: 0; }

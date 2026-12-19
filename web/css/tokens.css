@@ -6,6 +6,8 @@
   --mb-surface: color-mix(in srgb, var(--mb-bg) 88%, #8095ae);
   --mb-line: var(--node-border, #55565e);
   --mb-muted: var(--node-foreground, #9aa9bc);
+  --mb-ring: var(--muted-foreground, #8a8a8a);
+  --mb-dialog: var(--comfy-menu-bg, #171718);
   /* ComfyUI sets color-scheme per palette; the light value keeps accent text readable on white. */
   --mb-accent: light-dark(#1a5fa8, #80b9f8);
   --mb-accent-ink: #0d1b2c;

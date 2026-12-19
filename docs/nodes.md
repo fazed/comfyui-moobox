@@ -278,7 +278,8 @@ The tag list is loaded the first time you type in such a field, not on page load
   The tag field of every tag node, and **Edit source words** of Trigger Words, looks like ComfyUI's own
   text field and follows its text size setting. **Expand**, shown at the top right while the pointer is
   on the field, opens the text in a large editor that can fill the window; Escape, Close or a click
-  beside it puts the text back in the field.
+  beside it puts the text back in the field. In Nodes 2.0 the tag widget is made taller or
+  shorter with the handle that shows under it on hover, down to 120 pixels.
 - **Anima to Illustrious Tags (MooBox)**: rewrites Anima tags for Illustrious and NoobAI. Connect the
   `tags` output of Anima Prompt, or paste tags. `@name` becomes `name`, also inside a weight
   (`(@name:1.5)` becomes `(name:1.5)`), and is placed as an artist even when the tag list does not know
