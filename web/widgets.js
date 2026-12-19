@@ -7,6 +7,7 @@ import { followButtonSetting } from "./launcher.js";
 import { STACK_MODES, skippedNote, stackRows } from "./stackstate.js";
 import { activeWords, addLora, addWords, allWords, blockGroups, blurred, filterCount, filterLabel, folderRows, hidden, indexItems, infoTabs, levelOf, libraryRows, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, nsfwLevels, nsfwPolicy, parentFolder, pickerRows, pickLora, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, sfwIndex, splitWords, triggerOutput } from "./state.js";
 import "./styles.js";
+import { closeEditor, textField } from "./textfield.js";
 
 const LOADER = "MooBoxLoraLoader";
 const TRIGGERS = "MooBoxTriggerWords";
@@ -1414,7 +1415,7 @@ function triggerWidget(node, name) {
       const defaultActive = node.widgets.find((item) => item.name === "default_active")?.value ?? false;
       change(node, widget, reconcileWords(state, manual.value.trim().replace(/\s*\n+\s*/g, ",, "), defaultActive));
     });
-    editor.append(manual);
+    editor.append(textField(manual, "trigger words", () => `trigger words · ${node.title}`));
     root.append(editor);
   };
   const result = makeWidget(node, name, root, { source: "", groups: [] }, render);
@@ -1423,6 +1424,11 @@ function triggerWidget(node, name) {
   widget.serializeValue = () => {
     const value = JSON.parse(widget.value);
     return JSON.stringify(node.inputs?.some((input) => input.name === "trigger_words" && input.link != null) ? { ...value, source: "" } : value);
+  };
+  const removed = widget.onRemove;
+  widget.onRemove = function () {
+    closeEditor(root);
+    return removed?.apply(this, arguments);
   };
   return result;
 }

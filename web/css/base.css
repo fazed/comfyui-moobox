@@ -30,6 +30,17 @@
 .mb-input::placeholder { color: var(--mb-muted); }
 select.mb-input { appearance: auto; padding: 0 4px; }
 
+/* A multiline field in the look of ComfyUI's own textarea widget; the font size follows its textarea setting. */
+.mb-textfield { box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--mb-r-s); background: var(--mb-field); }
+.mb-textfield:focus-within { outline: 1px solid var(--mb-accent); }
+.mb-textfield-head { display: flex; align-items: center; flex-shrink: 0; height: 24px; padding: 0 4px 0 12px; color: var(--mb-muted); font: 10px/1.4 system-ui, sans-serif; }
+.mb-textfield-head > .mb-btn { min-width: 20px; min-height: 20px; padding: 2px 4px; margin-left: auto; opacity: 0; }
+.mb-textfield:is(:hover, :focus-within) > .mb-textfield-head > .mb-btn { opacity: 1; }
+.mb-textfield > textarea { flex: 1; box-sizing: border-box; width: 100%; min-height: 0; height: auto; padding: 0 12px 8px; border: 0; border-radius: 0; outline: 0; background: transparent; resize: none; font: var(--comfy-textarea-font-size, 10px)/1.5 ui-monospace, monospace; scrollbar-width: thin; scrollbar-color: var(--mb-line) transparent; }
+.mb-editor { width: min(760px, 100%); }
+.mb-editor[data-full] { width: 100%; height: 100%; }
+.mb-editor-text { flex: 1; min-height: 0; padding: 10px 12px; resize: none; font: 13px/1.5 ui-monospace, monospace; }
+
 .mb-joined { display: flex; align-items: stretch; }
 .mb-joined > * { height: 30px; min-height: 30px; margin-left: -1px; border-radius: 0; }
 .mb-joined > :first-child { margin-left: 0; border-radius: var(--mb-r-s) 0 0 var(--mb-r-s); }

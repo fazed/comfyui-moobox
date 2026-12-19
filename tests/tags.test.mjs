@@ -129,6 +129,12 @@ class Element extends EventTarget {
 class HTMLTextAreaElement extends Element {}
 class HTMLInputElement extends Element {}
 
+// Stands in for web/textfield.js: the field is a head and the textarea.
+const textfieldMock = (closedEditors = []) => ({
+  closeEditor: (owner) => closedEditors.push(owner),
+  textField: (area) => { const root = new Element(); root.append(new Element(), area); return root; },
+});
+
 // Loads a web/ module with a fake document that records its document listeners and counts the timers it starts.
 async function load(file, mocks, globals) {
   const listeners = [];
@@ -185,9 +191,10 @@ test('releasing a removed field takes its suggestion popup out of the page', asy
   assert.deepEqual(timers, []);
 });
 
-test('removing a tag prompt widget releases its fields and closes its tag browser', async () => {
+test('removing a tag prompt widget releases its fields and closes its tag browser and editor', async () => {
   const released = [];
   const closed = [];
+  const editors = [];
   let extension;
   const { listeners, timers } = await load('tagprompt.js', {
     '../../scripts/api.js': { api: {} },
@@ -196,14 +203,52 @@ test('removing a tag prompt widget releases its fields and closes its tag browse
     './icons.js': { glyph: () => new Element() },
     './tagmodal.js': { closeTagBrowser: (area) => closed.push(area), openTagBrowser() {}, recordTag() {} },
     './tags.js': tagsModule,
+    './textfield.js': textfieldMock(editors),
   });
   const node = { addDOMWidget: (name, type, element, options) => ({ name, element, options }) };
   const { widget } = extension.getCustomWidgets().MOOBOX_TAGS(node, 'tags');
   widget.onRemove();
-  const [picker, area] = [widget.element.children[0].children[0], widget.element.children[1]];
+  const [picker, area] = [widget.element.children[0].children[0], widget.element.children[1].children[1]];
   assert.deepEqual(released, [picker, area]);
-  assert.deepEqual(closed, [area]);
+  assert.deepEqual([closed, editors], [[area], [area]]);
   assert.deepEqual([listeners, timers], [[], []]);
+});
+
+test('Expand edits the text of a field in a large editor, which leaves nothing behind', async () => {
+  const released = [];
+  const { module, document, listeners, timers } = await load('textfield.js', {
+    './autocomplete.js': { release: (el) => released.push(el) },
+    './icons.js': { glyph: () => new Element() },
+    './styles.js': {},
+  });
+  const open = () => document.body.children[0]?.children[0];
+  const area = new HTMLTextAreaElement();
+  area.value = '1girl';
+  area.dataset.mbTagField = '1';
+  let changes = 0;
+  area.addEventListener('change', () => { changes += 1; });
+  const root = module.textField(area, 'tags', () => 'tags · Anima Prompt');
+  const [head, field] = root.children;
+  assert.deepEqual([head.children[0].textContent, field], ['tags', area]);
+  const expand = head.children[1];
+
+  expand.dispatchEvent(new Event('click'));
+  const text = open().children[1];
+  assert.deepEqual([open().attributes['aria-label'], text.value, text.dataset.mbTagField], ['tags · Anima Prompt', '1girl', '1']);
+  text.value = '1girl, solo';
+  const escape = Object.assign(new Event('keydown'), { key: 'Escape' });
+  open().dispatchEvent(escape);
+  assert.deepEqual([document.body.children, area.value, changes, released], [[], '1girl, solo', 1, [text]]);
+
+  // Closing without a change reports none; removal of the field closes the editor too.
+  expand.dispatchEvent(new Event('click'));
+  open().children[0].children[2].dispatchEvent(new Event('click'));
+  assert.deepEqual([document.body.children, changes], [[], 1]);
+  expand.dispatchEvent(new Event('click'));
+  module.closeEditor(new Element());
+  assert.equal(document.body.children.length, 1);
+  module.closeEditor(area);
+  assert.deepEqual([document.body.children, listeners, timers], [[], [], []]);
 });
 
 test('Sort writes the order of the node into the field, on the ordering nodes only', async () => {
@@ -217,6 +262,7 @@ test('Sort writes the order of the node into the field, on the ordering nodes on
     './icons.js': { glyph: () => new Element() },
     './tagmodal.js': { closeTagBrowser() {}, openTagBrowser() {}, recordTag() {} },
     './tags.js': tagsModule,
+    './textfield.js': textfieldMock(),
   });
   const make = (comfyClass) => {
     const node = { comfyClass, widgets: [{ name: 'unknown_tags', value: 'after series' }], setDirtyCanvas() {}, addDOMWidget: (name, type, element, options) => ({ name, element, options }) };
@@ -224,10 +270,10 @@ test('Sort writes the order of the node into the field, on the ordering nodes on
   };
   assert.equal(make('MooBoxTagPrompt').children[0].children.length, 2);
   const illustrious = make('MooBoxIllustriousTags');
-  assert.deepEqual([illustrious.children[0].children.length, illustrious.children[1].dataset.mbTagField], [3, '1']);
+  assert.deepEqual([illustrious.children[0].children.length, illustrious.children[1].children[1].dataset.mbTagField], [3, '1']);
   // Anima Prompt has the tag field above its tools.
   const root = make('MooBoxAnimaPrompt');
-  const [area, sort] = [root.children[0], root.children[1].children[2]];
+  const [area, sort] = [root.children[0].children[1], root.children[1].children[2]];
   assert.equal(area.dataset.mbTagField, '1');
   area.value = 'wlop, 1girl';
   sort.dispatchEvent(new Event('click'));
@@ -249,6 +295,7 @@ test('Anima Prompt reads values saved in its earlier widget order by name', asyn
     './icons.js': { glyph: () => new Element() },
     './tagmodal.js': { closeTagBrowser() {}, openTagBrowser() {}, recordTag() {} },
     './tags.js': tagsModule,
+    './textfield.js': textfieldMock(),
   });
   const [anima, other] = [{ name: 'MooBoxAnimaPrompt' }, { name: 'MooBoxIllustriousTags' }];
   extension.beforeRegisterNodeDef({}, anima);

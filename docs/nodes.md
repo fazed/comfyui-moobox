@@ -275,6 +275,10 @@ The tag list is loaded the first time you type in such a field, not on page load
   Illustrious Tags and Anima Prompt have a **Sort** button next to Browse: it writes the tags
   into the field in the order the node sends them, with the node's current settings (also when
   `sort` is off), so you can see and adjust the result. The `trigger_words` input is not part of it.
+  The tag field of every tag node, and **Edit source words** of Trigger Words, looks like ComfyUI's own
+  text field and follows its text size setting. **Expand**, shown at the top right while the pointer is
+  on the field, opens the text in a large editor that can fill the window; Escape, Close or a click
+  beside it puts the text back in the field.
 - **Anima to Illustrious Tags (MooBox)**: rewrites Anima tags for Illustrious and NoobAI. Connect the
   `tags` output of Anima Prompt, or paste tags. `@name` becomes `name`, also inside a weight
   (`(@name:1.5)` becomes `(name:1.5)`), and is placed as an artist even when the tag list does not know

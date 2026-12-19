@@ -4,6 +4,7 @@ import { release } from "./autocomplete.js";
 import { glyph } from "./icons.js";
 import { closeTagBrowser, openTagBrowser, recordTag } from "./tagmodal.js";
 import { formatTags } from "./tags.js";
+import { closeEditor, textField } from "./textfield.js";
 
 const MIN_HEIGHT = 190;
 // The nodes that order their tags when they run; Sort writes that order into the field.
@@ -39,7 +40,8 @@ function tagWidget(node, name) {
   bar.append(picker, browse);
   const kind = node.comfyClass ?? node.type;
   // Anima Prompt reads top down: sentences, tags, then the tools for the tags.
-  root.append(...(kind === "MooBoxAnimaPrompt" ? [area, bar] : [bar, area]));
+  const field = textField(area, name, () => `${name} · ${node.title}`);
+  root.append(...(kind === "MooBoxAnimaPrompt" ? [field, bar] : [bar, field]));
 
   if (ORDERING.includes(kind)) {
     const sort = element("button", "mb-btn mb-tag-sort");
@@ -74,6 +76,7 @@ function tagWidget(node, name) {
     node.setDirtyCanvas(true, true);
   });
   area.addEventListener("blur", () => { area.value = formatTags(area.value); });
+  area.addEventListener("change", () => node.setDirtyCanvas(true, true));
   root.dataset.captureWheel = "true";
   root.addEventListener("pointerdown", (event) => event.stopPropagation());
   root.addEventListener("wheel", (event) => event.stopPropagation());
@@ -92,6 +95,7 @@ function tagWidget(node, name) {
     release(picker);
     release(area);
     closeTagBrowser(area);
+    closeEditor(area);
     return removed?.apply(this, arguments);
   };
   return { widget, minWidth: 300, minHeight: MIN_HEIGHT };

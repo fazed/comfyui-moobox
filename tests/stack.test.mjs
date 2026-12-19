@@ -78,6 +78,7 @@ async function harness(fetchApi, manager = false) {
     './launcher.js': { followButtonSetting: (link) => { link.followsSetting = true; } },
     './state.js': state,
     './styles.js': {},
+    './textfield.js': { closeEditor() {}, textField: (area) => area },
   };
   const load = async (file, mocks) => {
     const module = new vm.SourceTextModule(await readFile(new URL(`../web/${file}`, import.meta.url), 'utf8'), {

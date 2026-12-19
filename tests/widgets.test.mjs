@@ -87,6 +87,7 @@ async function harness(fetchApi, manager = false) {
     './stackstate.js': stackstate,
     './state.js': state,
     './styles.js': {},
+    './textfield.js': { closeEditor() {}, textField: (area) => area },
   };
   await module.link((specifier) => synthetic(mocks[specifier]));
   await module.evaluate();
