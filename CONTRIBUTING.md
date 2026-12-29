@@ -86,6 +86,9 @@ These come from bugs we already had. Check them before you start and again befor
 **Refreshing and cleanup**
 - Do not poll with `setInterval` unless the interval is needed for upkeep that events cannot cover (such as the system stats meter, which samples CPU and memory and pauses while the document is hidden); justify such a timer in the code and test its cleanup. Do not listen to every click or key on the document to refresh a node. ComfyUI sends no event when a group, a node position or a node mode changes. Refresh on creation, on workflow load (`afterConfigureGraph`, `onConfigure`, `onAdded`), when a widget changes (`widget.callback`), after the node's own actions and on an explicit Refresh button.
 - Everything a node starts has an owner that stops it: listeners on `document`, `window` or `api`, timers, observers, popups and menus appended to `document.body`. Clean up in `node.onRemoved` or `widget.onRemove`, and test it: add the node, remove it and check nothing is left. Also check what happens when a popup or menu is open while the node is removed.
+- An element removed under the pointer gets no `pointerleave`. A hover preview that is hidden only on `pointerleave` stays on screen when its row goes away: a pick, Escape, or a search that rebuilds the list. Hide it wherever the hovered element is removed or replaced, and test it: hover a row, then pick it, close the list and type in the search, and count the preview elements in `document.body`.
+- An `<img>` whose picture failed keeps the browser's broken-image icon after its `src` is removed; only an element that never had a `src` draws as an empty box. Give a failed thumbnail a blank picture as `src` and keep its empty mark (`thumbnail` in `web/loaders.js`). Test in a browser with a model that has no preview: unit tests do not draw the icon.
+- A dialog on the body does not hold Tab: after its last control the focus lands on the canvas behind it. Call `keepTab` (`web/widgets.js`) in the dialog's keydown, and keep list rows that the arrow keys drive out of the Tab order (`tabIndex = -1`, and the scrolling list itself too).
 - Debounce with a single timer that you clear on input and on removal. A debounce is not polling, but it still needs that cleanup.
 - Move repeating animations to CSS (`@keyframes`) so the browser pauses them when the tab is hidden.
 
@@ -117,6 +120,7 @@ These come from bugs we already had. Check them before you start and again befor
   and says so in Load Combined. An unreadable header means unknown, never wrong.
 - A click in a DOM widget needs `app.canvas.emitBeforeChange()` and `emitAfterChange()` around the change to be its own undo step (`setField` in `web/loaders.js`). ComfyUI saves its undo state on mouseup, before the click, and does not listen to `graph.beforeChange()`;
   without the canvas events Ctrl+Z also takes back the change before it.
+- A request that is still running when the value it was started for changes must be aborted, and its answer ignored (`openDetails` in `web/loaders.js`): otherwise the page of the previous model opens.
 - A widget that shows something only needs `widget.serialize = false` to stay out of `widgets_values`; `serialize: false` in its options only keeps it out of the prompt.
 - The minimum height of a DOM widget counts every line it draws, headings included (`listLines` in `web/groupstate.js`). When the content changes, only grow the node to `computeSize()`; setting it back to that size throws away the height the user chose.
 

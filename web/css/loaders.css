@@ -11,6 +11,8 @@
 .mb-model.mb-joined > :only-child { border-radius: var(--mb-r-s); }
 .mb-model-menu { gap: 6px; }
 .mb-model-list { display: flex; flex-direction: column; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* The pointer moves the highlight, so a row it only rests on while the arrow keys move on does not look chosen. */
+.mb-model-list .mb-result:not(.mb-selected, .mb-notes-choice):hover { background: transparent; }
 .mb-quick-model { grid-template-columns: 40px minmax(0, 1fr) auto; }
 .mb-quick-model > .mb-quick-name, .mb-quick-model > .mb-quick-path { grid-column: 2; }
 .mb-quick-model > .mb-quick-badge { grid-column: 3; }

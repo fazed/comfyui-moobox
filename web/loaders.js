@@ -6,7 +6,7 @@ import { followButtonSetting, openManagerLink } from "./launcher.js";
 import { comboOptions, entryLabel, folderView, libraryFile, matchNames, missingReason, modelEntry, modelNotes, modelRows, recentRows, rememberModel, searchRows, sizeBadge } from "./loaderstate.js";
 import { managerAppUrl } from "./modernui.js";
 import { blurred, hidden, levelOf, parentFolder } from "./state.js";
-import { addWidget, button, closePopover, content, element, json, openPopover, readContent } from "./widgets.js";
+import { addWidget, button, closePopover, content, element, json, keepFocus, keepTab, openPopover, readContent } from "./widgets.js";
 import "./styles.js";
 
 const LOADERS = ["MooBoxCheckpointLoader", "MooBoxDiffusionModelLoader", "MooBoxCombinedLoader"];
@@ -39,15 +39,23 @@ function detailsUrl(kind, filePath) {
   return `${managerAppUrl(import.meta.url)}${kind.page}?open=${encodeURIComponent(filePath.replaceAll("\\", "/"))}`;
 }
 
+// Chrome keeps drawing its broken-image icon after a failed picture, also without a src; only a picture that loads clears it.
+const BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
+function showBlank(thumb) {
+  thumb.dataset.empty = "true";
+  thumb.src = BLANK;
+}
+
 function thumbnail(src, mature = false) {
   const thumb = element("img", "mb-thumb");
   thumb.alt = "";
   thumb.classList.toggle("mb-mature", mature);
   thumb.loading = "lazy";
-  thumb.addEventListener("error", () => { thumb.dataset.empty = "true"; });
-  thumb.addEventListener("load", () => { delete thumb.dataset.empty; });
+  thumb.addEventListener("error", () => showBlank(thumb));
+  thumb.addEventListener("load", () => { if (thumb.src !== BLANK) delete thumb.dataset.empty; });
   if (src) thumb.src = src;
-  else thumb.dataset.empty = "true";
+  else showBlank(thumb);
   return thumb;
 }
 
@@ -59,10 +67,9 @@ function hideLargePreview() {
   largePreview = undefined;
 }
 
-function hoverPreview(row, thumb) {
-  row.addEventListener("pointerenter", () => {
-    hideLargePreview();
-    if (thumb.dataset.empty || !thumb.complete || !thumb.currentSrc) return;
+function hoverPreview(row, thumb, type = "pointerenter") {
+  row.addEventListener(type, () => {
+    if (largePreview || thumb.dataset.empty || !thumb.complete || !thumb.currentSrc) return;
     const shown = element("img", "mb-popup mb-model-preview");
     largePreview = shown;
     shown.alt = "";
@@ -112,6 +119,8 @@ async function libraryItems(kind, signal) {
 // Browse the manager's library of one model kind: folders, search, preview and recent picks. Picking sets the widget only.
 function openPicker(node, widget, anchor, folder, choose) {
   closePopover();
+  // Opened with the keyboard, the field can still be under the pointer.
+  hideLargePreview();
   picker?.close();
   const kind = KINDS[folder];
   const recentKey = `moobox.modelPick.recent.${folder}`;
@@ -149,6 +158,8 @@ function openPicker(node, widget, anchor, folder, choose) {
   tools.append(input, options);
   const list = element("div", "mb-quick-list");
   list.setAttribute("role", "listbox");
+  // The arrow keys of the search field drive the rows; without its own tabIndex the browser makes a scrolling list a Tab stop.
+  list.tabIndex = -1;
   const preview = element("aside", "mb-quick-preview");
   const body = element("div", "mb-quick-body");
   body.append(list, preview);
@@ -163,7 +174,6 @@ function openPicker(node, widget, anchor, folder, choose) {
     if (closed) return;
     closed = true;
     picker = undefined;
-    hideLargePreview();
     request.abort();
     backdrop.remove();
     anchor.setAttribute("aria-expanded", "false");
@@ -188,7 +198,8 @@ function openPicker(node, widget, anchor, folder, choose) {
   };
   const activate = (row) => (row.type === "folder" ? openFolder(row.path) : use(row));
 
-  const renderPreview = () => {
+  const renderPreview = () => keepFocus(preview, buildPreview, input);
+  const buildPreview = () => {
     const row = rows[highlighted];
     preview.replaceChildren();
     if (!row) { preview.append(element("span", "mb-muted", `Select a ${kind.one} to see its details.`)); return; }
@@ -209,13 +220,16 @@ function openPicker(node, widget, anchor, folder, choose) {
     const name = element("span", "mb-name", row.title);
     name.title = row.path;
     const details = element("a", "mb-btn mb-manager-link");
+    details.dataset.focus = "Full details";
     details.append(glyph("external"), element("span", "", "Full details"));
     details.href = detailsUrl(kind, row.filePath);
     details.target = "_blank";
     details.rel = "noopener noreferrer";
     followButtonSetting(details, close);
     const actions = element("div", "mb-quick-actions");
-    actions.append(button("Use", `Use ${row.title}`, () => use(row)), details);
+    const useButton = button("Use", `Use ${row.title}`, () => use(row));
+    useButton.dataset.focus = "Use";
+    actions.append(useButton, details);
     preview.append(name, element("span", "mb-muted", row.baseModel || "Base model unknown"), element("span", "mb-quick-path", row.path), actions);
   };
 
@@ -233,6 +247,7 @@ function openPicker(node, widget, anchor, folder, choose) {
   const rowElement = (row, index) => {
     const choice = element("button", `mb-btn mb-quick-row mb-quick-${row.type === "folder" ? "folder" : "model"}`);
     choice.type = "button";
+    choice.tabIndex = -1;
     choice.setAttribute("role", "option");
     choice.setAttribute("aria-selected", String(index === highlighted));
     if (index === highlighted) choice.classList.add("mb-selected");
@@ -242,12 +257,12 @@ function openPicker(node, widget, anchor, folder, choose) {
     } else {
       choice.setAttribute("aria-label", `Use ${row.path}`);
       choice.title = row.path;
-      const thumb = thumbnail(row.preview, blurred(content(kind.page).policy, row.level));
-      hoverPreview(choice, thumb);
-      choice.append(thumb, element("span", "mb-quick-name", row.title), element("span", "mb-quick-path", row.path));
+      choice.append(thumbnail(row.preview, blurred(content(kind.page).policy, row.level)), element("span", "mb-quick-name", row.title), element("span", "mb-quick-path", row.path));
       if (row.path === widget.value) choice.append(element("span", "mb-badge mb-quick-badge", "Current"));
     }
     choice.addEventListener("pointermove", () => highlight(index));
+    // The focus stays in the search field.
+    choice.addEventListener("mousedown", (event) => event.preventDefault());
     choice.addEventListener("click", () => activate(row));
     return choice;
   };
@@ -269,7 +284,7 @@ function openPicker(node, widget, anchor, folder, choose) {
       list.append(nav);
     }
     list.append(...rowElements);
-    if (!rows.length) list.append(element("div", "mb-empty", loading ? "Loading…" : failed ? `The ${kind.many} of MooBox are unavailable.` : recentOnly ? `No recently picked ${kind.many} yet.` : `No matching ${kind.many}`));
+    if (!rows.length) list.append(element("div", "mb-empty", loading ? "Loading…" : failed ? `The ${kind.many} of MooBox are unavailable.` : recentOnly ? (recentRows(recent, library).length ? `No matching recently picked ${kind.many}` : `No recently picked ${kind.many} yet.`) : `No matching ${kind.many}`));
     for (const choice of layout.children) choice.setAttribute("aria-pressed", String(choice.dataset.mode === view));
     recentButton.setAttribute("aria-pressed", String(recentOnly));
     status.textContent = loading ? "Loading…" : failed ? "Library unavailable" : plural(rows.reduce((sum, row) => sum + (row.type === "folder" ? row.count : 1), 0), kind.one, kind.many) + (browsing() ? " in this folder" : "");
@@ -294,6 +309,7 @@ function openPicker(node, widget, anchor, folder, choose) {
   dialog.addEventListener("keydown", (event) => {
     event.stopPropagation();
     if (event.key === "Escape") { event.preventDefault(); close(); anchor.focus(); }
+    keepTab(dialog, event);
   });
   backdrop.addEventListener("pointerdown", (event) => {
     if (event.target === backdrop) close();
@@ -311,7 +327,14 @@ function openPicker(node, widget, anchor, folder, choose) {
   }).finally(() => {
     if (closed) return;
     loading = false;
+    // Start at the current model, unless the user already searches or switched the view.
+    const current = browsing() && library.find((row) => row.path === widget.value);
+    if (current) {
+      path = current.folder;
+      highlighted = folderView(library, path).indexOf(current);
+    }
     renderList();
+    if (current) rowElements[highlighted].scrollIntoView({ block: "nearest" });
   });
 }
 
@@ -353,6 +376,8 @@ function modelWidget(node, name, [, spec]) {
   const mature = (item) => blurred(content(kind.page).policy, level(item).preview);
   // Why a saved checkpoint is not listed, asked once per value; a short note from the details button.
   let reasonFor, reason, notice = "";
+  // The running request of the details button; it is only for the value it started with.
+  let lookup;
   // The size label and the value it was asked for; another value shows none until its own answer came.
   let badge, badgeFor;
   const askReason = () => {
@@ -384,7 +409,7 @@ function modelWidget(node, name, [, spec]) {
     pick.setAttribute("aria-label", `${kind.one}: ${value || "none"}${sized ? `, ${sized.title.split("\n")[0]}` : ""}`);
     thumb.classList.toggle("mb-mature", mature(value));
     if (value) thumb.src = previewUrl(entry.folder, entry.name);
-    else { thumb.removeAttribute("src"); thumb.dataset.empty = "true"; }
+    else showBlank(thumb);
   };
 
   const choose = (next) => setField(node, widget, next);
@@ -403,6 +428,13 @@ function modelWidget(node, name, [, spec]) {
     list.setAttribute("role", "listbox");
     box.append(search, list);
     let choices = [], open = true;
+    const highlight = (index) => {
+      choices[highlighted].classList.remove("mb-selected");
+      choices[highlighted].setAttribute("aria-selected", "false");
+      highlighted = index;
+      choices[index].classList.add("mb-selected");
+      choices[index].setAttribute("aria-selected", "true");
+    };
     // With show_only_sfw hidden models leave the list; the chosen value always stays.
     const fill = () => {
       const { policy } = content(kind.page);
@@ -416,11 +448,15 @@ function modelWidget(node, name, [, spec]) {
         choice.setAttribute("aria-selected", String(index === highlighted));
         choice.classList.toggle("mb-selected", index === highlighted);
         const thumb = thumbnail(previewUrl(entry.folder, entry.name), mature(item));
-        hoverPreview(choice, thumb);
+        // After an arrow key hid the picture, the next move over the same row shows it again.
+        hoverPreview(choice, thumb, "pointermove");
+        choice.addEventListener("pointermove", () => highlight(index));
         choice.append(thumb, element("span", "mb-result-name", entry.title), element("span", "mb-result-folder", entry.where));
         if (item === value) choice.append(element("span", "mb-badge mb-result-add", "Current"));
         return choice;
       });
+      // A row that is removed under the pointer gets no pointerleave.
+      hideLargePreview();
       list.replaceChildren(...choices);
       if (!choices.length) list.append(element("div", "mb-empty", `No matching ${kind.many}`));
       choices[highlighted]?.scrollIntoView({ block: "nearest" });
@@ -430,18 +466,15 @@ function modelWidget(node, name, [, spec]) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         if (!choices.length) return;
-        choices[highlighted]?.classList.remove("mb-selected");
-        choices[highlighted]?.setAttribute("aria-selected", "false");
-        highlighted = (highlighted + (event.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length;
-        choices[highlighted].classList.add("mb-selected");
-        choices[highlighted].setAttribute("aria-selected", "true");
+        hideLargePreview();
+        highlight((highlighted + (event.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length);
         choices[highlighted].scrollIntoView({ block: "nearest" });
       } else if (event.key === "Enter" && choices[highlighted]) {
         event.preventDefault();
         choices[highlighted].click();
       }
     });
-    openPopover(pick, box, widget, () => { open = false; });
+    openPopover(pick, box, widget, () => { open = false; hideLargePreview(); });
     const rect = pick.getBoundingClientRect();
     const width = Math.min(Math.max(rect.width, 320), window.innerWidth - 16);
     box.style.width = `${width}px`;
@@ -458,7 +491,12 @@ function modelWidget(node, name, [, spec]) {
 
   const widget = addWidget(node, name, root, {
     getValue: () => value,
-    setValue: (next) => { value = next; notice = ""; render(); },
+    setValue: (next) => {
+      if (next !== value) lookup?.abort();
+      value = next;
+      notice = "";
+      render();
+    },
     values: spec.options || [],
     serialize: true,
     hideInPanel: true,
@@ -470,23 +508,22 @@ function modelWidget(node, name, [, spec]) {
   widget.serializeValue = () => value;
 
   // The chosen model's page in MooBox LM; the library is read when the button is pressed.
-  let lookup;
   const openDetails = async () => {
     lookup?.abort();
-    const request = (lookup = new AbortController());
-    notice = "";
+    lookup = new AbortController();
+    const { signal } = lookup;
+    notice = "Opening…";
+    render();
     const entry = modelEntry(value, folder);
-    let filePath;
+    let filePath, failed = false;
     try {
-      filePath = value && libraryFile(await libraryItems(KINDS[entry.folder], request.signal), entry.name);
+      filePath = value && libraryFile(await libraryItems(KINDS[entry.folder], signal), entry.name);
     } catch {
-      if (request.signal.aborted) return;
-      notice = "MooBox LM is unavailable";
+      failed = true;
     }
-    if (disposed || request !== lookup) return;
-    if (filePath) {
-      openManagerLink(detailsUrl(KINDS[entry.folder], filePath));
-    } else if (!notice) notice = value ? "Not in the MooBox library yet" : `No ${kind.one} chosen`;
+    if (signal.aborted) return;
+    if (filePath) openManagerLink(detailsUrl(KINDS[entry.folder], filePath));
+    notice = failed ? "MooBox LM is unavailable" : filePath ? "" : value ? "Not in the MooBox library yet" : `No ${kind.one} chosen`;
     render();
   };
 

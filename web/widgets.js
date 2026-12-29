@@ -176,6 +176,7 @@ export function closePopover(owner) {
   const { box, anchor, onClose } = popover;
   popover = undefined;
   document.removeEventListener("pointerdown", dismissPopover, true);
+  document.removeEventListener("wheel", leavePopover, true);
   box.remove();
   anchor.setAttribute("aria-expanded", "false");
   onClose?.();
@@ -183,6 +184,11 @@ export function closePopover(owner) {
 
 function dismissPopover(event) {
   if (!popover.box.contains(event.target) && !popover.anchor.contains(event.target)) closePopover();
+}
+
+// The wheel moves the canvas under the popover, also over its button.
+function leavePopover(event) {
+  if (!popover.box.contains(event.target)) closePopover();
 }
 
 export function openPopover(anchor, box, owner, onClose) {
@@ -194,14 +200,31 @@ export function openPopover(anchor, box, owner, onClose) {
     if (event.key === "Escape") { closePopover(); anchor.focus(); }
   });
   const rect = anchor.getBoundingClientRect();
-  const top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 240));
   box.style.left = `${Math.max(8, Math.min(rect.right - 320, window.innerWidth - 328))}px`;
-  box.style.top = `${top}px`;
-  box.style.maxHeight = `${window.innerHeight - top - 8}px`;
   document.body.append(box);
+  const top = Math.max(8, rect.bottom + 4);
+  const bottom = Math.max(8, window.innerHeight - rect.top + 4);
+  const below = window.innerHeight - top - 8;
+  const above = window.innerHeight - bottom - 8;
+  // Most boxes fill up after they open, so one that is still small counts as 228px high.
+  const up = above > below && below < Math.max(228, box.offsetHeight);
+  if (up) box.style.bottom = `${bottom}px`;
+  else box.style.top = `${top}px`;
+  box.style.maxHeight = `${Math.min(480, up ? above : below)}px`;
   document.addEventListener("pointerdown", dismissPopover, true);
+  document.addEventListener("wheel", leavePopover, { capture: true, passive: true });
   anchor.setAttribute("aria-expanded", "true");
   popover = { box, anchor, owner, onClose };
+}
+
+// Tab past the last control of a modal dialog goes to its first one, Shift+Tab before the first to its last.
+export function keepTab(dialog, event) {
+  if (event.key !== "Tab") return;
+  const controls = [...dialog.querySelectorAll("a[href], button, input")].filter((control) => control.tabIndex >= 0 && !control.disabled && control.getClientRects().length);
+  const ahead = event.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+  if (controls.some((control) => document.activeElement.compareDocumentPosition(control) & ahead)) return;
+  event.preventDefault();
+  controls.at(event.shiftKey ? -1 : 0).focus();
 }
 
 // Undo rebuilds every node under its old id and Nodes 2.0 keeps the old node's widget element on screen, so the
@@ -238,9 +261,9 @@ export function captureWheel(root) {
   root.addEventListener("wheel", (event) => event.stopPropagation());
 }
 
-// Rebuilding removes the focused control and drops the focus to the page. This puts it back on the control with the same data-focus, else on the root.
+// Rebuilding removes the focused control and drops the focus to the page. This puts it back on the control with the same data-focus, else on the fallback.
 // A changed field has already lost the focus when it reports its change, so the pointer over the widget counts as well.
-export function keepFocus(root, rebuild) {
+export function keepFocus(root, rebuild, fallback = root) {
   const active = document.activeElement;
   const focus = active?.dataset?.focus;
   const inside = root.contains(active) || (active === document.body && root.matches(":hover"));
@@ -248,7 +271,7 @@ export function keepFocus(root, rebuild) {
   if (!inside || root.contains(document.activeElement)) return;
   if (focus) [...root.querySelectorAll("[data-focus]")].find((control) => control.dataset.focus === focus)?.focus({ preventScroll: true });
   // A control that is disabled now does not take it.
-  if (!root.contains(document.activeElement)) root.focus({ preventScroll: true });
+  if (!root.contains(document.activeElement)) fallback.focus({ preventScroll: true });
 }
 
 function makeWidget(node, name, root, initial, render) {

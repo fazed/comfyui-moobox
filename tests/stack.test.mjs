@@ -225,7 +225,7 @@ test('the chooser lists the stacks when opened and a pick loads one', async () =
   assert.deepEqual(requests, []);
   labelled(widget.element, 'Choose a Preset Stack').click();
   await tick();
-  assert.equal(listeners.size, 1);
+  assert.equal(listeners.size, 2);
   const choice = labelled(document.body, 'Use Portrait');
   assert.ok(texts(choice).includes('2 LoRAs, 1 missing'));
   choice.click();
@@ -243,7 +243,7 @@ test('removing the node with the chooser open leaves no listener, popup or reque
   configure(SNAPSHOT);
   labelled(widget.element, 'Choose a Preset Stack').click();
   assert.equal(document.body.children.length, 1);
-  assert.equal(listeners.size, 1);
+  assert.equal(listeners.size, 2);
   type.prototype.onRemoved.call(node);
   assert.equal(document.body.children.length, 0);
   assert.equal(listeners.size, 0);

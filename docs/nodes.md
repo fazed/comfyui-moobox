@@ -315,12 +315,13 @@ The tag list is loaded the first time you type in such a field, not on page load
 
 - **Load Checkpoint (MooBox)**: runs ComfyUI's Load Checkpoint and has the same outputs. Click the
   model field for a list with a preview picture per checkpoint; type to filter (every word must
-  match, folders count), Up/Down and Enter choose, Esc closes. The preview is the picture next to
+  match, folders count), Up/Down and Enter choose, Esc closes. The pointer moves the same highlight, so Enter picks the highlighted row. The preview is the picture next to
   the model file (`name.preview.png`, `name.jpg`, ...); a video preview is skipped and the still `name.poster.jpeg` is shown instead, which
-  MooBox LM's Fetch previews and metadata refresh download from Civitai for such a model; hovering a row, or the picture in the node, shows it larger, and a model without one shows an empty frame and no large preview. The saved value is ComfyUI's own file name,
+  MooBox LM's Fetch previews and metadata refresh download from Civitai for such a model; hovering a row of this list, or the model field in the node, shows it larger, and a model without one shows an empty frame and no large preview. The saved value is ComfyUI's own file name,
   so workflows and API prompts are the same as with the native node (`ckpt_name`). With MooBox LM
-  running, the grid button opens a picker with a folder and a flat view, search, a larger preview,
-  the base model and **Recent** (kept in the browser). Without MooBox LM (`MOOBOX_MANAGER=0`) the
+  running, the grid button opens a picker with a folder and a flat view, search, a panel with a larger preview
+  and the base model of the highlighted row, and **Recent** (kept in the browser). It opens at the folder of the
+  current model with that model highlighted, or at the top folder when the library does not list it. Without MooBox LM (`MOOBOX_MANAGER=0`) the
   button is not shown; the list and its previews still work. Refresh (R) updates the list.
   The list holds only checkpoints whose `.safetensors` header has a text encoder and a VAE, plus
   files whose header cannot be read (such as `.ckpt`). A checkpoint without them (most Anima files
@@ -328,7 +329,7 @@ The tag list is loaded the first time you type in such a field, not on page load
   saved with one shows "Incomplete checkpoint"; the tooltip says "No text encoder or VAE: use the native Load Checkpoint" (or the one part it lacks).
   Next to the grid button, the details button opens the chosen model's page in MooBox LM the way the
   MooBox LM button setting says (overlay, sidebar panel or new tab), as does **Full details** in the
-  picker; a model the library does not hold yet shows "Not in the MooBox library yet". All three loaders have it.
+  picker; the field shows "Opening…" while the library is read, and "Not in the MooBox library yet" for a model the library does not hold. Choosing another model while "Opening…" is shown cancels it; no page opens. All three loaders have it.
 - **Load Diffusion Model (MooBox)**: the same for ComfyUI's Load Diffusion Model (`unet_name`).
   `weight_dtype` is an advanced input.
 - **Load Combined (MooBox)**: Load Diffusion Model, Load CLIP (`clip_name`, advanced `type`,
@@ -453,6 +454,7 @@ The loader always loads through ComfyUI's own LoRA loader and configured LoRA fo
 loader setting. When the manager of this pack (MooBox LM) is reachable it is the source of trigger
 words, search and details; without it the loader keeps working with ComfyUI's LoRA list and the
 local metadata.
+A details popover, like the other lists of the nodes, opens above its button when there is too little room below, and closes when you zoom or scroll outside it.
 A LoRA name may be written with or without folder and extension (`alpha`, `sub/alpha`, `sub/alpha.safetensors`); MooBox resolves it against ComfyUI's LoRA list. If a bare name matches several files, the prompt is rejected with the candidates so you can use a folder-qualified name.
 The trigger words come from the words stored on the entry, else from a `<model>.metadata.json` file next to the LoRA (`civitai.trainedWords`), else from the safetensors header; repeats are dropped. `loaded_loras` lists `<lora:name:strength>`, with the clip strength added only when it differs.
 The manager is on unless `MOOBOX_MANAGER=0`. The editor asks its `/lm/health-check` route once

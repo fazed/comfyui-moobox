@@ -547,3 +547,276 @@ test('the setting to free the text encoders is off by default and reaches the se
   await settle();
 });
 
+// The model list of a new loader with the pointer on its last row, whose picture has loaded.
+async function hoveredRow() {
+  const pack = await loaders(MODELS);
+  const node = pack.add('MooBoxDiffusionModelLoader', { unet_name: 'small.safetensors' });
+  await settle();
+  find(node.widgets[0].element, (item) => item.tagName === 'button')[0].dispatch('click', { stopPropagation() {} });
+  await settle();
+  const { box } = pack.popovers[0];
+  const row = find(box, (item) => item.tagName === 'button').at(-1);
+  const thumb = find(row, (item) => item.tagName === 'img')[0];
+  Object.assign(thumb, { complete: true, currentSrc: thumb.src });
+  row.dispatch('pointermove');
+  const previews = () => find(pack.document.body, (item) => item.className?.includes('mb-model-preview')).length;
+  assert.equal(previews(), 1);
+  return { pack, node, box, row, previews };
+}
+
+test('choosing a hovered row removes its enlarged picture', async () => {
+  const { pack, node, row, previews } = await hoveredRow();
+  row.dispatch('click');
+  assert.deepEqual([field(node, 'unet_name').value, pack.popovers.length, previews()], ['flux.safetensors', 0, 0]);
+});
+
+test('closing the model list removes the enlarged picture of the hovered row', async () => {
+  const { pack, previews } = await hoveredRow();
+  pack.closePopover();
+  assert.deepEqual([pack.popovers.length, previews()], [0, 0]);
+});
+
+test('searching the model list removes the enlarged picture of the replaced row', async () => {
+  const { pack, box, previews } = await hoveredRow();
+  const search = find(box, (item) => item.tagName === 'input')[0];
+  search.value = 'big';
+  search.dispatch('input');
+  assert.deepEqual([pack.popovers.length, previews()], [1, 0]);
+});
+
+test('the arrow keys hide the enlarged picture of the hovered row until the pointer moves again', async () => {
+  const { box, row, previews } = await hoveredRow();
+  find(box, (item) => item.tagName === 'input')[0].dispatch('keydown', { key: 'ArrowDown', preventDefault() {} });
+  assert.equal(previews(), 0);
+  row.dispatch('pointermove');
+  row.dispatch('pointermove');
+  assert.equal(previews(), 1);
+});
+
+test('a picture that does not load leaves an empty box with a blank picture, and one that loads later fills it', async () => {
+  const { pack, node, row, previews } = await hoveredRow();
+  row.dispatch('pointerleave');
+  const thumbOf = (root) => find(root, (item) => item.tagName === 'img')[0];
+  for (const root of [row, node.widgets[0].element]) {
+    const thumb = thumbOf(root);
+    thumb.dispatch('error');
+    assert.match(thumb.src, /^data:image\/gif/);
+    // The blank picture loads as well.
+    Object.assign(thumb, { complete: true, currentSrc: thumb.src });
+    thumb.dispatch('load');
+    assert.equal(thumb.dataset.empty, 'true');
+  }
+  row.dispatch('pointermove');
+  assert.equal(previews(), 0, 'nothing to enlarge');
+  pack.set(node, 'unet_name', 'big.safetensors');
+  const thumb = thumbOf(node.widgets[0].element);
+  assert.match(thumb.src, /name=big\.safetensors$/);
+  thumb.dispatch('load');
+  assert.equal(thumb.dataset.empty, undefined);
+  pack.set(node, 'unet_name', '');
+  thumb.dispatch('load');
+  assert.deepEqual([thumb.src.startsWith('data:image/gif'), thumb.dataset.empty], [true, 'true'], 'no model chosen');
+});
+
+test('the pointer moves the highlight of the model list, and the arrow keys and Enter go on from there', async () => {
+  const { pack, node, box, row, previews } = await hoveredRow();
+  const rows = find(box, (item) => item.attributes.role === 'option');
+  const selected = () => rows.flatMap((item, index) => (item.attributes['aria-selected'] === 'true' ? [index] : []));
+  const press = (key) => find(box, (item) => item.tagName === 'input')[0].dispatch('keydown', { key, preventDefault() {} });
+  assert.deepEqual(selected(), [2]);
+  press('ArrowDown');
+  assert.deepEqual(selected(), [0]);
+  row.dispatch('pointermove');
+  assert.deepEqual([selected(), box.contains(row), previews()], [[2], true, 1], 'the rows and the enlarged picture stay');
+  press('ArrowUp');
+  assert.deepEqual(selected(), [1]);
+  row.dispatch('pointermove');
+  press('Enter');
+  assert.deepEqual([field(node, 'unet_name').value, pack.popovers.length], ['flux.safetensors', 0]);
+});
+
+const LIBRARY = { 'root.safetensors': anima(), 'Family/one/Alpha.safetensors': anima(), 'Family/one/Beta.safetensors': anima(), 'Family/two/Gamma.safetensors': anima() };
+const libraryAnswer = { items: Object.keys(LIBRARY).map((name) => ({ file_path: `/models/${name}`, folder: name.split('/').slice(0, -1).join('/'), preview_url: '/preview.png' })) };
+
+// A loader with the manager's buttons; `answer` and `fail` settle the pending request for the library.
+async function managedLoader(value, recent) {
+  const pack = await loaders(LIBRARY, { manager: true, recent });
+  pack.library = () => new Promise((resolve, reject) => { pack.answer = () => resolve(libraryAnswer); pack.fail = () => reject(new Error('offline')); });
+  const node = pack.add('MooBoxDiffusionModelLoader', { unet_name: value });
+  await settle();
+  const [pick, details, browse] = find(node.widgets[0].element, (item) => item.tagName === 'button');
+  return { pack, node, pick, details, browse, notice: () => find(pick, (item) => item.className === 'mb-result-folder')[0].textContent };
+}
+
+async function openedPicker(value, { recent, before } = {}) {
+  const loader = await managedLoader(value, recent);
+  loader.browse.dispatch('click');
+  const { body } = loader.pack.document;
+  const input = find(body, (item) => item.tagName === 'input')[0];
+  const press = (label) => find(body, (item) => item.tagName === 'button' && item.textContent === label)[0].dispatch('click');
+  const search = (words) => { input.value = words; input.dispatch('input'); };
+  before?.({ press, search });
+  loader.pack.answer();
+  await settle();
+  const rows = () => find(body, (item) => item.attributes.role === 'option');
+  const names = () => rows().map((item) => text(find(item, (part) => part.className === 'mb-quick-name')[0]));
+  const selected = () => rows().findIndex((item) => item.attributes['aria-selected'] === 'true');
+  const empty = () => find(body, (item) => item.className === 'mb-empty').map(text);
+  return { ...loader, body, press, search, rows, names, selected, empty };
+}
+
+const hover = (row) => {
+  const thumb = find(row, (item) => item.tagName === 'img')[0];
+  Object.assign(thumb, { complete: true, currentSrc: thumb.src });
+  thumb.dispatch('load');
+  row.dispatch('pointerenter');
+};
+const enlarged = (pack) => find(pack.document.body, (item) => item.className?.includes('mb-model-preview')).length;
+
+test('hovering a row of the Browse picker shows no enlarged picture over the detail panel', async () => {
+  const { pack, rows } = await openedPicker('Family/one/Beta.safetensors');
+  hover(rows()[0]);
+  assert.equal(enlarged(pack), 0);
+});
+
+test('opening the Browse picker removes the enlarged picture of the model field', async () => {
+  const { pack, pick, browse } = await managedLoader('root.safetensors');
+  hover(pick);
+  assert.equal(enlarged(pack), 1);
+  browse.dispatch('click');
+  assert.equal(enlarged(pack), 0);
+});
+
+test('the Browse picker opens at the folder and row of the current model', async () => {
+  const { pack, names, rows, selected, search } = await openedPicker('Family/one/Beta.safetensors');
+  assert.deepEqual([names(), selected()], [['Alpha', 'Beta'], 1]);
+  assert.equal(pack.scrolled, rows()[1]);
+  // Only on opening: a search starts at its first row.
+  search('family');
+  assert.deepEqual([names(), selected()], [['Alpha', 'Beta', 'Gamma'], 0]);
+});
+
+test('Tab skips the rows of the Browse picker, and the search field keeps the keys after a click on a folder', async () => {
+  const { pack, node, body, names, rows, selected } = await openedPicker('');
+  const input = find(body, (item) => item.tagName === 'input')[0];
+  const press = (key) => input.dispatch('keydown', { key, preventDefault() {} });
+  const list = find(body, (item) => item.attributes.role === 'listbox')[0];
+  assert.deepEqual([list.tabIndex, rows().map((item) => item.tabIndex)], [-1, [-1, -1]]);
+  let kept = false;
+  rows()[0].dispatch('mousedown', { preventDefault: () => { kept = true; } });
+  assert.equal(kept, true, 'pressing a row does not move the focus to it');
+  rows()[0].dispatch('click');
+  assert.deepEqual([names(), pack.document.activeElement === input], [['one', 'two'], true]);
+  press('ArrowRight');
+  press('ArrowDown');
+  assert.deepEqual([names(), selected()], [['Alpha', 'Beta'], 1]);
+  press('Enter');
+  assert.equal(field(node, 'unet_name').value, 'Family/one/Beta.safetensors');
+});
+
+test('the Browse picker hands its keys to the function that keeps Tab inside', async () => {
+  const { pack, body } = await openedPicker('');
+  const dialog = find(body, (item) => item.attributes.role === 'dialog')[0];
+  dialog.dispatch('keydown', { key: 'Tab', stopPropagation() {} });
+  assert.deepEqual([pack.tabs.length, pack.tabs[0][0] === dialog, pack.tabs[0][1]], [1, true, 'Tab']);
+});
+
+test('the Browse picker opens at the root without a current model in the library', async () => {
+  for (const value of ['', 'gone.safetensors']) {
+    const { names, selected } = await openedPicker(value);
+    assert.deepEqual([names(), selected()], [['Family', 'root'], 0]);
+  }
+});
+
+test('a search or view chosen while the Browse picker loads stays', async () => {
+  const value = 'Family/one/Beta.safetensors';
+  const searched = await openedPicker(value, { before: ({ search }) => search('family') });
+  assert.deepEqual([searched.names(), searched.selected()], [['Alpha', 'Beta', 'Gamma'], 0]);
+  const flat = await openedPicker(value, { before: ({ press }) => press('Flat') });
+  assert.deepEqual([flat.names().length, flat.selected()], [4, 0]);
+  const recent = await openedPicker(value, { recent: [{ path: 'root.safetensors' }], before: ({ press }) => press('Recent') });
+  assert.deepEqual([recent.names(), recent.selected()], [['root'], 0]);
+});
+
+test('Recent tells an empty list from a search without a match', async () => {
+  const none = await openedPicker('');
+  none.press('Recent');
+  assert.deepEqual(none.empty(), ['No recently picked diffusion models yet.']);
+  none.search('alpha');
+  assert.deepEqual(none.empty(), ['No recently picked diffusion models yet.']);
+  const some = await openedPicker('', { recent: [{ path: 'root.safetensors' }] });
+  some.press('Recent');
+  assert.deepEqual([some.names(), some.empty()], [['root'], []]);
+  some.search('alpha');
+  assert.deepEqual(some.empty(), ['No matching recently picked diffusion models']);
+});
+
+test('the details button says Opening… until the page opens or the request fails', async () => {
+  const { pack, details, notice } = await managedLoader('Family/one/Beta.safetensors');
+  assert.equal(notice(), 'Family / one');
+  details.dispatch('click');
+  assert.deepEqual([notice(), pack.opened.length], ['Opening…', 0]);
+  pack.answer();
+  await settle();
+  assert.deepEqual([notice(), pack.opened], ['Family / one', ['checkpoints?open=%2Fmodels%2FFamily%2Fone%2FBeta.safetensors']]);
+  details.dispatch('click');
+  assert.equal(notice(), 'Opening…');
+  pack.fail();
+  await settle();
+  assert.deepEqual([notice(), pack.opened.length], ['MooBox LM is unavailable', 1]);
+});
+
+test('the details button still says when the library does not hold the model', async () => {
+  const { pack, details, notice } = await managedLoader('root.safetensors');
+  details.dispatch('click');
+  pack.library = async () => ({ items: [] });
+  details.dispatch('click');
+  await settle();
+  assert.deepEqual([notice(), pack.opened.length], ['Not in the MooBox library yet', 0]);
+});
+
+test('the details button opens nothing when another model was chosen meanwhile', async () => {
+  for (const outcome of ['answer', 'fail']) {
+    const { pack, node, details, notice } = await managedLoader('Family/one/Beta.safetensors');
+    details.dispatch('click');
+    pack.set(node, 'unet_name', 'root.safetensors');
+    assert.equal(notice(), 'diffusion_models');
+    pack[outcome]();
+    await settle();
+    assert.deepEqual([notice(), pack.opened], ['diffusion_models', []]);
+    details.dispatch('click');
+    pack.answer();
+    await settle();
+    assert.deepEqual(pack.opened, ['checkpoints?open=%2Fmodels%2Froot.safetensors']);
+  }
+});
+
+test('setting the same model again does not stop the details button', async () => {
+  const { pack, node, details } = await managedLoader('root.safetensors');
+  details.dispatch('click');
+  pack.set(node, 'unet_name', 'root.safetensors');
+  pack.answer();
+  await settle();
+  assert.equal(pack.opened.length, 1);
+});
+
+test('removing the node stops the details button', async () => {
+  const { pack, node, details } = await managedLoader('root.safetensors');
+  details.dispatch('click');
+  pack.remove(node);
+  pack.answer();
+  await settle();
+  assert.deepEqual(pack.opened, []);
+});
+
+test('the Browse picker rebuilds its detail panel through the function that keeps the focus, with the same controls for every model', async () => {
+  const { pack, body, rows } = await openedPicker('Family/one/Beta.safetensors');
+  const input = find(body, (item) => item.tagName === 'input')[0];
+  const panel = find(body, (item) => item.className === 'mb-quick-preview')[0];
+  const controls = () => find(panel, (item) => item.dataset.focus).map((item) => item.dataset.focus);
+  assert.deepEqual(controls(), ['Use', 'Full details']);
+  pack.kept.length = 0;
+  rows()[0].dispatch('pointermove');
+  assert.deepEqual([pack.kept.length, pack.kept[0][0] === panel, pack.kept[0][1] === input], [1, true, true]);
+  assert.deepEqual([controls(), find(panel, (item) => item.textContent === 'Use')[0].title], [['Use', 'Full details'], 'Use Alpha']);
+});

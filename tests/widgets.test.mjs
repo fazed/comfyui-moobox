@@ -13,6 +13,7 @@ class Element extends EventTarget {
   dataset = {};
   value = '';
   style = {};
+  offsetHeight = 0;
   classes = new Set();
   classList = {
     add: (...names) => names.forEach((name) => this.classes.add(name)),
@@ -30,7 +31,18 @@ class Element extends EventTarget {
   scrollIntoView() {}
   matches(selector) { return selector === ':hover' && this.hovered === true; }
   contains(target) { return this === target || this.children.some((child) => child.contains(target)); }
-  querySelectorAll() { return this.children.flatMap((child) => [...(child.dataset.focus ? [child] : []), ...child.querySelectorAll()]); }
+  // Only the two selectors of widgets.js: the data-focus controls, or a list of tags.
+  querySelectorAll(selector) {
+    const tags = selector.split(', ').map((part) => part.replace('[href]', '').toUpperCase());
+    return this.children.flatMap((child) => [...((selector === '[data-focus]' ? child.dataset.focus : tags.includes(child.tagName)) ? [child] : []), ...child.querySelectorAll(selector)]);
+  }
+  getClientRects() { return this.hidden || this.parentNode?.getClientRects().length === 0 ? [] : [{}]; }
+  compareDocumentPosition(other) {
+    let root = this;
+    while (root.parentNode) root = root.parentNode;
+    const order = (el) => [el, ...el.children.flatMap(order)];
+    return order(root).indexOf(other) < order(root).indexOf(this) ? 2 : other === this ? 0 : 4;
+  }
   get valueAsNumber() { return Number(this.value); }
 }
 
@@ -61,7 +73,7 @@ async function harness(fetchApi, manager = false, { fit, nodeOutputs = {} } = {}
     head: new Element(),
     body: new Element(),
     listeners,
-    createElement: (tag) => { const el = new Element(); el.tagName = tag.toUpperCase(); el.document = document; return el; },
+    createElement: (tag) => { const el = new Element(); el.tagName = tag.toUpperCase(); if (['a', 'button', 'input'].includes(tag)) el.tabIndex = 0; el.document = document; return el; },
     addEventListener: (type, listener) => listeners.add(listener),
     removeEventListener: (type, listener) => listeners.delete(listener),
   };
@@ -1359,7 +1371,7 @@ test('removing LoRA Loader + Triggers leaves nothing behind: word field, popover
   search.value = 'ink';
   search.dispatchEvent(new Event('input'));
   assert.equal(document.body.children.length, 2);
-  assert.equal(document.listeners.size, 1);
+  assert.equal(document.listeners.size, 2);
   removeNode();
   assert.equal(document.body.children.length, 0);
   assert.equal(document.listeners.size, 0);
@@ -1625,3 +1637,51 @@ test('a re-render keeps the focus in the widget, on the same control when it is 
   assert.equal(document.activeElement, labelled(words.element, 'Toggle word one'));
   words.onRemove();
 });
+test('a popover opens above its button when it does not fit below and there is more room above', async () => {
+  const { node, document, extension } = await harness(async () => ({ ok: false, status: 404 }), MANAGER);
+  const { widget } = extension.getCustomWidgets().MOOBOX_LORAS(node, 'loras');
+  widget.value = JSON.stringify([{ name: 'alpha', strength: 1, clipStrength: 1 }]);
+  const make = document.createElement;
+  // The window is 800px high.
+  const place = (top, height) => {
+    document.createElement = (tag) => Object.assign(make(tag), { offsetHeight: height });
+    const info = labelled(widget.element, 'Show details for alpha');
+    info.getBoundingClientRect = () => ({ left: 0, right: 30, top, bottom: top + 30 });
+    info.click();
+    const { style } = document.body.children[0];
+    info.click();
+    assert.equal(document.body.children.length, 0);
+    return [style.top, style.bottom, style.maxHeight];
+  };
+  assert.deepEqual(place(100, 300), ['134px', undefined, '480px'], 'no higher than 480px');
+  assert.deepEqual(place(500, 100), ['534px', undefined, '258px']);
+  assert.deepEqual(place(500, 300), [undefined, '304px', '480px']);
+  assert.deepEqual(place(740, 40), [undefined, '64px', '480px'], 'a box that still has to fill up');
+  assert.deepEqual(place(300, 900), ['334px', undefined, '458px'], 'more room below');
+  widget.onRemove();
+});
+
+test('the wheel closes a popover except inside it, and its listener goes with the popover', async () => {
+  const { node, document, extension } = await harness(async () => ({ ok: false, status: 404 }), MANAGER);
+  const wheels = new Set();
+  const { addEventListener, removeEventListener } = document;
+  document.addEventListener = (type, listener, options) => { if (type === 'wheel') wheels.add(listener); addEventListener(type, listener, options); };
+  document.removeEventListener = (type, listener, options) => { if (type === 'wheel') wheels.delete(listener); removeEventListener(type, listener, options); };
+  const { widget } = extension.getCustomWidgets().MOOBOX_LORAS(node, 'loras');
+  widget.value = JSON.stringify([{ name: 'alpha', strength: 1, clipStrength: 1 }]);
+  const info = labelled(widget.element, 'Show details for alpha');
+  assert.equal(wheels.size, 0);
+  for (const target of [new Element(), info]) {
+    info.click();
+    assert.equal(wheels.size, 1);
+    const [wheel] = wheels;
+    wheel({ target: document.body.children[0].children[0] });
+    assert.equal(document.body.children.length, 1);
+    wheel({ target });
+    assert.deepEqual([document.body.children.length, wheels.size, document.listeners.size], [0, 0, 0]);
+  }
+  info.click();
+  widget.onRemove();
+  assert.deepEqual([wheels.size, document.listeners.size], [0, 0]);
+});
+
