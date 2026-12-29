@@ -39,7 +39,7 @@ export function fitLabels(node, names) {
     const el = document.createElement("span");
     el.className = "mb-badge mb-stack-missing";
     el.textContent = "missing";
-    el.title = "ComfyUI finds no single LoRA file for this name: put the file back, or remove this card and add the LoRA again.";
+    el.title = "ComfyUI finds no single LoRA file for this name: put the file back or choose the LoRA again.";
     return el;
   };
   const autoRemap = () => node.widgets?.find((item) => item.name === "auto_remap")?.value ?? true;
@@ -94,6 +94,8 @@ export function fitLabels(node, names) {
     pill,
     refresh,
     get blocks() { return blocks; },
+    // ComfyUI's file for a saved name, which can have the folder of another system; the name itself until the server answered.
+    file: (name) => answer.fits?.[name]?.file ?? name,
     // New cards: a size label (el) and a missing badge for each name, filled from the last answer.
     tags(list) {
       tags = list.map((name) => ({ name, el: tag(), missing: missingBadge() }));

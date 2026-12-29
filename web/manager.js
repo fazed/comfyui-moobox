@@ -5,14 +5,17 @@ function modelKey(value) {
 }
 
 export function managerMatches(models, name) {
-  const wanted = modelKey(name).toLowerCase();
-  return models.filter((model) => {
+  const matching = (wanted) => models.filter((model) => {
     const paths = [model.file_path, [model.folder, model.file_name].filter(Boolean).join("/")];
     return paths.some((path) => {
       const key = modelKey(path).toLowerCase();
       return key === wanted || key.endsWith("/" + wanted);
     });
   });
+  const wanted = modelKey(name).toLowerCase();
+  const found = matching(wanted);
+  // The saved folder can be that of another system.
+  return found.length ? found : matching(wanted.split("/").pop());
 }
 
 export async function openManagerPage() {

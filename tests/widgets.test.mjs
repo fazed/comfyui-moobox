@@ -1798,6 +1798,18 @@ test('a card says missing only when a successful answer leaves its LoRA out, and
   }
 });
 
+test('a LoRA saved with the folder of another system counts as listed under the file ComfyUI finds', async () => {
+  const saved = { ...LORA('Win\\ink.safetensors'), strength: 0.5, clipStrength: 0.5 };
+  const { widget } = await connected({ fit: (body) => answered({ loras: Object.fromEntries(body.names.map((name) => [name, { file: name === saved.name ? 'styles/ink.safetensors' : name, family: 'SDXL', size: null, fit: null }])) }) });
+  widget.value = JSON.stringify([saved]);
+  await settle();
+  widget.applyCode('<lora:styles/ink:0.9:0.9>', 'append');
+  const entries = JSON.parse(widget.value);
+  assert.deepEqual(entries.map((entry) => [entry.name, entry.strength]), [[saved.name, 0.9]]);
+  assert.deepEqual(missing(widget), [false]);
+  widget.onRemove();
+});
+
 test('a failed request never marks a LoRA as missing', async () => {
   for (const fit of [() => ({ ok: false, status: 500 }), () => { throw new Error('offline'); }]) {
     const { widget, asked } = await connected({ fit });

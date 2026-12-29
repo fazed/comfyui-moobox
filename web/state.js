@@ -31,17 +31,21 @@ export function sameLora(name, sent) {
   return path === wanted || path.endsWith(`/${wanted}`);
 }
 
+const asSaved = (name) => name;
+
+// `fileOf` gives ComfyUI's file for a saved name (`file` in animafit.js), so a LoRA saved with the folder of another system is recognised.
 // A LoRA is never listed twice: one already in the node is updated in place. New ones go after the kept entries in code order,
 // before them for prepend; replace keeps only the sent ones. Any other mode acts as append.
-export function mergeLoraCode(entries, code, mode) {
+export function mergeLoraCode(entries, code, mode, fileOf = asSaved) {
   const result = mode === "replace" ? [] : [...entries], kept = result.length;
   for (const [, sent, model, clip] of code.matchAll(LORA_TAG)) {
     const strength = model === undefined ? 1 : Number(model);
     const clipStrength = clip === undefined ? strength : Number(clip);
     const patch = { strength, clipStrength, linked: strength === clipStrength, active: true };
-    const index = result.findIndex((entry) => sameLora(entry.name, sent));
+    const isSent = (entry) => sameLora(entry.name, sent) || sameLora(fileOf(entry.name), sent);
+    const index = result.findIndex(isSent);
     if (index >= 0) result[index] = { ...result[index], ...patch };
-    else result.push({ name: sent, words: [], ...entries.find((entry) => sameLora(entry.name, sent)), ...patch });
+    else result.push({ name: sent, words: [], ...entries.find(isSent), ...patch });
   }
   return mode === "prepend" ? [...result.slice(kept), ...result.slice(0, kept)] : result;
 }
@@ -56,13 +60,14 @@ export function loraLabel(name) {
 }
 
 // MooBox's relative paths use forward slashes; ComfyUI names may use the system separator.
-export function loraIndex(entries, name) {
-  return entries.findIndex((entry) => loraPath(entry.name) === loraPath(name));
+export function loraIndex(entries, name, fileOf = asSaved) {
+  const wanted = loraPath(name);
+  return entries.findIndex((entry) => loraPath(entry.name) === wanted || loraPath(fileOf(entry.name)) === wanted);
 }
 
 // Picking a LoRA that is already in the list switches it on and keeps its saved strengths.
-export function pickLora(entries, entry) {
-  const index = loraIndex(entries, entry.name);
+export function pickLora(entries, entry, fileOf = asSaved) {
+  const index = loraIndex(entries, entry.name, fileOf);
   return index < 0 ? [...entries, entry] : entries.map((saved, i) => (i === index ? { ...saved, active: true } : saved));
 }
 
@@ -104,6 +109,16 @@ export function levelOf(levels, path) {
   return levels.get(pathKey(path)) ?? {};
 }
 
+// Whether the preview of a saved LoRA is blurred. A name the library does not have, such as one with the folder of another system, follows the files with its file name.
+export function loraBlurred(policy, levels, name) {
+  if (!policy.blur) return false;
+  const exact = levels.get(pathKey(name));
+  if (exact) return blurred(policy, exact.preview);
+  const file = (path) => pathKey(loraPath(path)).split("/").pop();
+  const wanted = file(name);
+  return [...levels].some(([path, level]) => blurred(policy, level.preview) && file(path) === wanted);
+}
+
 export function indexItems(node) {
   return [...(node?.items || []), ...Object.values(node?.folders || {}).flatMap(indexItems)];
 }
@@ -135,10 +150,10 @@ export function parentFolder(path) {
   return path.split("/").slice(0, -1).join("/");
 }
 
-export function pickerRows(rows, entries) {
+export function pickerRows(rows, entries, fileOf = asSaved) {
   return rows.map((row) => {
     if (row.type !== "lora") return row;
-    const saved = entries[loraIndex(entries, row.path)];
+    const saved = entries[loraIndex(entries, row.path, fileOf)];
     return { ...row, badge: !saved ? "" : saved.active === false ? "Off" : "Added" };
   });
 }

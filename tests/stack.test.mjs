@@ -98,7 +98,7 @@ async function harness(fetchApi, manager = false, fit) {
     return module;
   };
   common['./animafit.js'] = await load('animafit.js', common);
-  const widgets = await load('widgets.js', { ...common, './autocomplete.js': { release() {} }, './stackstate.js': stackstate });
+  const widgets = await load('widgets.js', { ...common, './stackstate.js': stackstate });
   await load('stack.js', { ...common, './widgets.js': widgets, './modernui.js': { managerAppUrl }, './stackstate.js': stackstate });
   const extension = extensions['MooBox.LoraStack'];
   const type = { prototype: {} };
@@ -287,6 +287,16 @@ test('stack state helpers', () => {
   assert.equal(stackstate.strengthText({ strength: 1 }), '1');
   assert.equal(stackstate.strengthText({ strength: 0.8, clipStrength: 0.5 }), '0.8 / 0.5');
   assert.deepEqual(stackstate.stackRows([{ id: 'x', name: 'One', count: 1, missing: 0 }]), [{ id: 'x', name: 'One', missing: 0, detail: '1 LoRA' }]);
+});
+
+test('a LoRA the library misses is not marked when ComfyUI finds its file in another folder', async () => {
+  for (const [loras, hidden] of [[{}, false], [{ 'gone.safetensors': { file: 'moved/gone.safetensors', family: 'SDXL', size: null, fit: null } }, true]]) {
+    const { widget, configure } = await harness(async () => answer(detail(2)), true, () => answer({ loras }));
+    configure(SNAPSHOT);
+    for (let turn = 0; turn < 5; turn++) await tick();
+    assert.equal(find(widget.element, (el) => el.textContent === 'missing').hidden, hidden);
+    widget.onRemove();
+  }
 });
 
 test('the rows show the Anima size of their LoRA and the list takes the wheel', async () => {

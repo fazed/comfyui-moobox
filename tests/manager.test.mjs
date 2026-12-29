@@ -16,6 +16,8 @@ test('manager navigation matches exact filenames and folder boundaries', () => {
   assert.deepEqual(managerMatches(models, 'art\\alpha.safetensors'), [models[0]]);
   assert.deepEqual(managerMatches(models, 'alpha'), [models[0], models[1]]);
   assert.deepEqual(managerMatches(models, 'missing'), []);
+  assert.deepEqual(managerMatches(models, 'Windows\\alpha.safetensors'), [models[0], models[1]], 'a folder of another system');
+  assert.deepEqual(managerMatches(models, 'Windows\\alphabet'), [models[2]]);
 });
 
 // Runs openManagerPage() of web/manager.js as open-manager.html does, with a fake page and fetch.

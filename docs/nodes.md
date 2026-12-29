@@ -9,8 +9,9 @@ overview and the table of inputs and outputs.
   and open again when you return to a search field that still has text. A search without matches names the **family** filter
   when one is set, and picking a LoRA you already have says "Already in the list".
   Cards show a small preview (larger while you hover it; left out for a LoRA without one), the file name and folder, with clear on/off switches;
-  × removes a LoRA. A card says **missing** when ComfyUI finds no single file for its name; the LoRA stays in the list
-  and in the saved workflow. The labelled Model and CLIP strengths can be tied together with **Linked**.
+  × removes a LoRA. A LoRA whose saved folder does not exist here is found by its file name in any folder, so a workflow
+  works on two systems with different LoRA folders; the card keeps showing the saved folder. A card says **missing** when
+  there is no file with its name, or several and none in the saved folder; the LoRA stays in the list and in the saved workflow. The labelled Model and CLIP strengths can be tied together with **Linked**.
   Existing different strengths are left unchanged when a workflow loads.
   In a strength field Up and Down change the value by 0.05; text that is not a number puts the last value back.
   Every action is its own undo step, and holding an arrow key is one step.
@@ -70,7 +71,8 @@ overview and the table of inputs and outputs.
   you press **Refresh from MooBox LM** (undo restores the old copy). **Choose** and **Refresh** also tell the
   manager that the stack was used now, for the order **Last used** on the Preset Stacks page; that is not an
   edit and the node works the same when the manager does not answer. **Edit** opens the stack in MooBox LM
-  the way the MooBox LM button setting says. LoRAs that are off are not applied and not passed on. `model` and `clip` are optional.
+  the way the MooBox LM button setting says. MooBox LM finds a LoRA of a stack by its hash, then by its saved folder and name, then by its file
+  name when only one LoRA in the library has it. LoRAs that are off are not applied and not passed on. `model` and `clip` are optional.
   There are two ways to wire it, and a stack should use only one of them. **A:** connect `model` and
   `clip` and use the node's `MODEL` and `CLIP` from there on; chain several stacks through them. `LORA_STACK`
   is not needed. **B:** leave `model` and `clip` empty and connect `LORA_STACK` to the `lora_stack` input of
@@ -327,7 +329,12 @@ The tag list is loaded the first time you type in such a field, not on page load
   match, folders count), Up/Down and Enter choose, Esc closes. The pointer moves the same highlight, so Enter picks the highlighted row. The preview is the picture next to
   the model file (`name.preview.png`, `name.jpg`, ...); a video preview is skipped and the still `name.poster.jpeg` is shown instead, which
   MooBox LM's Fetch previews and metadata refresh download from Civitai for such a model; hovering a row of this list, or the model field in the node, shows it larger, and a model without one shows an empty frame and no large preview. The saved value is ComfyUI's own file name,
-  so workflows and API prompts are the same as with the native node (`ckpt_name`). With MooBox LM
+  so workflows and API prompts are the same as with the native node (`ckpt_name`). A saved model whose folder does not exist here is
+  found by its file name in any folder, so a workflow works on two systems with different model folders: the field keeps showing the saved
+  folder, its tooltip names the file that is used, and the saved value stays. With no file of that name, or several and none in the saved
+  folder, the field says "Not found" and the run stops with an error that names the candidates. This goes for the model,
+  text encoder and VAE fields of all three loaders. ComfyUI itself draws the text encoder and VAE fields and lists such a value
+  under "Missing models"; that notice does not stop the run, and its **Use** writes the local name into the workflow. With MooBox LM
   running, the grid button opens a picker with a folder and a flat view, search, a panel with a larger preview
   and the base model of the highlighted row, and **Recent** (kept in the browser). It opens at the folder of the
   current model with that model highlighted, or at the top folder when the library does not list it. Without MooBox LM (`MOOBOX_MANAGER=0`) the
@@ -464,7 +471,7 @@ loader setting. When the manager of this pack (MooBox LM) is reachable it is the
 words, search and details; without it the loader keeps working with ComfyUI's LoRA list and the
 local metadata.
 A details popover, like the other lists of the nodes, opens above its button when there is too little room below, and closes when you zoom or scroll outside it.
-A LoRA name may be written with or without folder and extension (`alpha`, `sub/alpha`, `sub/alpha.safetensors`); MooBox resolves it against ComfyUI's LoRA list. If a bare name matches several files, the prompt is rejected with the candidates so you can use a folder-qualified name.
+A LoRA name may be written with or without folder and extension (`alpha`, `sub/alpha`, `sub/alpha.safetensors`); MooBox resolves it against ComfyUI's LoRA list. A name whose folder does not exist falls back to the file name alone. If a name matches several files that way, the prompt is rejected with the candidates so you can use a folder-qualified name.
 The trigger words come from the words stored on the entry, else from a `<model>.metadata.json` file next to the LoRA (`civitai.trainedWords`), else from the safetensors header; repeats are dropped. `loaded_loras` lists `<lora:name:strength>`, with the clip strength added only when it differs.
 The manager is on unless `MOOBOX_MANAGER=0`. The editor asks its `/lm/health-check` route once
 per page load; without a 2xx answer the parts below (browser links, Send to ComfyUI, details,

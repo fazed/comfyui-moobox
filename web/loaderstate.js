@@ -87,6 +87,18 @@ export function libraryFile(items, name) {
   return (items || []).find((item) => item?.file_path && comboName(item, [name]))?.file_path;
 }
 
+// The name in a list that a saved name stands for, by the rule of resolve_model_name in logic.py: its folder can be one of another system. The name itself without a single match.
+export function listedName(name, names) {
+  if (names.includes(name)) return name;
+  for (const key of [slashes, (path) => slashes(path).split("/").pop()]) {
+    for (const fold of [String, (path) => path.toLowerCase()]) {
+      const found = names.filter((item) => fold(key(item)) === fold(key(name)));
+      if (found.length) return found.length === 1 ? found[0] : name;
+    }
+  }
+  return name;
+}
+
 // The size label of an Anima model and its tooltip, from the answers of /moobox-model/family and, once it is there, /moobox-model/components; nothing for another model.
 export function sizeBadge(family, parts) {
   if (!family?.anima) return undefined;
@@ -141,6 +153,12 @@ function connectorNote(parts, encoder, qwen35) {
 export function modelNotes(family, parts, encoder, vae, qwen35) {
   if (!family) return [];
   if (!family.anima) return COMPONENT_FILES[family.kind] ? [{ text: `This file is ${COMPONENT_FILES[family.kind]}, not a diffusion model.`, tone: "bad" }] : [];
+  if (parts) {
+    const listed = (part, name) => name && listedName(name, Object.keys(part.files));
+    encoder = listed(parts.text_encoder, encoder);
+    vae = listed(parts.vae, vae);
+    qwen35 = listed(parts.connector_encoder, qwen35);
+  }
   const notes = [];
   if (family.connector === "v2") notes.push(connectorNote(parts, encoder, qwen35));
   else if (family.connector === "unsupported") notes.push({ text: "This ComfyUI version cannot run the Qwen3.5 4B connector of this model. It runs on Qwen3 0.6B.", tone: "accent" });

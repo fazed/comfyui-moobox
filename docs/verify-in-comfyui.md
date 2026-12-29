@@ -110,6 +110,9 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
       canvas does not zoom.
 - [ ] LoRA Loader, also in a narrow node: each card has a small preview, hovering it shows a larger one, and a LoRA without a preview leaves no gap. With **Blur mature
       previews** a mature preview is blurred.
+- [ ] Open a workflow whose LoRA has a folder that does not exist here (in a copy of the JSON, change the folder in `loras`), in both loaders and Load LoRA Stack: no
+      **missing** badge, the preview shows and it runs; the card and the saved workflow keep the saved folder. Adding the same LoRA by search says "Already in the list"
+      and **Manager** in its details opens it. With two files of that name in other folders the card says **missing** and the run names both.
 - [ ] LoRA Loader + Triggers has no **+ word** button. A workflow with own words from before still shows and outputs them; × removes one and Ctrl+Z brings it back.
 
 ## 3. Send to ComfyUI (bridge)
@@ -166,6 +169,8 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 ## 8. Preset Stacks
 
 - [ ] `/lm-ui/stacks`: make a stack with three LoRAs (one switched off) and one whose file you renamed away; the list shows it as missing.
+- [ ] A stack with a LoRA without a hash whose folder does not exist here: not missing on the page nor in Quick Pick, and applying it adds the LoRA. With two files
+      of that name in other folders it is missing.
 - [ ] Send a stack to a LoRA Loader and to a LoRA Loader + Triggers with **Append**, **Prepend** and **Overwrite**: the order matches the mode, a LoRA already in
       the list keeps its place and words and takes the stack's strengths, new LoRAs get their trigger words, and one Ctrl+Z undoes each send.
 - [ ] Quick Pick on both loaders has a **Preset Stacks** tab: the list loads only when the tab opens (Network tab: one `/lm/stacks`, no repeats while it stays open),
@@ -229,6 +234,7 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] After a restart: pick a diffusion model whose only preview is a video (`.mp4` or `.webm` next to the model or in the central folder). In MooBox LM run Tools > Fetch missing previews on that library; it counts the model. Afterwards a `<model name>.poster.jpeg` (a still, about 450 px wide) sits next to the video; MooBox LM still shows the video; the Load Diffusion Model / Load Combined picker shows the poster (also on hover), in Nodes 2.0 and classic. A second run counts 0 for it. Renaming the model renames the poster too.
 - [ ] Load Checkpoint lists only checkpoints with a text encoder and a VAE (plus `.ckpt` files); a workflow saved with a model-only Anima checkpoint shows "Incomplete checkpoint", with "No text encoder or VAE: use the native Load Checkpoint" in the tooltip, and fails validation. In Nodes 2.0 and classic.
 - [ ] Load Combined: only checkpoints without a text encoder follow the diffusion models in the list as `checkpoints:<name>`, with their own preview; a model-only Anima checkpoint shows `shift` and `sampling` and renders with a text encoder and VAE chosen in the node. A workflow saved with a diffusion model loads unchanged.
+- [ ] Open a workflow whose models have a folder that does not exist here (in a copy of the JSON, change the folder in `ckpt_name`, `unet_name` (also a `checkpoints:` entry), `clip_name`, `vae_name` and `qwen35_name`), Nodes 2.0 and classic: the model field has no "Not found", its preview, size label, notes and details button work, the tooltip names the file found, and it runs. Saved again, the file still holds the saved folders. With two files of that name in other folders the field says "Not found" and the run names both.
 - [ ] The details button of Load Checkpoint, Load Diffusion Model and Load Combined (also for a `checkpoints:` entry) opens the chosen model in MooBox LM; a model outside the library shows "Not in the MooBox library yet"; with `MOOBOX_MANAGER=0` the button is gone. Row height and saved node size stay the same.
 - [ ] Anima size in Load Checkpoint, Load Diffusion Model and Load Combined, Nodes 2.0 and classic, dark and light: `2B`, `2.9B` or `3.8B` in the model field with a tooltip (blocks, text encoder, VAE, connector); no label for another model.
 - [ ] Load Combined with a 3.8B model that has a connector: a note about the connector is always there. A Qwen3.5 encoder in `clip_name` or an SDXL VAE adds a note with **Use** or **Choose…**; click it, the note goes; Ctrl+Z brings the old file and the note back. The same model in Load Diffusion Model shows only "Load this model with Load Combined (MooBox) to use its Qwen3.5 4B connector."

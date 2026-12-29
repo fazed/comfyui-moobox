@@ -409,28 +409,37 @@ def krea2_shift(mode: str, width: int, height: int, manual_shift: float) -> floa
 LORA_EXTENSIONS = (".safetensors", ".ckpt", ".pt", ".bin")
 
 
-def resolve_lora_name(name: str, files: list[str]) -> str:
-    """Match a requested LoRA name to a ComfyUI LoRA file name: exact, then folder and base name, then base name only (extension ignored)."""
-    if name.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", name) or ".." in name.replace("\\", "/").split("/"):
-        raise ValueError("Choose a LoRA from ComfyUI's configured LoRA folders.")
+def slashes(path: str) -> str:
+    return path.replace("\\", "/")
 
-    def base(path: str) -> str:
-        path = path.replace("\\", "/")
-        return path[:-len(os.path.splitext(path)[1])] if path.lower().endswith(LORA_EXTENSIONS) else path
 
-    exact = name.replace("\\", "/")
-    stem = base(name)
-    steps = [(lambda f: f.replace("\\", "/"), exact), (base, stem)]
-    if "/" not in stem:
-        steps.append((lambda f: base(f).rsplit("/", 1)[-1], stem))
-    for key, wanted in steps:
+def match_name(kind: str, name: str, files: list[str], keys: list) -> str:
+    """The one file that has the same key as the name; the first key that finds any file decides. A workflow made on another system can name a folder
+    that does not exist here, so the last key is the file name alone."""
+    if name.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", name) or ".." in slashes(name).split("/"):
+        raise ValueError(f"Choose a {kind} from ComfyUI's configured {kind} folders.")
+    for key in keys:
         for fold in (str, str.lower):
-            found = [f for f in files if fold(key(f)) == fold(wanted)]
+            found = [f for f in files if fold(key(f)) == fold(key(name))]
             if len(found) == 1:
                 return found[0]
             if found:
-                raise ValueError(f"LoRA '{name}' is ambiguous, use a folder-qualified name: {', '.join(found)}")
-    raise ValueError(f"LoRA '{name}' not found in ComfyUI's LoRA folders.")
+                raise ValueError(f"{kind} '{name}' is ambiguous, use a folder-qualified name: {', '.join(found)}")
+    raise ValueError(f"{kind} '{name}' not found in ComfyUI's {kind} folders.")
+
+
+def resolve_lora_name(name: str, files: list[str]) -> str:
+    """Match a requested LoRA name to a ComfyUI LoRA file name: exact, then folder and base name, then base name in any folder (extension ignored)."""
+    def base(path: str) -> str:
+        path = slashes(path)
+        return path[:-len(os.path.splitext(path)[1])] if path.lower().endswith(LORA_EXTENSIONS) else path
+
+    return match_name("LoRA", name, files, [slashes, base, lambda f: base(f).rsplit("/", 1)[-1]])
+
+
+def resolve_model_name(name: str, names: list[str]) -> str:
+    """Match a saved model name to one that ComfyUI lists: exact, then with the other slashes, then the file name in any folder."""
+    return name if name in names else match_name("model", name, names, [slashes, lambda f: slashes(f).rsplit("/", 1)[-1]])
 
 
 def clean_words(value) -> list[str]:

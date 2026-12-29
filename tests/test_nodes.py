@@ -129,6 +129,15 @@ class LoaderTests(unittest.TestCase):
         native.LoraLoader.return_value.load_lora.assert_called_once_with("model", None, "sub/alpha.safetensors", 1.0, 1.0)
         self.assertEqual(output.result[3], "<lora:alpha:1>")
 
+    def test_a_lora_saved_with_the_folder_of_another_system_loads(self):
+        loras = json.dumps([{"name": "Win\\anime\\alpha.safetensors", "words": ["a"]}])
+        with patch.object(paths, "get_filename_list", return_value=["sub/alpha.safetensors", "other.safetensors"]):
+            for node in (pack.MooBoxLoraLoader, pack.MooBoxLoraTriggers):
+                native.LoraLoader.return_value.load_lora.reset_mock()
+                self.assertIs(node.validate_inputs(loras), True)
+                node.execute(MODEL, loras)
+                native.LoraLoader.return_value.load_lora.assert_called_once_with("model", None, "sub/alpha.safetensors", 1.0, 1.0)
+
     def run_words(self, entries, files=None):
         with patch.object(paths, "get_filename_list", return_value=files or ["alpha.safetensors", "beta.safetensors"]),                 patch.object(paths, "get_full_path_or_raise", side_effect=lambda kind, name: str(Path(self.folder) / name)):
             return pack.MooBoxLoraLoader.execute(MODEL, json.dumps(entries))
@@ -348,6 +357,11 @@ class LoraStackLoaderTests(unittest.TestCase):
         output = self.run_stack(stack, model=MODEL, clip="clip")
         native.LoraLoader.return_value.load_lora.assert_called_once_with("model", "clip", "sub/alpha.safetensors", 0.8, 0.5)
         self.assertEqual(output.result, ("patched_model", "patched_clip", [("sub/alpha.safetensors", 0.8, 0.5, None)], "a1", "<lora:alpha:0.8:0.5>"))
+
+    def test_an_entry_with_the_folder_of_another_system_passes_the_found_file_on(self):
+        output = self.run_stack(self.snapshot({"name": "Win\\alpha.safetensors"}), model=MODEL, clip="clip")
+        native.LoraLoader.return_value.load_lora.assert_called_once_with("model", "clip", "sub/alpha.safetensors", 1.0, 1.0)
+        self.assertEqual(output.result[2], [("sub/alpha.safetensors", 1.0, 1.0, None)])
 
     def test_trigger_words_follow_the_selection_of_each_entry(self):
         (self.folder / "beta.metadata.json").write_text(json.dumps({"civitai": {"trainedWords": ["b1", "b2, b3", "b4"]}}))

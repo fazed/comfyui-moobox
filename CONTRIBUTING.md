@@ -106,6 +106,10 @@ These come from bugs we already had. Check them before you start and again befor
 - Saved entries that can pile up (such as trigger groups that are no longer present) need a way to forget them.
 - A Load LoRA Stack node reports **changed in library** when the `revision` of its stack differs from its copy. Raise the revision only for what the node
   runs from (LoRAs, strengths, word choices) and the name; a pin, tags or the time of the last use keep it, and the page sends only the fields that changed.
+- A saved LoRA or model name can hold the folder of another system. Match it on the server with `resolve_lora_name` or `resolve_model_name` (`logic.py`), never rewrite it, and compare it in the editor through
+  the file the server found (`file` in `web/animafit.js` and in the answer of `/moobox-model/family`); comparing the saved names lists the same LoRA twice.
+  A combo field needs `validate_inputs` with that field by name, or ComfyUI refuses the value before the node runs; with `**kwargs` ComfyUI skips its checks of every other field too.
+  `listedName` in `web/loaderstate.js` repeats the model rule for the notes of Load Combined; change both together.
 - `LORA_STACK` is MooBox-internal: rows are `(name, model strength, clip strength, selection)` (`logic.stack_rows`), where `selection` is the entry's trigger
   word choices in the loader's shape or `None` for all words. It lives in memory only; other packs' nodes, which unpack three values, cannot read it.
 

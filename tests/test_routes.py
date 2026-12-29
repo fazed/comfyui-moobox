@@ -45,6 +45,8 @@ pack_nodes.file_fit = Mock()
 pack_nodes.set_free_encoders = Mock()
 pack_loaders = types.ModuleType("moobox_routes_pack.loaders")
 pack_loaders.model_path = Mock()
+pack_loaders.model_name = Mock()
+pack_loaders.combined_name = Mock()
 pack_loaders.component_files = Mock()
 pack_loaders.unet_path = Mock()
 pack_loaders.header_info = Mock()
@@ -249,10 +251,14 @@ class FitRouteTests(unittest.TestCase):
 
     def test_answers_by_the_name_that_was_asked_and_skips_unknown_ones(self):
         status, body = self.fit({"names": ["e_same", "c_remap.safetensors", "gone", "../c_remap"], "model_blocks": 52, "auto_remap": False})
-        self.assertEqual((status, body), (200, {"loras": {"e_same": {"fit": "same"}, "c_remap.safetensors": {"fit": "remap"}}}))
+        self.assertEqual((status, body), (200, {"loras": {"e_same": {"file": "sub/e_same.safetensors", "fit": "same"}, "c_remap.safetensors": {"file": "c_remap.safetensors", "fit": "remap"}}}))
         self.assertEqual([call.args for call in self.file_fit.call_args_list], [("sub/e_same.safetensors", 52, False), ("c_remap.safetensors", 52, False)])
         self.fit({"names": ["c_remap"], "model_blocks": None})
         self.assertEqual(self.file_fit.call_args.args, ("c_remap.safetensors", None, True))
+
+    def test_finds_a_lora_saved_with_the_folder_of_another_system(self):
+        self.assertEqual(self.fit({"names": ["Win\\anime\\e_same.safetensors"], "model_blocks": 52})[1],
+                         {"loras": {"Win\\anime\\e_same.safetensors": {"file": "sub/e_same.safetensors", "fit": "same"}}})
 
     def test_refuses_a_malformed_body(self):
         for body in ([], {}, {"names": "a"}, {"names": [1]}, {"names": [], "model_blocks": "52"}):
@@ -297,6 +303,8 @@ class ModelRouteTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.folder)
         pack_loaders.model_path.reset_mock(side_effect=True)
         pack_loaders.unet_path.reset_mock(side_effect=True)
+        pack_loaders.model_name.side_effect = lambda folder, name: name
+        pack_loaders.combined_name.side_effect = lambda name: name
 
     def test_preview_serves_the_sidecar_image_of_a_listed_model(self):
         model = os.path.join(self.folder, "sub", "a.safetensors")
@@ -322,14 +330,19 @@ class ModelRouteTests(unittest.TestCase):
         info = lambda blocks, connector=None, kind="other": {"blocks": blocks, "connector": connector, "kind": kind, "text_encoder": False, "vae": False}
         pack_loaders.header_info.side_effect = {"/m/unet/a.safetensors": info(52, "v2"), "/m/checkpoints/a.safetensors": info(28), "/m/unet/b.safetensors": info(40),
                                                 "/m/unet/odd.safetensors": info(30), "/m/unet/encoder.safetensors": info(None, kind="qwen35_4b")}.get
-        self.assertEqual(family(name="a.safetensors"), {"anima": True, "blocks": 52, "family": "Anima", "size": "3.8B", "connector": "v2", "kind": "other"})
-        self.assertEqual(family(name="a.safetensors", folder="checkpoints"), {"anima": True, "blocks": 28, "family": "Anima", "size": "2B", "connector": None, "kind": "other"})
+        self.assertEqual(family(name="a.safetensors"), {"file": "a.safetensors", "anima": True, "blocks": 52, "family": "Anima", "size": "3.8B", "connector": "v2", "kind": "other"})
+        self.assertEqual(family(name="a.safetensors", folder="checkpoints"), {"file": "a.safetensors", "anima": True, "blocks": 28, "family": "Anima", "size": "2B", "connector": None, "kind": "other"})
         self.assertEqual(family(name="b.safetensors")["size"], "2.9B")
-        self.assertEqual(family(name="odd.safetensors"), {"anima": True, "blocks": 30, "family": "Anima", "size": None, "connector": None, "kind": "other"})
-        self.assertEqual(family(name="encoder.safetensors"), {"anima": False, "blocks": None, "family": None, "size": None, "connector": None, "kind": "qwen35_4b"})
+        self.assertEqual(family(name="odd.safetensors"), {"file": "odd.safetensors", "anima": True, "blocks": 30, "family": "Anima", "size": None, "connector": None, "kind": "other"})
+        self.assertEqual(family(name="encoder.safetensors"), {"file": "encoder.safetensors", "anima": False, "blocks": None, "family": None, "size": None, "connector": None, "kind": "qwen35_4b"})
         # An unreadable header is unknown.
-        self.assertEqual(family(name="old.ckpt", folder="checkpoints"), {"anima": False, "blocks": None, "family": None, "size": None, "connector": None, "kind": None})
-        pack_loaders.unet_path.side_effect = pack_loaders.model_path.side_effect = ValueError("Not in the model list: x")
+        self.assertEqual(family(name="old.ckpt", folder="checkpoints"), {"file": "old.ckpt", "anima": False, "blocks": None, "family": None, "size": None, "connector": None, "kind": None})
+        # A saved folder of another system: the answer names the listed file and is about that file.
+        pack_loaders.combined_name.side_effect = {"Win\\a.safetensors": "a.safetensors"}.get
+        pack_loaders.model_name.side_effect = lambda folder, name: {"Win\\a.safetensors": "a.safetensors"}[name]
+        self.assertEqual([(found["file"], found["size"]) for found in (family(name="Win\\a.safetensors"), family(name="Win\\a.safetensors", folder="checkpoints"))],
+                         [("a.safetensors", "3.8B"), ("a.safetensors", "2B")])
+        pack_loaders.combined_name.side_effect = pack_loaders.model_name.side_effect = ValueError("Not in the model list: x")
         for query in ({"name": "x"}, {"name": "x", "folder": "checkpoints"}):
             with self.assertRaises(web.HTTPBadRequest):
                 family(**query)

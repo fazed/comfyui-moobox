@@ -1,6 +1,7 @@
 """Preset stacks on the LoRAs of stacks_tree.json: CRUD, limits, revisions, resolving by sha256 and by name, trigger word choices, syntax, add, pin, tags,
 last use, list previews and the write guard."""
 import os
+import shutil
 import sqlite3
 import unittest
 
@@ -142,6 +143,28 @@ class Resolving(StackCase):
         self.assertEqual(stack["entries"][2]["file_path"], None)
         _, body = await self.get("stacks")
         self.assertEqual((body["stacks"][0]["count"], body["stacks"][0]["missing"]), (3, 1))
+
+    async def test_a_folder_of_another_system_falls_back_to_the_file_name(self):
+        os.makedirs(f"{self.L}/other", exist_ok=True)
+        shutil.copy(f"{self.L}/film_grain.safetensors", f"{self.L}/other/film_grain.safetensors")
+        await self.call("GET", "/api/lm/loras/scan?full_rebuild=true")
+        await self.wait_idle()
+        stack = await self.create({"name": "Other system", "entries": [
+            {"name": "Illustrious\\Detail_Tweaker.safetensors"},
+            {"name": "Illustrious/film_grain.safetensors"},
+            {"name": "other\\film_grain.safetensors"},
+            {"name": "Illustrious/ink_wash.safetensors", "sha256": SHA_B},
+            {"name": "Illustrious/ink_wash.ckpt"}]})
+        self.assertEqual([(entry["name"], entry["current_name"], entry["missing"]) for entry in stack["entries"]], [
+            ("Illustrious/Detail_Tweaker.safetensors", "styles/detail_tweaker.safetensors", False),
+            ("Illustrious/film_grain.safetensors", None, True),
+            ("other/film_grain.safetensors", "other/film_grain.safetensors", False),
+            ("Illustrious/ink_wash.safetensors", "styles/detail_tweaker.safetensors", False),
+            ("Illustrious/ink_wash.ckpt", None, True)])
+        _, body = await self.get("stacks")
+        self.assertEqual((body["stacks"][0]["count"], body["stacks"][0]["missing"]), (5, 2))
+        _, body = await self.get(f"stacks/{stack['id']}/syntax")
+        self.assertTrue(body["code"].startswith("<lora:styles/detail_tweaker:1:1> <lora:other/film_grain:1:1>"), body["code"])
 
     async def test_a_moved_lora_is_found_by_sha256(self):
         stack = await self.create({"name": "Move", "entries": [{"name": "styles/detail_tweaker.safetensors", "sha256": SHA_B}]})

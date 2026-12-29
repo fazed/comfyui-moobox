@@ -462,6 +462,12 @@ class SaveNodeTests(unittest.TestCase):
         comment = exif.get_ifd(0x8769).get(0x9286, b"")
         return exif.get(0x010F, ""), exif.get(0x0110, ""), comment[8:].decode("utf-16be") if comment.startswith(b"UNICODE\0") else ""
 
+    def test_a_model_name_of_another_system_describes_the_file_the_loader_uses(self):
+        files = ["a/dup.safetensors", "b/dup.safetensors", "Here/one.ckpt", "Here/one.safetensors"]
+        with patch.object(self.paths, "get_filename_list", lambda folder: files), patch.object(self.paths, "get_full_path", lambda folder, name: name if name in files else None):
+            for name, file in (("b\\dup.safetensors", "b/dup.safetensors"), ("Win\\one.safetensors", "Here/one.safetensors"), ("one", "Here/one.ckpt"), ("gone", None)):
+                self.assertEqual(self.save.find_model("checkpoints", name), file, name)
+
     def test_png_carries_parameters_recipe_prompt_and_workflow(self):
         output = self.run_node()
         self.assertEqual(output.ui, {"images": [{"filename": "base_42_00001_.png", "subfolder": "run", "type": "output"}]})

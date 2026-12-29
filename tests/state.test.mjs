@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { activeLoraNames, activeWords, addLora, allWords, blockGroups, blurred, filterCount, filterLabel, folderRows, hidden, indexItems, infoTabs, levelOf, nsfwLevels, nsfwPolicy, sfwIndex, libraryRows, loraDetails, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, parentFolder, pickerRows, pickLora, plainText, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, splitWords, triggerGroups, triggerOutput } from '../web/state.js';
+import { activeLoraNames, activeWords, addLora, allWords, blockGroups, blurred, filterCount, filterLabel, folderRows, hidden, indexItems, infoTabs, levelOf, nsfwLevels, nsfwPolicy, sfwIndex, libraryRows, loraBlurred, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, parentFolder, pickerRows, pickLora, plainText, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, splitWords, triggerGroups, triggerOutput } from '../web/state.js';
 
 test('labels split a LoRA name into its title and folder', () => {
   assert.deepEqual(loraLabel('chars\\style/ink.safetensors'), { title: 'ink', folder: 'chars / style' });
@@ -314,6 +314,26 @@ test('removing an own word of an older workflow drops the word and its group', (
   assert.deepEqual(removed.words, ['alpha', 'delta']);
   assert.deepEqual(removed.selection.groups.map((item) => item.text), ['alpha', 'delta']);
   assert.deepEqual(removeWords({ name: 'bare' }, 'x'), { name: 'bare', words: [], selection: { groups: [] } });
+});
+
+test('a LoRA saved with the folder of another system is recognised by the file the server found', () => {
+  const entries = [{ name: 'Win\\ink.safetensors', strength: 0.4, clipStrength: 0.4, active: false }];
+  const fileOf = (name) => (name === entries[0].name ? 'styles/ink.safetensors' : name);
+  assert.equal(loraIndex(entries, 'styles\\ink.safetensors'), -1);
+  assert.equal(loraIndex(entries, 'styles\\ink.safetensors', fileOf), 0);
+  assert.equal(loraIndex(entries, 'other/ink.safetensors', fileOf), -1);
+  assert.deepEqual(pickLora(entries, { name: 'styles/ink.safetensors' }, fileOf), [{ ...entries[0], active: true }]);
+  assert.equal(pickerRows([{ type: 'lora', path: 'styles/ink.safetensors' }], entries, fileOf)[0].badge, 'Off');
+  const [merged, ...rest] = mergeLoraCode(entries, '<lora:styles/ink:0.7>', 'replace', fileOf);
+  assert.deepEqual([merged.name, merged.strength, rest.length], [entries[0].name, 0.7, 0]);
+  assert.equal(mergeLoraCode(entries, '<lora:other/ink:0.7>', 'append', fileOf).length, 2);
+});
+
+test('the blur of a saved LoRA follows its file name when the library does not have its folder', () => {
+  const levels = nsfwLevels([{ relative_path: 'a/ink.safetensors', preview_nsfw_level: 8 }, { relative_path: 'b/ink.safetensors', preview_nsfw_level: 1 }, { relative_path: 'soft.safetensors', preview_nsfw_level: 1 }]);
+  const mature = (name, blur = true) => loraBlurred({ blur }, levels, name);
+  assert.deepEqual(['a\\ink.safetensors', 'b/ink.safetensors', 'Win\\Ink.safetensors', 'Win\\soft.safetensors', 'pink.safetensors'].map((name) => mature(name)), [true, false, true, false, false]);
+  assert.equal(mature('a/ink.safetensors', false), false);
 });
 
 test('the trigger output matches what the node outputs: off LoRAs, groups and words dropped, weights applied', () => {

@@ -12,7 +12,7 @@ import folder_paths
 import nodes
 from comfy_api.latest import io
 
-from .logic import COMPONENTS, anima_connector, anima_model_blocks, checkpoint_parts, component_kind, listed_name
+from .logic import COMPONENTS, anima_connector, anima_model_blocks, checkpoint_parts, component_kind, listed_name, resolve_model_name
 
 # None on a ComfyUI without the Qwen3.5 and Anima code that the connector runs on; nodes.py takes it from here.
 try:
@@ -24,10 +24,15 @@ except (ImportError, AttributeError) as error:
 MODEL_FOLDERS = ("checkpoints", "diffusion_models")
 
 
-def model_path(folder: str, name: str) -> str:
+def model_name(folder: str, name: str) -> str:
+    """The name ComfyUI lists for a saved one."""
     if folder not in MODEL_FOLDERS:
         raise ValueError(f"Unknown model folder: {folder}")
-    return folder_paths.get_full_path_or_raise(folder, listed_name(name, folder_paths.get_filename_list(folder)))
+    return resolve_model_name(name, folder_paths.get_filename_list(folder))
+
+
+def model_path(folder: str, name: str) -> str:
+    return folder_paths.get_full_path_or_raise(folder, model_name(folder, name))
 
 
 # Load Combined lists checkpoints after the diffusion models under this prefix; Windows names cannot contain the colon.
@@ -46,6 +51,12 @@ def checkpoint_entry(name: str) -> str | None:
     if name.startswith(CHECKPOINT_ENTRY) and name not in folder_paths.get_filename_list("diffusion_models"):
         return name[len(CHECKPOINT_ENTRY):]
     return None
+
+
+def combined_name(name: str) -> str:
+    """The value Load Combined lists for a saved one."""
+    checkpoint = checkpoint_entry(name)
+    return model_name("diffusion_models", name) if checkpoint is None else CHECKPOINT_ENTRY + model_name("checkpoints", checkpoint)
 
 
 def unet_path(name: str) -> str:
@@ -109,8 +120,28 @@ def unet_options() -> list[str]:
     return folder_paths.get_filename_list("diffusion_models") + [CHECKPOINT_ENTRY + name for name in checkpoints]
 
 
+def text_encoder_name(name: str) -> str:
+    return resolve_model_name(name, folder_paths.get_filename_list("text_encoders"))
+
+
 def text_encoder_path(name: str) -> str:
-    return folder_paths.get_full_path_or_raise("text_encoders", listed_name(name, folder_paths.get_filename_list("text_encoders")))
+    return folder_paths.get_full_path_or_raise("text_encoders", text_encoder_name(name))
+
+
+def vae_entry(name: str) -> str:
+    return resolve_model_name(name, nodes.VAELoader.vae_list(nodes.VAELoader))
+
+
+def check_names(**fields) -> str | bool:
+    """The answer of validate_inputs for {field: (saved name, function that finds its listed name)}. A linked or absent field has no name here."""
+    problems = []
+    for field, (name, find) in fields.items():
+        try:
+            if name is not None:
+                find(name)
+        except ValueError as error:
+            problems.append(f"{field}: {error}")
+    return "; ".join(problems) or True
 
 
 def component_files(family: str) -> dict[str, dict]:
@@ -167,9 +198,14 @@ class MooBoxCheckpointLoader(io.ComfyNode):
             outputs=[io.Model.Output("MODEL"), io.Clip.Output("CLIP"), io.Vae.Output("VAE")],
         )
 
+    # ComfyUI leaves the list check of the fields named here to this function; a saved name can have the folder of another system.
+    @classmethod
+    def validate_inputs(cls, ckpt_name=None):
+        return check_names(ckpt_name=(ckpt_name, lambda name: listed_name(model_name("checkpoints", name), checkpoint_options())))
+
     @classmethod
     def execute(cls, ckpt_name):
-        return io.NodeOutput(*nodes.CheckpointLoaderSimple().load_checkpoint(ckpt_name))
+        return io.NodeOutput(*nodes.CheckpointLoaderSimple().load_checkpoint(model_name("checkpoints", ckpt_name)))
 
 
 class MooBoxDiffusionModelLoader(io.ComfyNode):
@@ -188,8 +224,12 @@ class MooBoxDiffusionModelLoader(io.ComfyNode):
         )
 
     @classmethod
+    def validate_inputs(cls, unet_name=None):
+        return check_names(unet_name=(unet_name, lambda name: model_name("diffusion_models", name)))
+
+    @classmethod
     def execute(cls, unet_name, weight_dtype):
-        return io.NodeOutput(nodes.UNETLoader().load_unet(unet_name, weight_dtype)[0])
+        return io.NodeOutput(nodes.UNETLoader().load_unet(model_name("diffusion_models", unet_name), weight_dtype)[0])
 
 
 class MooBoxCombinedLoader(io.ComfyNode):
@@ -215,9 +255,17 @@ class MooBoxCombinedLoader(io.ComfyNode):
             outputs=[io.Model.Output("MODEL"), io.Clip.Output("CLIP"), io.Vae.Output("VAE")],
         )
 
+    @classmethod
+    def validate_inputs(cls, unet_name=None, clip_name=None, vae_name=None, qwen35_name="none"):
+        return check_names(unet_name=(unet_name, lambda name: listed_name(combined_name(name), unet_options())), clip_name=(clip_name, text_encoder_name),
+                           vae_name=(vae_name, vae_entry), qwen35_name=(None if qwen35_name == "none" else qwen35_name, text_encoder_name))
+
     # The server reads the headers itself: the editor's hidden shift, sampling and qwen35_name do nothing for a model they are not meant for.
     @classmethod
     def execute(cls, unet_name, weight_dtype, clip_name, type, vae_name, device="default", shift=1.73, sampling="flow", qwen35_name="none"):
+        unet_name, clip_name, vae_name = combined_name(unet_name), text_encoder_name(clip_name), vae_entry(vae_name)
+        if qwen35_name != "none":
+            qwen35_name = text_encoder_name(qwen35_name)
         connector = qwen35_name != "none" and runs_connector(unet_name, clip_name, qwen35_name)
         checkpoint = checkpoint_entry(unet_name)
         if checkpoint is None:

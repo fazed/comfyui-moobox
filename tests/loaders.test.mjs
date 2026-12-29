@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import * as loaderstate from '../web/loaderstate.js';
 import * as state from '../web/state.js';
 import { createDocument, find, text } from './dom_support.mjs';
-import { CHECKPOINT_ENTRY, comboName, comboOptions, entryLabel, folderView, libraryFile, matchNames, missingReason, modelEntry, modelNotes, modelRows, recentRows, rememberModel, sizeBadge } from '../web/loaderstate.js';
+import { CHECKPOINT_ENTRY, comboName, comboOptions, entryLabel, folderView, libraryFile, listedName, matchNames, missingReason, modelEntry, modelNotes, modelRows, recentRows, rememberModel, sizeBadge } from '../web/loaderstate.js';
 
 const names = ['flat.safetensors', 'Family\\one\\Alpha.safetensors', 'Family\\one\\Beta.safetensors', 'Family\\two\\Gamma.safetensors', 'SDXL/Pony.ckpt'];
 
@@ -82,6 +82,13 @@ test('a saved checkpoint outside the list says which part it lacks', () => {
   assert.equal(missingReason({ text_encoder: false, vae: false }), 'No text encoder or VAE: use the native Load Checkpoint');
   assert.equal(missingReason({ text_encoder: false, vae: true }), 'No text encoder: use the native Load Checkpoint');
   assert.equal(missingReason({ text_encoder: true, vae: false }), 'No VAE: use the native Load Checkpoint');
+});
+
+test('a saved name stands for its own file, else for the only file with its name', () => {
+  const listed = ['Here/one.safetensors', 'a/dup.safetensors', 'b/dup.safetensors', 'pixel_space'];
+  for (const name of [...listed, 'gone.safetensors', 'Win\\dup.safetensors', 'none']) assert.equal(listedName(name, listed), name);
+  assert.equal(listedName('Win\\sub\\One.safetensors', listed), 'Here/one.safetensors');
+  assert.equal(listedName('b\\dup.safetensors', listed), 'b/dup.safetensors');
 });
 
 test('the details button finds the library file of the chosen name', () => {
@@ -196,8 +203,14 @@ test('an unreadable header is unknown, never wrong', () => {
   assert.deepEqual(notes(anima(), 'gone.safetensors', 'gone.safetensors'), []);
 });
 
+test('the notes judge the file that a name with a folder of another system stands for', () => {
+  assert.deepEqual(notes(anima(), 'Win\\a.safetensors', 'Win\\v2.safetensors'), []);
+  assert.equal(notes(anima(), 'Win\\t5.safetensors')[0].text, 'This text encoder does not fit Anima. Anima needs Qwen3 0.6B.');
+  assert.deepEqual(connectorNotes('Win\\q4.safetensors', 'Win\\a.safetensors'), ON);
+});
+
 test('without a fitting file the note says where it is missing and has no button', () => {
-  const none = { text_encoder: { ...PARTS.text_encoder, files: { 't5.safetensors': 'other' } }, vae: { ...PARTS.vae, files: {} } };
+  const none = { ...PARTS, text_encoder: { ...PARTS.text_encoder, files: { 't5.safetensors': 'other' } }, vae: { ...PARTS.vae, files: {} } };
   assert.deepEqual(notes(anima(), 't5.safetensors', '', none), [
     { text: 'This text encoder does not fit Anima. Anima needs Qwen3 0.6B.', tone: 'warn' },
     { text: 'No Qwen3 0.6B text encoder found in models/text_encoders.', tone: 'warn' },
@@ -773,6 +786,61 @@ test('the details button still says when the library does not hold the model', a
   details.dispatch('click');
   await settle();
   assert.deepEqual([notice(), pack.opened.length], ['Not in the MooBox library yet', 0]);
+});
+
+// `Win\\Beta.safetensors` is no list value; the server says which file it stands for.
+const SAVED = 'Win\\Beta.safetensors';
+const savedElsewhere = { 'root.safetensors': anima(), 'Family/one/Beta.safetensors': anima(), [SAVED]: anima({ file: 'Family/one/Beta.safetensors' }) };
+async function savedLoader(families = savedElsewhere, options = {}) {
+  const pack = await loaders(families, options);
+  pack.library = async () => libraryAnswer;
+  pack.hold = true;
+  const node = pack.add('MooBoxDiffusionModelLoader', { unet_name: SAVED });
+  node.widgets[0].options.values = ['root.safetensors', 'Family/one/Beta.safetensors'];
+  node.widgets[0].refreshList();
+  await settle();
+  const root = node.widgets[0].element;
+  return { pack, node, root, pick: find(root, (item) => item.tagName === 'button')[0] };
+}
+
+test('a value with a folder of another system shows as the file the server found, and stays saved', async () => {
+  const { pack, node, root, pick } = await savedLoader(savedElsewhere, { manager: true });
+  assert.equal(root.dataset.missing, 'false', 'not marked before the answer');
+  pack.waiting[0].answer();
+  await settle();
+  assert.deepEqual([root.dataset.missing, pack.badge(node).textContent, node.widgets[0].value], ['false', '2B', SAVED]);
+  assert.equal(pick.title, `${SAVED}\nFound here as Family/one/Beta.safetensors`);
+  assert.match(find(pick, (item) => item.tagName === 'img')[0].src, /name=Win%5CBeta\.safetensors$/);
+  pick.dispatch('click', { stopPropagation() {} });
+  const current = find(pack.popovers[0].box, (item) => item.attributes['aria-selected'] === 'true')[0];
+  assert.equal(current.title, 'Family/one/Beta.safetensors');
+  pack.closePopover();
+  find(root, (item) => item.title === 'Open details in MooBox LM')[0].dispatch('click');
+  await settle();
+  assert.deepEqual(pack.opened, ['checkpoints?open=%2Fmodels%2FFamily%2Fone%2FBeta.safetensors']);
+});
+
+test('a value the server does not find is marked missing', async () => {
+  const { pack, root, pick } = await savedLoader({});
+  pack.waiting[0].answer();
+  await settle();
+  assert.deepEqual([root.dataset.missing, pick.title], ['true', `${SAVED}\nNot found in diffusion_models`]);
+});
+
+test('a late answer about a saved folder is ignored after another choice and after removal', async () => {
+  const { pack, node, root, pick } = await savedLoader();
+  pack.set(node, 'unet_name', 'root.safetensors');
+  await settle();
+  const [late, current] = pack.waiting;
+  assert.equal(late.signal.aborted, true);
+  current.answer();
+  late.answer();
+  await settle();
+  assert.deepEqual([root.dataset.missing, pick.title], ['false', 'root.safetensors']);
+  pack.set(node, 'unet_name', SAVED);
+  await settle();
+  pack.remove(node);
+  assert.equal(pack.waiting.at(-1).signal.aborted, true);
 });
 
 test('the details button opens nothing when another model was chosen meanwhile', async () => {

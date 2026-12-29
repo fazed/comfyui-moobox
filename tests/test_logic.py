@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from logic import anima_connector, anima_model_blocks, component_kind, anima_to_illustrious, chain_stack, lora_stack_entries, stack_entries, stack_rows, stack_words, filter_groups, filter_words, format_tags, join_prompt, listed_name, preview_file, order_anima, order_illustrious, krea2_shift, read_categories, resolve_lora_name, lora_tag, merge_words, header_words, sidecar_words, split_sigmas, split_words
+from logic import anima_connector, anima_model_blocks, component_kind, anima_to_illustrious, chain_stack, lora_stack_entries, stack_entries, stack_rows, stack_words, filter_groups, filter_words, format_tags, join_prompt, listed_name, preview_file, order_anima, order_illustrious, krea2_shift, read_categories, resolve_lora_name, resolve_model_name, lora_tag, merge_words, header_words, sidecar_words, split_sigmas, split_words
 from migrate_workflow import convert_workflow
 
 
@@ -36,10 +36,44 @@ class LoraNameTests(unittest.TestCase):
             resolve_lora_name("dup", self.files)
         self.assertEqual(resolve_lora_name("b/dup", self.files), "b/dup.ckpt")
 
+    def test_a_folder_that_does_not_exist_here_falls_back_to_the_file_name(self):
+        for name in ("Illustrious\\anime\\beta.safetensors", "Illustrious/anime/beta", "x\\BETA.safetensors"):
+            self.assertEqual(resolve_lora_name(name, self.files), "sub/beta.safetensors", name)
+        self.assertEqual(resolve_lora_name("a\\dup.safetensors", self.files), "a/dup.safetensors")
+        with self.assertRaisesRegex(ValueError, "ambiguous.*a/dup.safetensors.*b/dup.ckpt"):
+            resolve_lora_name("Illustrious\\dup.safetensors", self.files)
+        with self.assertRaisesRegex(ValueError, "not found"):
+            resolve_lora_name("sub\\nothing.safetensors", self.files)
+
     def test_absolute_and_parent_paths_refused(self):
         for name in ("/etc/alpha", "\\alpha", "C:/alpha", "C:alpha", "../alpha", "sub\\..\\alpha"):
             with self.assertRaises(ValueError):
                 resolve_lora_name(name, self.files)
+
+
+class ModelNameTests(unittest.TestCase):
+    names = ["flat.safetensors", "Here/one.safetensors", "a/dup.safetensors", "b/dup.safetensors", "b/one.gguf", "Win\\two.ckpt", "taesd", "pixel_space"]
+
+    def test_a_listed_name_and_its_own_folder_win(self):
+        for name in self.names:
+            self.assertEqual(resolve_model_name(name, self.names), name)
+        self.assertEqual(resolve_model_name("b\\dup.safetensors", self.names), "b/dup.safetensors")
+        self.assertEqual(resolve_model_name("Win/two.ckpt", self.names), "Win\\two.ckpt")
+
+    def test_another_folder_falls_back_to_the_file_name_with_its_extension(self):
+        for name in ("one.safetensors", "Other/one.safetensors", "Other\\sub\\one.safetensors", "Other\\ONE.safetensors"):
+            self.assertEqual(resolve_model_name(name, self.names), "Here/one.safetensors", name)
+        self.assertEqual(resolve_model_name("Other/one.gguf", self.names), "b/one.gguf")
+
+    def test_several_files_none_and_paths_are_errors(self):
+        with self.assertRaisesRegex(ValueError, "ambiguous.*a/dup.safetensors, b/dup.safetensors"):
+            resolve_model_name("Other\\dup.safetensors", self.names)
+        for name in ("Here/gone.safetensors", "one", "taesdxl", ""):
+            with self.assertRaisesRegex(ValueError, "not found", msg=name):
+                resolve_model_name(name, self.names)
+        for name in ("../one.safetensors", "/m/one.safetensors", "D:\\m\\one.safetensors"):
+            with self.assertRaisesRegex(ValueError, "Choose a model", msg=name):
+                resolve_model_name(name, self.names)
 
 
 class LoraTextTests(unittest.TestCase):

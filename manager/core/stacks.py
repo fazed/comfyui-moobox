@@ -142,12 +142,16 @@ def relative_name(row) -> str:
 
 
 def resolve(matcher: Matcher, entry: dict):
-    """The cached LoRA of an entry: by sha256, else by its stored name."""
+    """The cached LoRA of an entry: by sha256, else by its stored name, else by its file name when one LoRA in any folder has it. The folder of a stored
+    name can be one of another system."""
     found = matcher.find(entry["sha256"], 0)
     if found is None:
         key = ("name", entry["name"].casefold())
         if key not in matcher.memo:
             rows = matcher.one("rel_lower = ?", [key[1]])
+            if not rows:
+                same = matcher.one("s_file = ? AND ext = ?", list(os.path.splitext(key[1].rsplit("/", 1)[-1])))
+                rows = same if len(same) == 1 else []
             matcher.memo[key] = rows[0] if rows else None
         found = matcher.memo[key]
     return found

@@ -1,4 +1,5 @@
 import importlib.util
+import inspect
 import json
 import os
 import shutil
@@ -214,9 +215,59 @@ class ModelFilesTests(unittest.TestCase):
                 loaders.model_path(folder, name)
 
 
+    def test_a_saved_folder_of_another_system_resolves_to_the_listed_name(self):
+        list_folders(diffusion_models=["Linux/anima.safetensors", "a/dup.safetensors", "b/dup.safetensors"], checkpoints=["Here/cosmos.safetensors"], text_encoders=["q/anima.safetensors"])
+        self.assertEqual(loaders.combined_name("Windows\\anima.safetensors"), "Linux/anima.safetensors")
+        self.assertEqual(loaders.combined_name("checkpoints:Windows\\cosmos.safetensors"), "checkpoints:Here/cosmos.safetensors")
+        self.assertEqual(loaders.model_path("diffusion_models", "Windows\\anima.safetensors"), os.path.join(models, "Linux/anima.safetensors"))
+        self.assertEqual(loaders.unet_path("checkpoints:Windows\\cosmos.safetensors"), os.path.join(models, "Here/cosmos.safetensors"))
+        self.assertEqual(loaders.text_encoder_path("Windows\\anima.safetensors"), os.path.join(models, "q/anima.safetensors"))
+        with self.assertRaisesRegex(ValueError, "ambiguous.*a/dup.safetensors, b/dup.safetensors"):
+            loaders.unet_path("Windows\\dup.safetensors")
+
+
+class ValidateTests(unittest.TestCase):
+    def setUp(self):
+        list_folders(diffusion_models=["Here/u.safetensors", "a/dup.safetensors", "b/dup.safetensors"], checkpoints=["Here/full.safetensors", "Here/bare.safetensors", "Here/old.ckpt"],
+                     text_encoders=["Here/q.safetensors", "Here/q35.safetensors"], vae=["Here/v.safetensors"])
+        native.VAELoader = types.SimpleNamespace(vae_list=lambda loader: [*paths.get_filename_list("vae"), "pixel_space"])
+        parts = {"Here/full.safetensors": {"text_encoder": True, "vae": True}, "Here/bare.safetensors": {"text_encoder": False, "vae": False}}
+        info = patch.object(loaders, "listed_info", lambda folder, name: parts.get(name))
+        info.start()
+        self.addCleanup(info.stop)
+        self.names = {"unet_name": "Win\\u.safetensors", "clip_name": "Win\\q.safetensors", "vae_name": "Win\\v.safetensors", "qwen35_name": "Win\\q35.safetensors"}
+
+    def test_a_folder_that_does_not_exist_here_is_accepted(self):
+        for name in ("Here/full.safetensors", "Win\\full.safetensors", "Win\\old.ckpt"):
+            self.assertIs(loaders.MooBoxCheckpointLoader.validate_inputs(name), True, name)
+        self.assertIs(loaders.MooBoxDiffusionModelLoader.validate_inputs("Win\\u.safetensors"), True)
+        self.assertIs(loaders.MooBoxCombinedLoader.validate_inputs(**self.names), True)
+        for change in ({"unet_name": "checkpoints:Win\\bare.safetensors"}, {"vae_name": "pixel_space"}, {"qwen35_name": "none"}):
+            self.assertIs(loaders.MooBoxCombinedLoader.validate_inputs(**{**self.names, **change}), True, change)
+
+    def test_none_or_several_files_are_an_error_that_names_the_field(self):
+        self.assertEqual(loaders.MooBoxCheckpointLoader.validate_inputs("Win\\gone.safetensors"), "ckpt_name: model 'Win\\gone.safetensors' not found in ComfyUI's model folders.")
+        self.assertEqual(loaders.MooBoxDiffusionModelLoader.validate_inputs("Win\\dup.safetensors"),
+                         "unet_name: model 'Win\\dup.safetensors' is ambiguous, use a folder-qualified name: a/dup.safetensors, b/dup.safetensors")
+        for field in self.names:
+            self.assertRegex(loaders.MooBoxCombinedLoader.validate_inputs(**{**self.names, field: "gone.safetensors"}), f"^{field}: model 'gone.safetensors' not found[^;]*$")
+        both = loaders.MooBoxCombinedLoader.validate_inputs(**{**self.names, "clip_name": "x", "vae_name": "y"})
+        self.assertRegex(both, "^clip_name: .*; vae_name: ")
+
+    def test_a_checkpoint_the_loader_does_not_list_stays_refused(self):
+        self.assertEqual(loaders.MooBoxCheckpointLoader.validate_inputs("Win\\bare.safetensors"), "ckpt_name: Not in the model list: Here/bare.safetensors")
+        self.assertEqual(loaders.MooBoxCombinedLoader.validate_inputs(**{**self.names, "unet_name": "checkpoints:Win\\full.safetensors"}),
+                         "unet_name: Not in the model list: checkpoints:Here/full.safetensors")
+
+    def test_linked_and_absent_fields_are_not_judged(self):
+        self.assertIs(loaders.MooBoxCheckpointLoader.validate_inputs(None), True)
+        self.assertIs(loaders.MooBoxCombinedLoader.validate_inputs(unet_name="Win\\u.safetensors", clip_name=None, qwen35_name=None), True)
+
+
 class ExecuteTests(unittest.TestCase):
     def setUp(self):
-        paths.get_filename_list.side_effect = None
+        list_folders(checkpoints=["a.safetensors"], diffusion_models=["u.safetensors", "anima.safetensors", "flux.safetensors"], vae=["vae.safetensors", "ae.safetensors", "qwen_vae.safetensors", "sdxl.safetensors"],
+                     text_encoders=["qwen.safetensors", "t5.safetensors", "q35.safetensors", "unknown.gguf"])
         native.CheckpointLoaderSimple = Mock()
         native.CheckpointLoaderSimple.return_value.load_checkpoint = Mock(return_value=("model", "clip", "vae"))
         native.UNETLoader = Mock()
@@ -224,6 +275,7 @@ class ExecuteTests(unittest.TestCase):
         native.CLIPLoader = Mock()
         native.CLIPLoader.return_value.load_clip = Mock(return_value=("clip",))
         native.VAELoader = Mock()
+        native.VAELoader.vae_list = lambda loader: [*paths.get_filename_list("vae"), "pixel_space"]
         native.VAELoader.return_value.load_vae = Mock(return_value=("vae",))
         aura = Mock()
         aura.return_value.patch_aura = Mock(return_value=("patched",))
@@ -236,6 +288,24 @@ class ExecuteTests(unittest.TestCase):
         self.assertEqual(loaders.MooBoxDiffusionModelLoader.execute("u.safetensors", "fp8_e4m3fn").result, ("unet",))
         native.UNETLoader.return_value.load_unet.assert_called_once_with("u.safetensors", "fp8_e4m3fn")
 
+    def test_the_native_loaders_get_the_listed_names(self):
+        list_folders(checkpoints=["Here/c.safetensors"], diffusion_models=["Here/u.safetensors"], text_encoders=["Here/q.safetensors", "Here/q35.safetensors"], vae=["Here/v.safetensors"])
+        loaders.MooBoxCheckpointLoader.execute("Win\\c.safetensors")
+        native.CheckpointLoaderSimple.return_value.load_checkpoint.assert_called_once_with("Here/c.safetensors")
+        loaders.MooBoxDiffusionModelLoader.execute("Win\\u.safetensors", "default")
+        native.UNETLoader.return_value.load_unet.assert_called_once_with("Here/u.safetensors", "default")
+        fields = ("default", "Win\\q.safetensors", "flux", "Win\\v.safetensors")
+        with patch.object(loaders, "anima_model", Mock(return_value=True)), patch.object(loaders, "log_misfits") as misfits, patch.object(loaders, "runs_connector", Mock(return_value=False)) as connector:
+            loaders.MooBoxCombinedLoader.execute("Win\\u.safetensors", *fields, qwen35_name="Win\\q35.safetensors")
+            connector.assert_called_once_with("Here/u.safetensors", "Here/q.safetensors", "Here/q35.safetensors")
+            misfits.assert_called_once_with("Anima", "Here/q.safetensors", "Here/v.safetensors")
+            sd.load_diffusion_model.reset_mock()
+            loaders.MooBoxCombinedLoader.execute("checkpoints:Win\\c.safetensors", *fields)
+        sd.load_diffusion_model.assert_called_once_with(os.path.join(models, "Here/c.safetensors"), model_options={})
+        self.assertEqual(native.UNETLoader.return_value.load_unet.call_args.args, ("Here/u.safetensors", "default"))
+        native.CLIPLoader.return_value.load_clip.assert_called_with("Here/q.safetensors", "flux", "default")
+        native.VAELoader.return_value.load_vae.assert_called_with("Here/v.safetensors")
+
     def test_combined_patches_only_what_the_server_reads_as_anima(self):
         with patch.object(loaders, "anima_model", Mock(return_value=True)):
             output = loaders.MooBoxCombinedLoader.execute("anima.safetensors", "default", "qwen.safetensors", "stable_diffusion", "vae.safetensors", "cpu", 2.5, "img_to_img_velocity")
@@ -245,7 +315,7 @@ class ExecuteTests(unittest.TestCase):
         native.VAELoader.return_value.load_vae.assert_called_once_with("vae.safetensors")
 
     def test_combined_loads_the_diffusion_model_of_a_checkpoint_entry(self):
-        list_folders(diffusion_models=["u.safetensors"], checkpoints=["Anima\\a.safetensors"])
+        list_folders(diffusion_models=["u.safetensors"], checkpoints=["Anima\\a.safetensors"], text_encoders=["qwen.safetensors"], vae=["vae.safetensors"])
         sd.load_diffusion_model.reset_mock()
         sd.load_diffusion_model.return_value = "ckpt unet"
         with patch.object(loaders, "anima_model", Mock(return_value=True)) as anima:
@@ -260,7 +330,7 @@ class ExecuteTests(unittest.TestCase):
         self.assertEqual(sd.load_diffusion_model.call_args.kwargs, {"model_options": {}})
 
     def test_combined_keeps_loading_old_diffusion_model_values_natively(self):
-        list_folders(diffusion_models=["u.safetensors"], checkpoints=["u.safetensors"])
+        list_folders(diffusion_models=["u.safetensors"], checkpoints=["u.safetensors"], text_encoders=["t5.safetensors"], vae=["ae.safetensors"])
         sd.load_diffusion_model.reset_mock()
         with patch.object(loaders, "anima_model", Mock(return_value=False)):
             self.assertEqual(loaders.MooBoxCombinedLoader.execute("u.safetensors", "fp8_e5m2", "t5.safetensors", "flux", "ae.safetensors").result, ("unet", "clip", "vae"))
@@ -403,7 +473,7 @@ class ConnectorTests(unittest.TestCase):
 
 
 class SchemaTests(unittest.TestCase):
-    # Loads loaders.py against the real ComfyUI API: the model fields stay COMBO inputs, so ComfyUI validates them as usual.
+    # Loads loaders.py against the real ComfyUI API: the model fields stay COMBO inputs, and validate_inputs takes over ComfyUI's list check for them alone.
     @classmethod
     def setUpClass(cls):
         add_comfy_to_path()
@@ -431,6 +501,10 @@ class SchemaTests(unittest.TestCase):
         self.assertTrue(info["MooBoxDiffusionModelLoader"]["weight_dtype"].advanced)
         self.assertEqual((combined["shift"].default, combined["sampling"].default, combined["sampling"].options), (1.73, "flow", ["flow", "img_to_img_velocity"]))
         qwen35 = combined["qwen35_name"]
+        for node, fields in ((self.loaders.MooBoxCheckpointLoader, ["ckpt_name"]), (self.loaders.MooBoxDiffusionModelLoader, ["unet_name"]),
+                             (self.loaders.MooBoxCombinedLoader, ["unet_name", "clip_name", "vae_name", "qwen35_name"])):
+            spec = inspect.getfullargspec(node.validate_inputs)
+            self.assertEqual((spec.args[1:], spec.varkw), (fields, None))
         self.assertEqual((qwen35.default, qwen35.options[0], qwen35.options[1:], qwen35.optional), ("none", "none", combined["clip_name"].options, True))
 
 

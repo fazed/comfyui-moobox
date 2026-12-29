@@ -6,7 +6,7 @@ import { managerAvailable, managerFound, registerLoraHandler } from "./bridge.js
 import { glyph } from "./icons.js";
 import { followButtonSetting } from "./launcher.js";
 import { STACK_MODES, skippedNote, stackRows } from "./stackstate.js";
-import { activeWords, addLora, allWords, blockGroups, blurred, filterCount, filterIndex, filterLabel, folderRows, hidden, indexItems, infoTabs, levelOf, libraryRows, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, nsfwLevels, nsfwPolicy, parentFolder, pathKey, pickerRows, pickLora, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, searchRows, sfwIndex, splitWords, triggerOutput } from "./state.js";
+import { activeWords, addLora, allWords, blockGroups, blurred, filterCount, filterIndex, filterLabel, folderRows, hidden, indexItems, infoTabs, levelOf, libraryRows, loraBlurred, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, nsfwLevels, nsfwPolicy, parentFolder, pathKey, pickerRows, pickLora, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, searchRows, sfwIndex, splitWords, triggerOutput } from "./state.js";
 import "./styles.js";
 import { closeEditor, textField } from "./textfield.js";
 
@@ -184,7 +184,7 @@ export function readContent(library, fresh = false) {
   return entry.request;
 }
 
-const loraBlur = (name) => blurred(content("loras").policy, levelOf(content("loras").levels, name).preview);
+const loraBlur = (name) => loraBlurred(content("loras").policy, content("loras").levels, name);
 
 export function closePopover(owner) {
   if (!popover || (owner && popover.owner !== owner)) return;
@@ -667,11 +667,11 @@ function openQuickPick(node, widget, anchor) {
       const resolved = [];
       for (const pick of picks) {
         const name = await comfyName(pick.name, signal);
-        const words = loraIndex(JSON.parse(widget.value), name) < 0 ? await loraWords(name) : [];
+        const words = loraIndex(JSON.parse(widget.value), name, widget.fits.file) < 0 ? await loraWords(name) : [];
         resolved.push({ ...pick, name, words });
       }
       if (signal.aborted) return;
-      change(node, widget, resolved.reduce(pickLora, JSON.parse(widget.value)));
+      change(node, widget, resolved.reduce((entries, pick) => pickLora(entries, pick, widget.fits.file), JSON.parse(widget.value)));
       added?.();
       if (!keepOpen) { close(); anchor.focus(); return; }
       renderList();
@@ -856,7 +856,7 @@ function openQuickPick(node, widget, anchor) {
 
   const renderList = () => {
     if (browsing() && library && !folderRows(tree(), folder)) folder = "";
-    rows = pickerRows(currentRows(), JSON.parse(widget.value));
+    rows = pickerRows(currentRows(), JSON.parse(widget.value), widget.fits.file);
     highlighted = Math.max(0, Math.min(highlighted, rows.length - 1));
     rowElements = rows.map(rowElement);
     list.replaceChildren();
@@ -1036,12 +1036,13 @@ function loaderWidget(node, name, triggers = false) {
   const fits = fitLabels(node, () => (widget ? JSON.parse(widget.value).map((entry) => entry.name) : []));
   root.addEventListener("pointerenter", fits.refresh);
 
+  const isListed = (name) => loraIndex(JSON.parse(widget.value), name, fits.file) >= 0;
   const select = async (name) => {
     if (selecting) return;
     selecting = true;
     status.textContent = "Adding LoRA…";
     try {
-      const listed = JSON.parse(widget.value).some((entry) => entry.name === name);
+      const listed = isListed(name);
       if (!listed) {
         const words = await loraWords(name);
         if (disposed) return;
@@ -1360,7 +1361,7 @@ function loaderWidget(node, name, triggers = false) {
         // One page at a time, behind the results; they stay without labels when it fails.
         else if (page.length) labelled = labelled.then(() => fits.ask(page.map(({ name }) => name), request.signal)).then(label, () => {});
         // Later pages append without touching the highlighted result.
-        results.append(...page.map(({ name, tag }) => resultChoice(name, JSON.parse(widget.value).some((entry) => entry.name === name) ? "Added" : "", tag, () => select(name))));
+        results.append(...page.map(({ name, tag }) => resultChoice(name, isListed(name) ? "Added" : "", tag, () => select(name))));
         if (!offset) results.children[0]?.classList.add("mb-selected");
         offset += names.length;
         more = native && names.length > 0 && offset < data.total;
@@ -1420,7 +1421,7 @@ function loaderWidget(node, name, triggers = false) {
   // Send to ComfyUI and Preset Stacks from Quick Pick: one undoable change, then the new entries get ComfyUI's file name and their words.
   widget.applyCode = (code, mode, note = "") => {
     const before = JSON.parse(widget.value);
-    const after = mergeLoraCode(before, code, mode);
+    const after = mergeLoraCode(before, code, mode, fits.file);
     change(node, widget, after);
     status.textContent = note;
     widget.completeSent(after.filter((entry) => !before.some((saved) => saved.name === entry.name)).map((entry) => entry.name));

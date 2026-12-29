@@ -178,7 +178,8 @@ function stackWidget(node, name) {
         card.append(words);
       }
       if (!active) card.append(element("span", "mb-badge mb-stack-off", "off"));
-      if (isMissing(status, entry)) card.append(element("span", "mb-badge mb-stack-missing", "missing"));
+      // The library looks in the saved folder only; the badge hides itself when ComfyUI finds the file in another one.
+      if (isMissing(status, entry)) card.append(sizes[index].missing);
       return card;
     }));
     if (!state.loras.length) list.append(element("div", "mb-empty", state.id ? "This Preset Stack is empty." : manager ? "Choose a Preset Stack from MooBox LM." : "No Preset Stack saved in this node."));

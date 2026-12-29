@@ -116,8 +116,8 @@ async function libraryItems(kind, signal) {
   return items;
 }
 
-// Browse the manager's library of one model kind: folders, search, preview and recent picks. Picking sets the widget only.
-function openPicker(node, widget, anchor, folder, choose) {
+// Browse the manager's library of one model kind: folders, search, preview and recent picks. `current` is the listed name of the widget's value. Picking sets the widget only.
+function openPicker(node, widget, anchor, folder, current, choose) {
   closePopover();
   // Opened with the keyboard, the field can still be under the pointer.
   hideLargePreview();
@@ -258,7 +258,7 @@ function openPicker(node, widget, anchor, folder, choose) {
       choice.setAttribute("aria-label", `Use ${row.path}`);
       choice.title = row.path;
       choice.append(thumbnail(row.preview, blurred(content(kind.page).policy, row.level)), element("span", "mb-quick-name", row.title), element("span", "mb-quick-path", row.path));
-      if (row.path === widget.value) choice.append(element("span", "mb-badge mb-quick-badge", "Current"));
+      if (row.path === current) choice.append(element("span", "mb-badge mb-quick-badge", "Current"));
     }
     choice.addEventListener("pointermove", () => highlight(index));
     // The focus stays in the search field.
@@ -328,13 +328,13 @@ function openPicker(node, widget, anchor, folder, choose) {
     if (closed) return;
     loading = false;
     // Start at the current model, unless the user already searches or switched the view.
-    const current = browsing() && library.find((row) => row.path === widget.value);
-    if (current) {
-      path = current.folder;
-      highlighted = folderView(library, path).indexOf(current);
+    const start = browsing() && library.find((row) => row.path === current);
+    if (start) {
+      path = start.folder;
+      highlighted = folderView(library, path).indexOf(start);
     }
     renderList();
-    if (current) rowElements[highlighted].scrollIntoView({ block: "nearest" });
+    if (start) rowElements[highlighted].scrollIntoView({ block: "nearest" });
   });
 }
 
@@ -378,8 +378,10 @@ function modelWidget(node, name, [, spec]) {
   let reasonFor, reason, notice = "";
   // The running request of the details button; it is only for the value it started with.
   let lookup;
-  // The size label and the value it was asked for; another value shows none until its own answer came.
-  let badge, badgeFor;
+  // The server's answer and the value it was asked for: the size label and the listed name, as a saved value can have the folder of another system.
+  // Another value has no label and is not marked missing until its own answer came.
+  let badge, file, answerFor;
+  const listedValue = () => (answerFor === value && file) || value;
   const askReason = () => {
     const asked = (reasonFor = value);
     reason = undefined;
@@ -393,21 +395,22 @@ function modelWidget(node, name, [, spec]) {
   const render = () => {
     const names = widget.options.values || [];
     const entry = entryLabel(value || "", folder);
-    const listed = names.includes(value);
-    if (folder === "checkpoints" && value && !listed && reasonFor !== value) askReason();
+    const listed = names.includes(listedValue());
+    const missing = Boolean(value) && !listed && answerFor === value;
+    if (folder === "checkpoints" && missing && reasonFor !== value) askReason();
     label.textContent = value ? entry.title : `No ${kind.one}`;
     // The reason is too long for the line of a narrow node; the tooltip holds it in full.
     const incomplete = reasonFor === value && reason;
     const absent = incomplete || `Not found in ${entry.folder}`;
-    where.textContent = notice || (!value ? "" : listed ? entry.where : incomplete ? "Incomplete checkpoint" : absent);
-    root.dataset.missing = String(Boolean(value) && !listed);
-    pick.title = value && !listed ? `${value}\n${absent}` : value;
-    const sized = badgeFor === value ? badge : undefined;
+    where.textContent = notice || (!value ? "" : !missing ? entry.where : incomplete ? "Incomplete checkpoint" : absent);
+    root.dataset.missing = String(missing);
+    pick.title = missing ? `${value}\n${absent}` : listedValue() === value ? value : `${value}\nFound here as ${listedValue()}`;
+    const sized = answerFor === value ? badge : undefined;
     size.hidden = !sized;
     size.textContent = sized?.text ?? "";
     size.title = sized?.title ?? "";
     pick.setAttribute("aria-label", `${kind.one}: ${value || "none"}${sized ? `, ${sized.title.split("\n")[0]}` : ""}`);
-    thumb.classList.toggle("mb-mature", mature(value));
+    thumb.classList.toggle("mb-mature", mature(listedValue()));
     if (value) thumb.src = previewUrl(entry.folder, entry.name);
     else showBlank(thumb);
   };
@@ -438,8 +441,9 @@ function modelWidget(node, name, [, spec]) {
     // With show_only_sfw hidden models leave the list; the chosen value always stays.
     const fill = () => {
       const { policy } = content(kind.page);
-      const matches = matchNames(widget.options.values || [], search.value).filter((item) => item === value || !hidden(policy, level(item).nsfw));
-      highlighted = Math.max(0, matches.indexOf(value));
+      const chosen = listedValue();
+      const matches = matchNames(widget.options.values || [], search.value).filter((item) => item === chosen || !hidden(policy, level(item).nsfw));
+      highlighted = Math.max(0, matches.indexOf(chosen));
       choices = matches.map((item, index) => {
         const entry = entryLabel(item, folder);
         const choice = button("", item, () => { closePopover(widget); choose(item); pick.focus(); }, "ghost");
@@ -452,7 +456,7 @@ function modelWidget(node, name, [, spec]) {
         hoverPreview(choice, thumb, "pointermove");
         choice.addEventListener("pointermove", () => highlight(index));
         choice.append(thumb, element("span", "mb-result-name", entry.title), element("span", "mb-result-folder", entry.where));
-        if (item === value) choice.append(element("span", "mb-badge mb-result-add", "Current"));
+        if (item === chosen) choice.append(element("span", "mb-badge mb-result-add", "Current"));
         return choice;
       });
       // A row that is removed under the pointer gets no pointerleave.
@@ -514,7 +518,7 @@ function modelWidget(node, name, [, spec]) {
     const { signal } = lookup;
     notice = "Opening…";
     render();
-    const entry = modelEntry(value, folder);
+    const entry = modelEntry(listedValue(), folder);
     let filePath, failed = false;
     try {
       filePath = value && libraryFile(await libraryItems(KINDS[entry.folder], signal), entry.name);
@@ -528,7 +532,7 @@ function modelWidget(node, name, [, spec]) {
   };
 
   const addManagerButtons = () => {
-    const browse = button("", `Browse ${kind.many} in MooBox`, () => openPicker(node, widget, browse, folder, choose));
+    const browse = button("", `Browse ${kind.many} in MooBox`, () => openPicker(node, widget, browse, folder, listedValue(), choose));
     browse.classList.add("mb-icon", "mb-model-browse");
     browse.setAttribute("aria-haspopup", "dialog");
     browse.append(glyph("grid"));
@@ -555,7 +559,7 @@ function modelWidget(node, name, [, spec]) {
   };
   widget.refreshList = render;
   widget.focusField = () => pick.focus({ preventScroll: true });
-  widget.showBadge = (next) => { badge = next; badgeFor = value; render(); };
+  widget.showAnswer = (nextBadge, nextFile) => { badge = nextBadge; file = nextFile; answerFor = value; render(); };
   render();
   readContent(kind.page).then((known) => { if (known.policy.blur && !disposed) render(); });
   return { widget };
@@ -667,12 +671,12 @@ function modelChanged(node) {
   const { signal } = (node.mooboxModelRequest = new AbortController());
   queueMicrotask(async () => {
     if (signal.aborted || !node.graph) return;
-    const model = node.widgets.find((item) => item.showBadge);
+    const model = node.widgets.find((item) => item.showAnswer);
     const notes = node.widgets.find((item) => item.showNotes);
     const folder = model.name === "ckpt_name" ? "&folder=checkpoints" : "";
     const family = model.value ? await json(`/moobox-model/family?name=${encodeURIComponent(model.value)}${folder}`, { signal }).catch(() => undefined) : undefined;
     if (signal.aborted) return;
-    const show = (parts) => { model.showBadge(sizeBadge(family, parts)); notes?.showNotes(family, parts); };
+    const show = (parts) => { model.showAnswer(sizeBadge(family, parts), family?.file); notes?.showNotes(family, parts); };
     if (node.comfyClass === COMBINED) showFields(node, family);
     show();
     if (!family?.family) return;
@@ -752,7 +756,7 @@ app.registerExtension({
       };
       const notes = this.widgets.find((item) => item.showNotes);
       for (const widget of this.widgets) {
-        if (widget.showBadge) follow(widget, () => modelChanged(this));
+        if (widget.showAnswer) follow(widget, () => modelChanged(this));
         else if (NOTE_FIELDS[widget.name]) follow(widget, notes.refreshNotes);
       }
     };

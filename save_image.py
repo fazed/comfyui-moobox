@@ -19,6 +19,7 @@ from PIL.PngImagePlugin import PngInfo
 from .image_metadata import (MANIFEST, TEMP_PREFIX, embedding_names, existing_stems, expand_tokens, extract_generation, format_parameters, model_details,
                              model_stem, output_folder, parse_lora_tags, plan_names, recipe_metadata as build_recipe, shorten_embeddings, split_prefix, strip_lora_tags,
                              token_values, with_recipe, write_sidecars)
+from .logic import resolve_model_name
 from .nodes import tag_categories
 
 EXTENSIONS = {"png": ".png", "jpeg": ".jpg", "webp": ".webp"}
@@ -60,10 +61,14 @@ def find_model(folder: str, name: str) -> str | None:
     path = folder_paths.get_full_path(folder, name)
     if path:
         return path
-    # Other loader nodes and prompt tags name models by file name without folder or extension.
-    target = model_stem(name).lower()
-    match = next((candidate for candidate in folder_paths.get_filename_list(folder) if model_stem(candidate).lower() == target), None)
-    return folder_paths.get_full_path(folder, match) if match else None
+    files = folder_paths.get_filename_list(folder)
+    try:
+        return folder_paths.get_full_path(folder, resolve_model_name(name, files))
+    except ValueError:
+        # Other loader nodes and prompt tags name models by file name without folder or extension.
+        target = model_stem(name).lower()
+        match = next((candidate for candidate in files if model_stem(candidate).lower() == target), None)
+        return folder_paths.get_full_path(folder, match) if match else None
 
 
 def read_json(path: str) -> dict:

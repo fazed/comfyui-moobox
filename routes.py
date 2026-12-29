@@ -17,7 +17,7 @@ from server import PromptServer
 
 from .image_metadata import export_previews
 from .jobs import install as install_jobs
-from .loaders import component_files, header_info, model_path, unet_path
+from .loaders import combined_name, component_files, header_info, model_name, model_path, unet_path
 from .logic import ANIMA_SIZES, COMPONENTS, header_words, order_anima, order_illustrious, preview_file, resolve_lora_name
 from .manager import preview_of
 from .manager.comfy import install_in_comfy
@@ -74,13 +74,14 @@ def lora_fits(names: list, model_blocks: int | None, auto_remap: bool) -> dict[s
     fits = {}
     for name in names:
         try:
-            fits[name] = file_fit(resolve_lora_name(name, files), model_blocks, auto_remap)
+            file = resolve_lora_name(name, files)
+            fits[name] = {"file": file, **file_fit(file, model_blocks, auto_remap)}
         except ValueError:
             continue
     return fits
 
 
-# How LoRAs go on an Anima model of model_blocks blocks. Names are matched as the loaders match them; those they would not find are left out.
+# The file of each LoRA and how it goes on an Anima model of model_blocks blocks. Names are matched as the loaders match them; those they would not find are left out.
 @PromptServer.instance.routes.post("/moobox-lora/fit")
 async def fit(request: web.Request) -> web.Response:
     body = await request.json()
@@ -121,11 +122,12 @@ async def model_preview(request: web.Request) -> web.Response:
     return web.FileResponse(path, headers={"Cache-Control": "max-age=300"})
 
 
-# Without a folder the name is a value of Load Combined, which lists both folders.
+# `file` is the listed name of a saved one. Without a folder the name is a value of Load Combined, which lists both folders.
 def family_info(folder: str | None, name: str) -> dict:
-    info = header_info(unet_path(name) if folder is None else model_path(folder, name)) or {}
+    file = combined_name(name) if folder is None else model_name(folder, name)
+    info = header_info(unet_path(file) if folder is None else model_path(folder, file)) or {}
     blocks = info.get("blocks")
-    return {"anima": blocks is not None, "blocks": blocks, "family": None if blocks is None else "Anima", "size": ANIMA_SIZES.get(blocks),
+    return {"file": file, "anima": blocks is not None, "blocks": blocks, "family": None if blocks is None else "Anima", "size": ANIMA_SIZES.get(blocks),
             "connector": info.get("connector"), "kind": info.get("kind")}
 
 
