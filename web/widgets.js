@@ -1243,8 +1243,9 @@ function loaderWidget(node, name, triggers = false) {
       wordsToggle.append(glyph(wordsShown ? "eye" : "eyeoff"));
       wordsToggle.setAttribute("aria-pressed", String(!wordsShown));
       const words = triggers ? loraSelection(entry, defaultActive).groups.filter((group) => group.present).flatMap((group) => group.items.map((item) => group.active && item.active)) : [];
-      const wordCount = element("span", "mb-muted mb-word-count", `${words.filter(Boolean).length}/${words.length}`);
-      wordCount.title = "Trigger words switched on";
+      // Without words the count stays as an empty slot, so the controls line up over all cards.
+      const wordCount = element("span", "mb-muted mb-word-count", words.length ? `${words.filter(Boolean).length}/${words.length}` : "");
+      if (words.length) wordCount.title = "Trigger words switched on";
       const remove = button("", `Remove ${entry.name}`, () => change(node, widget, JSON.parse(widget.value).filter((item) => item.name !== entry.name)), "ghost");
       remove.classList.add("mb-icon");
       remove.append(glyph("trash"));
@@ -1252,7 +1253,7 @@ function loaderWidget(node, name, triggers = false) {
       const row = element("div", "mb-card-head");
       row.append(handle, order, toggle(entry.active !== false, `Enable ${entry.name}`, (active) => update({ active })), thumb, identity,
         number(entry.strength, `Model strength ${entry.name}`, (strength) => update({ strength, ...(linked ? { clipStrength: strength } : {}) })),
-        settings, ...(words.length ? [wordCount] : []), ...(triggers ? [wordsToggle] : []));
+        settings, ...(triggers ? [wordCount, wordsToggle] : []));
       if (managerFound()) {
         const info = button("", `Show details for ${entry.name}`, () => showInfo(info, entry), "ghost");
         info.classList.add("mb-icon");

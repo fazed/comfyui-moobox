@@ -258,6 +258,7 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 ## 10. Small checks after the 0.3.0 release
 
 - [ ] LoRA Loader + Triggers, Nodes 2.0 and the classic view, light theme too: with the setting **Hide trigger words by default** on, a new card shows no trigger words; its eye button shows them, and a card whose eye button you used keeps its choice when you switch the setting. Switching the setting updates open loaders at once, and hidden words are still in `trigger_words`.
+- [ ] LoRA Loader + Triggers with LoRAs without words, with a few and with ten or more, Nodes 2.0 and the classic view: the strength field, the settings button, the word count and the buttons after it each form a straight column down the list.
 - [ ] The arrow next to **Output** folds the panel to its heading line (count and copy button stay); save, reload the workflow and the panel is still folded.
 - [ ] Upscale Refine: `upscale` sits under `image`. Off with `refine` on: only the refine pass runs on the unscaled image. Off with `refine` off: the image passes through unchanged. A workflow saved before 0.3.0 loads with its values in the right place; one saved with `enabled` off now has `upscale` off and still refines.
 - [ ] Image Compare in Blink mode alternates the two images with ComfyUI's **disable animations** setting on, and stops when the node is removed.

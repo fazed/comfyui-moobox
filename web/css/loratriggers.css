@@ -1,5 +1,6 @@
 .mb-lora-folder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mb-word-count { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+/* One width up to 88/88 keeps the controls of all cards in columns. */
+.mb-word-count { flex-shrink: 0; min-width: 5ch; text-align: center; font-variant-numeric: tabular-nums; }
 .mb-lora-words { align-items: center; gap: 5px; padding: 6px 0 2px; }
 .mb-card[data-active="false"] > .mb-lora-words { opacity: .5; }
 .mb-word-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 100%; padding: 2px 4px 2px 6px; border: 1px dashed var(--mb-line); border-radius: 16px; }
