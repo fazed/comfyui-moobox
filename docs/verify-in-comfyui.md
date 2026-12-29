@@ -110,6 +110,7 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
       canvas does not zoom.
 - [ ] LoRA Loader, also in a narrow node: each card has a small preview, hovering it shows a larger one, and a LoRA without a preview leaves no gap. With **Blur mature
       previews** a mature preview is blurred.
+- [ ] LoRA Loader + Triggers has no **+ word** button. A workflow with own words from before still shows and outputs them; × removes one and Ctrl+Z brings it back.
 
 ## 3. Send to ComfyUI (bridge)
 

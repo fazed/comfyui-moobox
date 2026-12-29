@@ -27,8 +27,8 @@ overview and the table of inputs and outputs.
   like the loader. The eye button on a card shows the trigger words of its LoRA as pills: click a word to switch it
   on or off and set its weight next to it. The count beside the button, such as 0/5, says how many of the words are on,
   also while they are hidden. A group of several words (one trained-words entry with commas)
-  has its own switch and **Group** weight. **+ word** opens a field with tag autocomplete; Enter adds the
-  word to that LoRA and × removes a word you added (words from the metadata stay). Words of a LoRA that is
+  has its own switch and **Group** weight. The words come from the metadata of the
+  LoRA. Own words that an older workflow added to a LoRA keep working, and × removes them. Words of a LoRA that is
   switched off are dimmed and left out. **Output** at the bottom shows the text the node sends, with a
   copy button and the number of LoRAs and words that are on.
   The eye button on a card hides or shows that LoRA's words in the node; hidden words keep their choices

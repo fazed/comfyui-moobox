@@ -353,18 +353,7 @@ export function loraSelection(entry, defaultActive = false) {
   return { groups: reconcileWords(entry.selection || {}, [...new Set(words)].join(",, "), defaultActive).groups };
 }
 
-// Words typed in the node become groups of their own that start switched on and can be removed again.
-export function addWords(entry, text, defaultActive = false) {
-  const saved = new Set((entry.words || []).map(groupKey));
-  const added = splitWords(text, true).filter((word) => !saved.has(groupKey(word)));
-  if (!added.length) return entry;
-  const next = { ...entry, words: [...(entry.words || []), ...added] };
-  const selection = loraSelection(next, defaultActive);
-  const keys = new Set(added.map(groupKey));
-  for (const group of selection.groups) if (keys.has(groupKey(group.text))) Object.assign(group, { active: true, custom: true });
-  return { ...next, selection };
-}
-
+// Older versions let the user add own words to a LoRA (groups marked `custom`); they stay until removed.
 export function removeWords(entry, text) {
   const kept = (item) => groupKey(item) !== groupKey(text);
   return { ...entry, words: (entry.words || []).filter(kept), selection: { groups: (entry.selection?.groups || []).filter((group) => kept(group.text)) } };

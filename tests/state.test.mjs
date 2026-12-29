@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { activeLoraNames, activeWords, addLora, addWords, allWords, blockGroups, blurred, filterCount, filterLabel, folderRows, hidden, indexItems, infoTabs, levelOf, nsfwLevels, nsfwPolicy, sfwIndex, libraryRows, loraDetails, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, parentFolder, pickerRows, pickLora, plainText, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, splitWords, triggerGroups, triggerOutput } from '../web/state.js';
+import { activeLoraNames, activeWords, addLora, allWords, blockGroups, blurred, filterCount, filterLabel, folderRows, hidden, indexItems, infoTabs, levelOf, nsfwLevels, nsfwPolicy, sfwIndex, libraryRows, loraDetails, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, parentFolder, pickerRows, pickLora, plainText, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, splitWords, triggerGroups, triggerOutput } from '../web/state.js';
 
 test('labels split a LoRA name into its title and folder', () => {
   assert.deepEqual(loraLabel('chars\\style/ink.safetensors'), { title: 'ink', folder: 'chars / style' });
@@ -308,18 +308,11 @@ test('a LoRA selection lists its words as groups, keeps saved choices and starts
   assert.deepEqual(loraSelection({ name: 'gone', words: [], selection: { groups: [{ text: 'old', active: true, items: [] }] } }).groups.map((group) => [group.text, group.present]), [['old', false]]);
 });
 
-test('typed words become removable groups that start on, and repeats add nothing', () => {
-  const entry = { name: 'a', words: ['alpha'] };
-  const added = addWords(entry, 'beta, gamma,, delta', false);
-  assert.deepEqual(added.words, ['alpha', 'beta, gamma', 'delta']);
-  assert.deepEqual(added.selection.groups.map((group) => [group.text, group.active, group.custom]), [['alpha', false, undefined], ['beta, gamma', true, true], ['delta', true, true]]);
-  assert.deepEqual(entry, { name: 'a', words: ['alpha'] });
-  assert.equal(addWords(added, ' alpha ,, delta,'), added);
-  assert.equal(addWords(added, '  '), added);
-  assert.deepEqual(addWords({ name: 'bare' }, 'one').words, ['one']);
-  const removed = removeWords(added, 'beta, gamma');
+test('removing an own word of an older workflow drops the word and its group', () => {
+  const group = (text, extra) => ({ text, active: true, strength: 1, items: [{ text, active: true }], ...extra });
+  const removed = removeWords({ name: 'a', words: ['alpha', 'beta', 'delta'], selection: { groups: [group('alpha'), group('beta', { custom: true }), group('delta', { custom: true })] } }, 'beta');
   assert.deepEqual(removed.words, ['alpha', 'delta']);
-  assert.deepEqual(removed.selection.groups.map((group) => group.text), ['alpha', 'delta']);
+  assert.deepEqual(removed.selection.groups.map((item) => item.text), ['alpha', 'delta']);
   assert.deepEqual(removeWords({ name: 'bare' }, 'x'), { name: 'bare', words: [], selection: { groups: [] } });
 });
 

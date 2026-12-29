@@ -2,12 +2,11 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { fitLabels, followModel } from "./animafit.js";
 import { orderByFit } from "./animastate.js";
-import { release } from "./autocomplete.js";
 import { managerAvailable, managerFound, registerLoraHandler } from "./bridge.js";
 import { glyph } from "./icons.js";
 import { followButtonSetting } from "./launcher.js";
 import { STACK_MODES, skippedNote, stackRows } from "./stackstate.js";
-import { activeWords, addLora, addWords, allWords, blockGroups, blurred, filterCount, filterIndex, filterLabel, folderRows, hidden, indexItems, infoTabs, levelOf, libraryRows, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, nsfwLevels, nsfwPolicy, parentFolder, pathKey, pickerRows, pickLora, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, searchRows, sfwIndex, splitWords, triggerOutput } from "./state.js";
+import { activeWords, addLora, allWords, blockGroups, blurred, filterCount, filterIndex, filterLabel, folderRows, hidden, indexItems, infoTabs, levelOf, libraryRows, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, nsfwLevels, nsfwPolicy, parentFolder, pathKey, pickerRows, pickLora, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, searchRows, sfwIndex, splitWords, triggerOutput } from "./state.js";
 import "./styles.js";
 import { closeEditor, textField } from "./textfield.js";
 
@@ -1028,7 +1027,7 @@ function loaderWidget(node, name, triggers = false) {
   copied.setAttribute("role", "status");
   if (triggers) root.append(output);
   let timer, controller, disposed = false, selecting = false, searching = false;
-  let widget, synced, adding, wordInput, rendering = false;
+  let widget, synced;
   let selected = 0;
   let dragFrom = -1;
   const expanded = new Set();
@@ -1131,41 +1130,6 @@ function loaderWidget(node, name, triggers = false) {
       cloud.append(holder);
     });
     if (!groups.length) cloud.append(element("span", "mb-muted", "No trigger words"));
-    const slot = element("span", "mb-word-slot");
-    const add = button("", `Add a trigger word to ${entry.name}`, () => {
-      adding = entry.name;
-      wordInput = input;
-      slot.replaceChildren(input);
-      input.focus();
-    });
-    add.classList.add("mb-word-add");
-    add.append(glyph("plus"), element("span", "", "word"));
-    const input = element("input", "mb-input mb-word-input");
-    input.type = "text";
-    input.placeholder = "Type a word, Enter adds it";
-    input.autocomplete = "off";
-    input.spellcheck = false;
-    input.setAttribute("aria-label", `New trigger word for ${entry.name}`);
-    input.dataset.focus = `New trigger word for ${entry.name}`;
-    // The tag autocomplete sends the typed or chosen word as mb-tag.
-    input.dataset.mbTagPicker = "1";
-    const close = () => {
-      adding = wordInput = undefined;
-      release(input);
-      slot.replaceChildren(add);
-    };
-    input.addEventListener("mb-tag", (event) => save((saved) => addWords(saved, event.detail, defaultActive)));
-    input.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape") return;
-      event.stopPropagation();
-      close();
-      add.focus();
-    });
-    // A re-render removes the field while it has focus, which blurs it; only leaving it empty by hand closes it.
-    input.addEventListener("blur", () => { if (!rendering && !input.value.trim()) close(); });
-    if (adding === entry.name) wordInput = input;
-    slot.append(adding === entry.name ? input : add);
-    cloud.append(slot);
     return cloud;
   };
 
@@ -1175,9 +1139,7 @@ function loaderWidget(node, name, triggers = false) {
     const defaultActive = node.widgets?.find((item) => item.name === "default_active")?.value ?? false;
     const hideWords = app.ui.settings.getSettingValue(HIDE_WORDS_SETTING);
     hidePreview();
-    rendering = true;
     list.replaceChildren();
-    rendering = false;
     const enabled = entries.filter((entry) => entry.active !== false).length;
     listHeading.replaceChildren(element("span", "mb-label", "Added LoRAs"), element("span", "mb-badge", `${enabled}/${entries.length} on`), fits.pill);
     if (entries.length) listHeading.append(button(enabled === entries.length ? "Disable all" : "Enable all", "Toggle all LoRAs", () => {
@@ -1447,7 +1409,6 @@ function loaderWidget(node, name, triggers = false) {
   const removed = widget.onRemove;
   widget.onRemove = function () {
     disposed = true; triggerLoaders.delete(widget); clearTimeout(timer); controller?.abort(); fits.stop(); hidePreview(); widget.closePopover();
-    if (wordInput) release(wordInput);
     return removed?.apply(this, arguments);
   };
   // Results that were closed are searched again, with the family of that moment, when the field gets the focus.

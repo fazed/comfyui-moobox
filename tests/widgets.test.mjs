@@ -64,7 +64,6 @@ const withoutContent = (paths) => paths.filter((path, index) => path !== '/lm/se
 async function harness(fetchApi, manager = false, { fit, nodeOutputs = {} } = {}) {
   let extension;
   const loraHandlers = new Map();
-  const released = [];
   const hideWords = { value: false };
   let found = manager === true;
   const probe = Promise.resolve(manager).then((answer) => { found = answer; return answer; });
@@ -110,7 +109,6 @@ async function harness(fetchApi, manager = false, { fit, nodeOutputs = {} } = {}
     },
     './animastate.js': animastate,
     './previewstate.js': previewstate,
-    './autocomplete.js': { release: (el) => released.push(el) },
     './icons.js': { glyph: () => new Element() },
     './launcher.js': { followButtonSetting: (link, before) => { link.followsSetting = before; } },
     './stackstate.js': stackstate,
@@ -136,7 +134,7 @@ async function harness(fetchApi, manager = false, { fit, nodeOutputs = {} } = {}
       return widget;
     },
   };
-  return { node, document, navigator, localStorage, extension, loraHandlers, released, hideWords, steps };
+  return { node, document, navigator, localStorage, extension, loraHandlers, hideWords, steps };
 }
 
 test('loader factory restores state synchronously and removes selected rows permanently', async () => {
@@ -1125,7 +1123,6 @@ const combined = async (fetchApi, manager) => {
   const counter = () => find(find(widget.element, (el) => el.className === 'mb-panel mb-output'), (el) => el.className === 'mb-muted').textContent;
   return { ...result, type, widget, defaultActive, output, counter };
 };
-const custom = (name, detail) => Object.assign(new Event(name), { detail });
 
 test('the loader factories ignore the input data ComfyUI passes and only the combined one shows trigger words', async () => {
   const { node, extension } = await harness();
@@ -1232,61 +1229,26 @@ test('default_active only decides groups without a saved choice and its change r
   widget.onRemove();
 });
 
-test('typed words are added with the field kept open, can be removed again and Escape closes the field', async () => {
-  const { document, widget, released, output } = await combined();
-  widget.value = JSON.stringify(STACK);
-  const field = () => labelled(widget.element, 'New trigger word for neon.safetensors');
-  assert.equal(field(), undefined);
-  labelled(widget.element, 'Add a trigger word to neon.safetensors').click();
-  assert.equal(document.activeElement, field());
-  assert.equal(field().dataset.mbTagPicker, '1');
-  field().dispatchEvent(custom('mb-tag', 'blue eyes'));
-  assert.equal(document.activeElement, field());
-  field().dispatchEvent(custom('mb-tag', 'neon'));
-  field().dispatchEvent(custom('mb-tag', 'rain, night'));
-  const saved = JSON.parse(widget.value)[1];
-  assert.deepEqual(saved.words, ['neon', 'blue eyes', 'rain, night']);
-  assert.deepEqual(saved.selection.groups.map((group) => [group.text, group.active, group.custom]), [['neon', true, undefined], ['blue eyes', true, true], ['rain, night', true, true]]);
-  assert.equal(output(), 'ink wash, mono, sumi-e, neon, blue eyes, rain, night');
+test('a saved own word is output, keeps its remove button and there is no field to add one', async () => {
+  const { widget, output } = await combined();
+  const group = (text, extra) => ({ text, active: true, strength: 1, present: true, items: [{ text, active: true }], ...extra });
+  widget.value = JSON.stringify([{ ...STACK[1], words: ['neon', 'blue eyes'], selection: { groups: [group('neon'), group('blue eyes', { custom: true })] } }]);
+  assert.equal(output(), 'neon, blue eyes');
+  assert.equal(labelled(widget.element, 'Add a trigger word to neon.safetensors'), undefined);
   assert.equal(labelled(widget.element, 'Remove word neon of neon.safetensors'), undefined);
-  assert.equal(labelled(widget.element, 'Add a trigger word to styles/ink.safetensors').dataset.mbTagPicker, undefined);
-  const open = field();
-  key(open, 'Escape');
-  assert.equal(field(), undefined);
-  assert.deepEqual(released, [open]);
-  assert.equal(document.activeElement, labelled(widget.element, 'Add a trigger word to neon.safetensors'));
-  labelled(widget.element, 'Remove word rain, night of neon.safetensors').click();
+  labelled(widget.element, 'Toggle word neon of neon.safetensors').click();
   labelled(widget.element, 'Remove word blue eyes of neon.safetensors').click();
-  assert.deepEqual(JSON.parse(widget.value)[1].words, ['neon']);
-  assert.deepEqual(JSON.parse(widget.value)[1].selection.groups.map((group) => group.text), ['neon']);
-  assert.equal(field(), undefined);
+  const [saved] = JSON.parse(widget.value);
+  assert.deepEqual([saved.words, saved.selection.groups.map((item) => item.text)], [['neon'], ['neon']]);
+  assert.equal(labelled(widget.element, 'Toggle word blue eyes of neon.safetensors'), undefined);
   widget.onRemove();
 });
 
-test('leaving the empty word field closes it, a filled one stays', async () => {
-  const { widget } = await combined();
-  widget.value = JSON.stringify(STACK);
-  const field = () => labelled(widget.element, 'New trigger word for neon.safetensors');
-  labelled(widget.element, 'Add a trigger word to neon.safetensors').click();
-  field().value = 'half typed';
-  field().dispatchEvent(new Event('blur'));
-  assert.ok(field());
-  field().value = ' ';
-  field().dispatchEvent(new Event('blur'));
-  assert.equal(field(), undefined);
-  assert.ok(labelled(widget.element, 'Add a trigger word to neon.safetensors'));
-  widget.onRemove();
-});
-
-test('a LoRA without words says so and still takes typed words', async () => {
+test('a LoRA without words says so and an empty list hides the output', async () => {
   const { widget, output } = await combined();
   widget.value = JSON.stringify([{ name: 'plain.safetensors', strength: 1, clipStrength: 1, active: true, words: [] }]);
   assert.ok(find(widget.element, (el) => el.textContent === 'No trigger words'));
   assert.equal(output(), 'No trigger words are switched on.');
-  labelled(widget.element, 'Add a trigger word to plain.safetensors').click();
-  labelled(widget.element, 'New trigger word for plain.safetensors').dispatchEvent(custom('mb-tag', 'mine'));
-  assert.equal(find(widget.element, (el) => el.textContent === 'No trigger words'), undefined);
-  assert.equal(output(), 'mine');
   assert.equal(find(widget.element, (el) => el.className === 'mb-panel mb-output').hidden, false);
   widget.value = '[]';
   assert.ok(find(widget.element, (el) => el.textContent === 'Search above and choose a result to add your first LoRA. Use the eye button on its card to show its trigger words and switch them on.'));
@@ -1366,10 +1328,10 @@ test('a prepended LoRA code puts new LoRAs first in one undo step, completes onl
   widget.onRemove();
 });
 
-test('removing LoRA Loader + Triggers leaves nothing behind: word field, popover, Quick Pick, preview, requests and timers', async () => {
+test('removing LoRA Loader + Triggers leaves nothing behind: popover, Quick Pick, preview, requests and timers', async () => {
   const paths = [];
   const signals = [];
-  const { node, document, type, widget, released } = await combined((path, options = {}) => {
+  const { node, document, type, widget } = await combined((path, options = {}) => {
     if (contentRead(path, options)) return new Promise(() => {});
     paths.push(path);
     signals.push(options.signal);
@@ -1386,8 +1348,6 @@ test('removing LoRA Loader + Triggers leaves nothing behind: word field, popover
 
   thumb.dispatchEvent(new Event('pointerenter'));
   labelled(widget.element, 'Show details for neon.safetensors').click();
-  labelled(widget.element, 'Add a trigger word to neon.safetensors').click();
-  const field = labelled(widget.element, 'New trigger word for neon.safetensors');
   const search = find(widget.element, (el) => el.type === 'search');
   search.value = 'ink';
   search.dispatchEvent(new Event('input'));
@@ -1396,7 +1356,6 @@ test('removing LoRA Loader + Triggers leaves nothing behind: word field, popover
   removeNode();
   assert.equal(document.body.children.length, 0);
   assert.equal(document.listeners.size, 0);
-  assert.deepEqual(released, [field]);
   assert.ok(signals.length > 0 && signals.every((signal) => signal.aborted));
   const requests = paths.length;
   await new Promise((resolve) => setTimeout(resolve, 220));
@@ -1863,11 +1822,6 @@ test('a card with words counts the ones that are on, also while they are hidden'
   const group = labelled(widget.element, 'Enable group ink wash, mono of ink');
   group.checked = true;
   group.dispatchEvent(new Event('change'));
-  assert.deepEqual(counts(), ['3/3']);
-  labelled(widget.element, 'Add a trigger word to ink').click();
-  labelled(widget.element, 'New trigger word for ink').dispatchEvent(custom('mb-tag', 'mine'));
-  assert.deepEqual(counts(), ['4/4']);
-  labelled(widget.element, 'Remove word mine of ink').click();
   assert.deepEqual(counts(), ['3/3']);
   labelled(widget.element, 'Hide trigger words of ink').click();
   assert.deepEqual(counts(), ['3/3']);

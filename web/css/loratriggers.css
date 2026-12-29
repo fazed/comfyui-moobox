@@ -8,10 +8,6 @@
 .mb-word-remove { min-height: 20px; padding: 0 4px; border-radius: 999px; color: var(--mb-muted); }
 .mb-pill > .mb-word-remove { margin-right: 2px; }
 .mb-word-remove svg { width: 11px; height: 11px; }
-.mb-word-slot { display: inline-flex; max-width: 100%; }
-.mb-word-add { min-height: 28px; padding: 2px 11px 2px 8px; border-style: dashed; border-radius: 999px; color: var(--mb-muted); font-size: 12px; }
-.mb-word-add svg { width: 12px; height: 12px; }
-.mb-word-input { width: 200px; height: 28px; border-radius: 999px; }
 .mb-output { flex-shrink: 0; gap: 4px; padding: 8px 10px; }
 .mb-output[hidden] { display: none; }
 .mb-output-text { max-height: 4.2em; overflow: auto; overflow-wrap: anywhere; font-size: 12px; user-select: text; scrollbar-width: thin; scrollbar-color: var(--mb-line) transparent; }
