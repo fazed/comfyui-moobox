@@ -21,5 +21,7 @@ def add_comfy_to_path() -> None:
     found = comfy_root()
     if found is None:
         raise unittest.SkipTest("ComfyUI not found above the pack (set COMFYUI_ROOT)")
-    if found not in sys.path:
-        sys.path.insert(0, found)
+    # In front again on every call: other test modules put the pack itself first, and its nodes.py would be imported as ComfyUI's `nodes`.
+    if found in sys.path:
+        sys.path.remove(found)
+    sys.path.insert(0, found)

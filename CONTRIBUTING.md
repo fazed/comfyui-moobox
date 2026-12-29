@@ -134,6 +134,7 @@ These come from bugs we already had. Check them before you start and again befor
 - Put pure logic in `logic.py` or a `*state.js` module so it runs without ComfyUI, and test the behaviour you changed, including the failing case.
 - Python tests need an interpreter with `aiohttp` (ComfyUI's `.venv`); JavaScript tests run with `bun test ./tests/` when Node.js is not installed.
 - Test both Nodes 2.0 and the classic view, and the light theme, or write down that you did not.
+- Run the Python tests in one process too (`unittest discover`), not only with `tests/run_parallel.py`: there the test modules share `sys.path` and `sys.modules`, so a module that passes alone can break another one. A new module that loads the real ComfyUI at import made `import nodes` find the pack's own `nodes.py` (`add_comfy_to_path` in `tests/comfy_support.py`).
 
 ## Releasing to the Comfy Registry
 

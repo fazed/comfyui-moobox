@@ -360,7 +360,8 @@ class ConnectorTests(unittest.TestCase):
         self.assertIsNone(module.anima_expanded)
         warning.assert_called_once()
         self.assertTrue(warning.call_args.args[0].startswith("MooBox: the Qwen3.5 connector is off"))
-        self.assertIsInstance(warning.call_args.args[1], ImportError)
+        # After a test module that loaded the real ComfyUI, the import gets as far as the stand-in torch.
+        self.assertIsInstance(warning.call_args.args[1], (ImportError, AttributeError))
 
     def test_a_file_that_is_no_qwen35_4b_encoder_is_an_error_before_anything_loads(self):
         for name in ("q08.safetensors", "t5.safetensors", "qwen3.safetensors", "broken.safetensors"):
