@@ -75,7 +75,10 @@ select.mb-input { appearance: auto; padding: 0 4px; }
 .mb-card-head { display: flex; align-items: center; gap: 6px; }
 .mb-identity { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .mb-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.mb-grip { padding: 0 2px; color: var(--mb-muted); letter-spacing: -2px; cursor: grab; user-select: none; }
+.mb-grip { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; align-self: stretch; color: var(--mb-muted); cursor: grab; user-select: none; }
+.mb-grip:hover { color: var(--mb-text); }
+/* Dots of 2px instead of the thin line width of the other icons. */
+.mb-grip > svg { stroke-width: 3.6; }
 .mb-field { display: flex; align-items: center; gap: 6px; min-width: 0; }
 
 .mb-switch { position: relative; display: inline-flex; flex: 0 0 30px; width: 30px; height: 20px; cursor: pointer; }

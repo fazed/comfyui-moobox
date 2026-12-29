@@ -1091,7 +1091,8 @@ function loaderWidget(node, name, triggers = false) {
       const linked = entry.linked ?? Number(entry.strength) === Number(entry.clipStrength);
       const open = expanded.has(entry.name);
 
-      const handle = element("span", "mb-grip", "⋮⋮");
+      const handle = element("span", "mb-grip");
+      handle.append(glyph("grip"));
       handle.title = "Drag to reorder";
       handle.draggable = true;
       handle.addEventListener("dragstart", (event) => {
