@@ -351,7 +351,7 @@ The tag list is loaded the first time you type in such a field, not on page load
   advanced `device`) and Load VAE (`vae_name`) in one node, with the preview list for the diffusion model.
   The text encoder, VAE and Qwen3.5 encoder fields look and measure like ComfyUI's own fields in each view and show the file name;
   the folder is in the tooltip and in the list. A click opens the same searchable list, without pictures.
-  Before the file name a label says what kind of file it is, such as `Qwen3 0.6B`, `Qwen3-VL 4B` or `T5 XXL` for a text encoder and `Qwen Image / Wan 2.1`, `Wan 2.2`,
+  After the file name a label says what kind of file it is, such as `Qwen3 0.6B`, `Qwen3-VL 4B` or `T5 XXL` for a text encoder and `Qwen Image / Wan 2.1`, `Wan 2.2`,
   `Flux.2`, `Flux / SD3` or `SD / SDXL` for a VAE. The tooltip adds the precision (`fp32`, `fp16`, `bf16`, `fp8`, `int8`), the one most of the file is stored in; in the list
   it stands at the right. Both are read from the header of a `.safetensors` file, without MooBox LM. A file without a label is one whose header does not say what it is; VAEs of the
   same layout, such as SD 1.5 and SDXL, cannot be told apart.

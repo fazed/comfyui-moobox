@@ -1187,7 +1187,7 @@ async function waitingKinds(values = {}) {
   return { pack, node, asked };
 }
 
-test('the text encoder and VAE fields show the kind of their file before its name, asked once per folder and again after Refresh', async () => {
+test('the text encoder and VAE fields show the kind of their file after its name, asked once per folder and again after Refresh', async () => {
   const { pack, node, asked } = await waitingKinds();
   assert.equal(field(node, 'qwen35_name').hidden, true);
   assert.deepEqual([asked.map((item) => item.folder), pillOf(node, 'clip_name')], [['text_encoders', 'vae'], '']);
@@ -1195,7 +1195,7 @@ test('the text encoder and VAE fields show the kind of their file before its nam
   await settle();
   assert.deepEqual(COMPONENT_FIELDS.map((name) => pillOf(node, name)), ['Qwen3 0.6B', 'Qwen Image / Wan 2.1', '']);
   const pick = pickOf(node, 'clip_name');
-  assert.deepEqual(pick.children.slice(1, 4).map((item) => item.className), ['mb-component-absent', 'mb-fit', 'mb-component-value']);
+  assert.deepEqual(pick.children.slice(1, 4).map((item) => item.className), ['mb-component-absent', 'mb-component-value', 'mb-fit']);
   assert.deepEqual([pick.title, pick.attributes['aria-label']], ['a.safetensors\nQwen3 0.6B, bf16', 'Text encoder: a.safetensors, Qwen3 0.6B, bf16']);
   const { options } = field(node, 'clip_name');
   assert.deepEqual([options.getMinHeight(), options.getMaxHeight(), options.margin], [24, 24, 0]);

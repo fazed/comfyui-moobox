@@ -685,7 +685,7 @@ function componentWidget(node, name, [, spec]) {
   if (spec.tooltip) caption.title = spec.tooltip;
   const title = element("span", "mb-component-value");
   const badge = element("span", "mb-fit");
-  pick.append(caption, element("span", "mb-component-absent", "Not found"), badge, title, chevron());
+  pick.append(caption, element("span", "mb-component-absent", "Not found"), title, badge, chevron());
   root.append(pick);
   const listedValue = () => listedName(value, widget.options.values);
   const nameLabel = (item) => (!item || item === "none" ? { title: "None", where: "" } : entryLabel(item, folder));
