@@ -950,6 +950,8 @@ function loaderWidget(node, name, triggers = false) {
   let selected = 0;
   let dragFrom = -1;
   const expanded = new Set();
+  // LoRAs whose preview did not load: their cards leave the picture out, so the name moves up to the switch.
+  const noPreview = new Set();
   const fits = fitLabels(node, () => (widget ? JSON.parse(widget.value).map((entry) => entry.name) : []));
   root.addEventListener("pointerenter", fits.refresh);
 
@@ -1172,7 +1174,8 @@ function loaderWidget(node, name, triggers = false) {
       if (triggers) {
         hover.alt = "";
         hover.loading = "lazy";
-        hover.addEventListener("error", () => { hover.style.visibility = "hidden"; });
+        hover.hidden = noPreview.has(entry.name);
+        hover.addEventListener("error", () => { noPreview.add(entry.name); hover.hidden = true; });
         hover.classList.toggle("mb-mature", loraBlur(entry.name));
         hover.src = previewUrl(entry.name);
         if (folder) details.append(element("span", "mb-muted mb-lora-folder", folder));

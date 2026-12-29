@@ -1110,6 +1110,18 @@ test('the loader factories ignore the input data ComfyUI passes and only the com
   widget.onRemove();
 });
 
+test('a card whose preview does not load leaves the picture out, also after the list is rebuilt', async () => {
+  const { widget } = await combined();
+  widget.value = JSON.stringify(STACK);
+  const thumbs = () => { const all = []; (function collect(el) { if (el.className === 'mb-thumb mb-lora-thumb') all.push(el); el.children.forEach(collect); })(widget.element); return all; };
+  assert.deepEqual(thumbs().map((thumb) => thumb.hidden), [false, false]);
+  thumbs()[0].dispatchEvent(new Event('error'));
+  assert.deepEqual(thumbs().map((thumb) => thumb.hidden), [true, false]);
+  widget.rerender();
+  assert.deepEqual(thumbs().map((thumb) => thumb.hidden), [true, false]);
+  widget.onRemove();
+});
+
 test('LoRA Loader + Triggers shows the words of each LoRA as pills and outputs the ones that are on', async () => {
   const { widget, output, counter } = await combined();
   widget.value = JSON.stringify(STACK);

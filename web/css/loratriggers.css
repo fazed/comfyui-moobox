@@ -1,4 +1,5 @@
 .mb-lora-thumb { flex: 0 0 30px; width: 30px; height: 30px; }
+.mb-lora-thumb[hidden] { display: none; }
 .mb-lora-folder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mb-lora-words { align-items: center; gap: 5px; padding: 6px 0 2px; }
 .mb-card[data-active="false"] > .mb-lora-words { opacity: .5; }
