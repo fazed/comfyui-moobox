@@ -33,7 +33,13 @@
 .mb-model-list { display: flex; flex-direction: column; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 /* The pointer moves the highlight, so a row it only rests on while the arrow keys move on does not look chosen. */
 .mb-model-list .mb-result:not(.mb-selected, .mb-notes-choice):hover { background: transparent; }
-.mb-quick-model { grid-template-columns: 40px minmax(0, 1fr) auto; }
+/* A model row has one column of fixed width for its label and, below that, "Current". */
+.mb-btn:has(> .mb-model-kind) { grid-template-columns: 40px minmax(0, 1fr) 80px; }
+.mb-model-kind { grid-column: 3; grid-row: 1 / 3; align-self: center; justify-self: end; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.mb-model-kind[data-kind="base"] { padding: 0; background: transparent; font-weight: 400; }
+.mb-btn:has(> .mb-badge) > .mb-model-kind { grid-row: 1; }
+.mb-btn:has(> .mb-model-kind) > .mb-badge { justify-self: end; }
+.mb-btn:has(> .mb-model-kind:not([hidden])) > .mb-badge { grid-row: 2; }
 .mb-quick-model > .mb-quick-name, .mb-quick-model > .mb-quick-path { grid-column: 2; }
 .mb-quick-model > .mb-quick-badge { grid-column: 3; }
 .mb-thumb[data-empty] { border: 1px dashed var(--mb-line); box-sizing: border-box; }

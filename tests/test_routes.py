@@ -44,6 +44,7 @@ pack_nodes.file_family = Mock()
 pack_nodes.file_fit = Mock()
 pack_nodes.set_free_encoders = Mock()
 pack_loaders = types.ModuleType("moobox_routes_pack.loaders")
+pack_loaders.anima_sizes = Mock()
 pack_loaders.model_path = Mock()
 pack_loaders.model_name = Mock()
 pack_loaders.combined_name = Mock()
@@ -346,6 +347,15 @@ class ModelRouteTests(unittest.TestCase):
         for query in ({"name": "x"}, {"name": "x", "folder": "checkpoints"}):
             with self.assertRaises(web.HTTPBadRequest):
                 family(**query)
+
+    def test_sizes_answer_for_a_folder_or_the_names_of_load_combined(self):
+        sizes = lambda **query: json.loads(asyncio.run(routes.model_sizes(types.SimpleNamespace(query=query))).text)
+        with patch.object(routes, "anima_sizes", Mock(side_effect=[{"a.safetensors": "2B", "odd.safetensors": None}, {}, ValueError("Unknown model folder: x")])) as anima_sizes:
+            self.assertEqual(sizes(folder="checkpoints"), {"sizes": {"a.safetensors": "2B", "odd.safetensors": None}})
+            self.assertEqual(sizes(), {"sizes": {}})
+            with self.assertRaises(web.HTTPBadRequest):
+                sizes(folder="x")
+        self.assertEqual([call.args for call in anima_sizes.call_args_list], [("checkpoints",), (None,), ("x",)])
 
     def test_components_answer_for_a_known_family_only(self):
         answer = {"text_encoder": {"wanted": "qwen3_06b", "label": "Qwen3 0.6B", "files": {"a.safetensors": "qwen3_06b", "c.gguf": None}},

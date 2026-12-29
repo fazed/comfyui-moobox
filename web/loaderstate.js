@@ -87,6 +87,18 @@ export function libraryFile(items, name) {
   return (items || []).find((item) => item?.file_path && comboName(item, [name]))?.file_path;
 }
 
+// The base models the library knows, by list value. `items` are the manager's models of the folder `of`; Load Combined lists two folders.
+export function baseModels(items, values, folder, of) {
+  const names = new Map(values.map((value) => [modelEntry(value, folder), value]).filter(([entry]) => entry.folder === of).map(([entry, value]) => [entry.name, value]));
+  return Object.fromEntries(modelRows(items, [...names.keys()]).map((row) => [names.get(row.path), row.baseModel]));
+}
+
+// The label of a model in the lists: the size of an Anima model, else its base model.
+export function modelKind(name, sizes, base) {
+  if (Object.hasOwn(sizes, name)) return { anima: true, text: sizes[name] ?? "Anima ?", title: sizes[name] ? `Anima ${sizes[name]}` : "Anima, unknown size" };
+  return base && base.toLowerCase() !== "unknown" ? { anima: false, text: base, title: base } : undefined;
+}
+
 // The name in a list that a saved name stands for, by the rule of resolve_model_name in logic.py: its folder can be one of another system. The name itself without a single match.
 export function listedName(name, names) {
   if (names.includes(name)) return name;

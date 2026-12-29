@@ -208,6 +208,23 @@ class ModelFilesTests(unittest.TestCase):
         self.assertTrue(loaders.anima_model("checkpoints:anima.safetensors"))
         self.assertFalse(loaders.anima_model("checkpoints:cosmos.safetensors"))
 
+    def test_anima_sizes_name_only_the_anima_models_a_loader_lists(self):
+        def anima(name, blocks, *more):
+            write_model(name, [f"model.diffusion_model.blocks.{index}.mlp.layer1.weight" for index in range(blocks)] + [ADAPTER, *more])
+
+        anima("two.safetensors", 28)
+        anima("thirty.safetensors", 30)
+        anima("bare.safetensors", 52)
+        anima("full.safetensors", 40, "text_encoders.qwen.weight", "vae.decoder.weight")
+        # gone.safetensors is listed but deleted.
+        list_folders(diffusion_models=["two.safetensors", "thirty.safetensors", "cosmos.safetensors", "broken.safetensors", "gone.safetensors"], checkpoints=["bare.safetensors", "full.safetensors", "old.ckpt"])
+        folder = {"two.safetensors": "2B", "thirty.safetensors": None}
+        self.assertEqual(loaders.anima_sizes("diffusion_models"), folder)
+        self.assertEqual(loaders.anima_sizes("checkpoints"), {"full.safetensors": "2.9B"})
+        self.assertEqual(loaders.anima_sizes(None), {**folder, "checkpoints:bare.safetensors": "3.8B"})
+        with self.assertRaises(ValueError):
+            loaders.anima_sizes("loras")
+
     def test_only_listed_names_in_known_folders_resolve(self):
         self.assertEqual(loaders.model_path("diffusion_models", "anima.safetensors"), os.path.join(models, "anima.safetensors"))
         for folder, name in (("loras", "anima.safetensors"), ("unet", "anima.safetensors"), ("diffusion_models", "..\\secret.safetensors"), ("checkpoints", "missing.safetensors")):

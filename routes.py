@@ -17,7 +17,7 @@ from server import PromptServer
 
 from .image_metadata import export_previews
 from .jobs import install as install_jobs
-from .loaders import combined_name, component_files, header_info, model_name, model_path, unet_path
+from .loaders import anima_sizes, combined_name, component_files, header_info, model_name, model_path, unet_path
 from .logic import ANIMA_SIZES, COMPONENTS, header_words, order_anima, order_illustrious, preview_file, resolve_lora_name
 from .manager import preview_of
 from .manager.comfy import install_in_comfy
@@ -138,6 +138,16 @@ async def model_family(request: web.Request) -> web.Response:
     except (ValueError, FileNotFoundError) as error:
         raise web.HTTPBadRequest(text=str(error)) from error
     return web.json_response(info)
+
+
+# The sizes of the Anima models among the names a loader lists, for the labels in its model list; null for an unknown size, and no entry for any other file.
+@PromptServer.instance.routes.get("/moobox-model/sizes")
+async def model_sizes(request: web.Request) -> web.Response:
+    try:
+        sizes = await asyncio.to_thread(anima_sizes, request.query.get("folder"))
+    except ValueError as error:
+        raise web.HTTPBadRequest(text=str(error)) from error
+    return web.json_response({"sizes": sizes})
 
 
 # The text encoders and VAEs Load Combined lists, by kind, with the kind the family needs; null for a file whose header says nothing.

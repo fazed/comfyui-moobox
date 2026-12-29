@@ -12,7 +12,7 @@ import folder_paths
 import nodes
 from comfy_api.latest import io
 
-from .logic import COMPONENTS, anima_connector, anima_model_blocks, checkpoint_parts, component_kind, listed_name, resolve_model_name
+from .logic import ANIMA_SIZES, COMPONENTS, anima_connector, anima_model_blocks, checkpoint_parts, component_kind, listed_name, resolve_model_name
 
 # None on a ComfyUI without the Qwen3.5 and Anima code that the connector runs on; nodes.py takes it from here.
 try:
@@ -118,6 +118,23 @@ def unet_options() -> list[str]:
     """Load Combined lists the diffusion models and, after them, the checkpoints without a text encoder."""
     checkpoints = [name for name in folder_paths.get_filename_list("checkpoints") if (info := listed_info("checkpoints", name)) is not None and not info["text_encoder"]]
     return folder_paths.get_filename_list("diffusion_models") + [CHECKPOINT_ENTRY + name for name in checkpoints]
+
+
+def anima_sizes(folder: str | None) -> dict[str, str | None]:
+    """The size of every Anima model a loader lists, None for an unknown number of blocks. Without a folder the names are those of Load Combined."""
+    if folder is None:
+        names = unet_options()
+    elif folder not in MODEL_FOLDERS:
+        raise ValueError(f"Unknown model folder: {folder}")
+    else:
+        names = checkpoint_options() if folder == "checkpoints" else folder_paths.get_filename_list(folder)
+    sizes = {}
+    for name in names:
+        checkpoint = checkpoint_entry(name) if folder is None else None
+        info = listed_info(folder or "diffusion_models", name) if checkpoint is None else listed_info("checkpoints", checkpoint)
+        if info is not None and info["blocks"] is not None:
+            sizes[name] = ANIMA_SIZES.get(info["blocks"])
+    return sizes
 
 
 def text_encoder_name(name: str) -> str:

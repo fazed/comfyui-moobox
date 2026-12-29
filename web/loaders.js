@@ -3,7 +3,7 @@ import { api } from "../../scripts/api.js";
 import { managerAvailable, managerFound } from "./bridge.js";
 import { glyph } from "./icons.js";
 import { followButtonSetting, openManagerLink } from "./launcher.js";
-import { comboOptions, entryLabel, folderView, libraryFile, listedName, matchNames, missingReason, modelEntry, modelNotes, modelRows, recentRows, rememberModel, sizeBadge } from "./loaderstate.js";
+import { baseModels, comboOptions, entryLabel, folderView, libraryFile, listedName, matchNames, missingReason, modelEntry, modelKind, modelNotes, modelRows, recentRows, rememberModel, sizeBadge } from "./loaderstate.js";
 import { managerAppUrl } from "./modernui.js";
 import { blurred, hidden, levelOf, parentFolder, searchRows } from "./state.js";
 import { addWidget, button, closePopover, content, element, json, keepFocus, keepTab, openPopover, readContent } from "./widgets.js";
@@ -116,6 +116,55 @@ async function libraryItems(kind, signal) {
   return items;
 }
 
+// What the model lists say about each model, by model folder: the last answers, so a list that opens again has its labels at once.
+const animaSizes = new Map();
+const libraryBases = new Map();
+
+// The sizes of the Anima models, from the file headers. A failed request only leaves the rows without a label.
+async function readSizes(folder, signal, changed) {
+  let answer;
+  try {
+    answer = await json(`/moobox-model/sizes${folder === "checkpoints" ? "?folder=checkpoints" : ""}`, { signal });
+  } catch {
+    return;
+  }
+  if (signal.aborted) return;
+  animaSizes.set(folder, answer.sizes);
+  changed();
+}
+
+// The base models from the manager's library, for the names in `values`.
+async function readBases(folder, values, signal, changed) {
+  if (!await managerAvailable() || signal.aborted) return;
+  const listed = Object.keys(KINDS).filter((of) => values.some((value) => modelEntry(value, folder).folder === of));
+  let answers;
+  try {
+    answers = await Promise.all(listed.map((of) => libraryItems(KINDS[of], signal)));
+  } catch {
+    return;
+  }
+  if (signal.aborted) return;
+  libraryBases.set(folder, Object.assign({}, ...answers.map((items, index) => baseModels(items, values, folder, listed[index]))));
+  changed();
+}
+
+// The label at the right of a row in a model list. Its place is there without a label too, so all rows keep the same columns. Returns the function that shows a later answer.
+function kindLabel(row, kind) {
+  const badge = element("span", "mb-fit mb-model-kind");
+  row.append(badge);
+  const show = () => {
+    const known = kind();
+    badge.hidden = !known;
+    badge.textContent = known?.text ?? "";
+    badge.title = known?.title ?? "";
+    badge.dataset.kind = known?.anima ? "anima" : "base";
+    // The row has a label of its own, so a screen reader does not read the badge.
+    row.setAttribute("aria-description", badge.title);
+  };
+  show();
+  return show;
+}
+
 // Browse the manager's library of one model kind: folders, search, preview and recent picks. `current` is the listed name of the widget's value. Picking sets the widget only.
 function openPicker(node, widget, anchor, folder, current, choose) {
   closePopover();
@@ -125,7 +174,7 @@ function openPicker(node, widget, anchor, folder, current, choose) {
   const kind = KINDS[folder];
   const recentKey = `moobox.modelPick.recent.${folder}`;
   let view = "folders", path = "", recentOnly = false, closed = false, loading = true, failed = false;
-  let library = [], recent = readRecent(recentKey), rows = [], rowElements = [], highlighted = 0;
+  let library = [], recent = readRecent(recentKey), rows = [], rowElements = [], labels = [], highlighted = 0;
   const request = new AbortController();
   const backdrop = element("div", "mb-popup mb-quick-backdrop");
   const dialog = element("div", "mb-quick");
@@ -258,6 +307,7 @@ function openPicker(node, widget, anchor, folder, current, choose) {
       choice.setAttribute("aria-label", `Use ${row.path}`);
       choice.title = row.path;
       choice.append(thumbnail(row.preview, blurred(content(kind.page).policy, row.level)), element("span", "mb-quick-name", row.title), element("span", "mb-quick-path", row.path));
+      labels.push(kindLabel(choice, () => modelKind(row.path, animaSizes.get(folder) ?? {}, row.baseModel)));
       if (row.path === current) choice.append(element("span", "mb-badge mb-quick-badge", "Current"));
     }
     choice.addEventListener("pointermove", () => highlight(index));
@@ -271,6 +321,7 @@ function openPicker(node, widget, anchor, folder, current, choose) {
     if (browsing() && !folderView(library, path).length) path = "";
     rows = recentOnly ? searchRows(recentRows(recent, library), query()) : browsing() ? folderView(library, path) : searchRows(library, query());
     highlighted = Math.max(0, Math.min(highlighted, rows.length - 1));
+    labels = [];
     rowElements = rows.map(rowElement);
     list.replaceChildren();
     if (browsing()) {
@@ -319,6 +370,7 @@ function openPicker(node, widget, anchor, folder, current, choose) {
   picker = { owner: widget, close };
   renderList();
   input.focus();
+  readSizes(folder, request.signal, () => labels.forEach((show) => show()));
   // The manager's list already leaves out hidden models; its settings decide the blur.
   Promise.all([libraryItems(kind, request.signal), readContent(kind.page, true)]).then(([items]) => {
     library = modelRows(items, widget.options.values || []);
@@ -369,8 +421,9 @@ function chevron() {
   return icon;
 }
 
-// The searchable list under a field. `names` and `current` are read again at every fill; without `thumb` the rows have no picture.
-function openNameList(widget, pick, { title, many, names, current, label, thumb, choose }) {
+// The searchable list under a field. `names` and `current` are read again at every fill; without `thumb` the rows have no picture and without `kind` no label.
+// Its signal aborts when the list closes.
+function openNameList(widget, pick, { title, many, names, current, label, thumb, kind, choose }) {
   const box = element("div", "mb-popup mb-popover mb-model-menu");
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-label", title);
@@ -382,7 +435,7 @@ function openNameList(widget, pick, { title, many, names, current, label, thumb,
   const list = element("div", "mb-model-list");
   list.setAttribute("role", "listbox");
   box.append(search, list);
-  let choices = [], highlighted = 0;
+  let choices = [], labels = [], highlighted = 0;
   const highlight = (index) => {
     choices[highlighted].classList.remove("mb-selected");
     choices[highlighted].setAttribute("aria-selected", "false");
@@ -390,10 +443,11 @@ function openNameList(widget, pick, { title, many, names, current, label, thumb,
     choices[index].classList.add("mb-selected");
     choices[index].setAttribute("aria-selected", "true");
   };
-  const fill = () => {
+  const fill = (moved = current()) => {
     const chosen = current();
     const matches = matchNames(names(), search.value);
-    highlighted = Math.max(0, matches.indexOf(chosen));
+    highlighted = Math.max(0, matches.indexOf(moved));
+    labels = [];
     choices = matches.map((item, index) => {
       const entry = label(item);
       const choice = button("", item, () => { closePopover(widget); choose(item); pick.focus(); }, "ghost");
@@ -411,6 +465,7 @@ function openNameList(widget, pick, { title, many, names, current, label, thumb,
       }
       choice.addEventListener("pointermove", () => highlight(index));
       choice.append(element("span", "mb-result-name", entry.title), element("span", "mb-result-folder", entry.where));
+      if (kind) labels.push(kindLabel(choice, () => kind(item)));
       if (item === chosen) choice.append(element("span", "mb-badge mb-result-add", "Current"));
       return choice;
     });
@@ -420,7 +475,7 @@ function openNameList(widget, pick, { title, many, names, current, label, thumb,
     if (!choices.length) list.append(element("div", "mb-empty", `No matching ${many}`));
     choices[highlighted]?.scrollIntoView({ block: "nearest" });
   };
-  search.addEventListener("input", fill);
+  search.addEventListener("input", () => fill());
   search.addEventListener("keydown", (event) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
@@ -433,15 +488,16 @@ function openNameList(widget, pick, { title, many, names, current, label, thumb,
       choices[highlighted].click();
     }
   });
-  const shown = { open: true, fill };
-  openPopover(pick, box, widget, () => { shown.open = false; hideLargePreview(); });
+  const closing = new AbortController();
+  openPopover(pick, box, widget, () => { closing.abort(); hideLargePreview(); });
   const rect = pick.getBoundingClientRect();
   const width = Math.min(Math.max(rect.width, 320), window.innerWidth - 16);
   box.style.width = `${width}px`;
   box.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
   fill();
   search.focus({ preventScroll: true });
-  return shown;
+  // Filling again keeps the row the user moved to; its title is the name.
+  return { refill: () => fill(choices[highlighted]?.title), signal: closing.signal, showLabels: () => labels.forEach((show) => show()) };
 }
 
 // The combo value as a searchable list with a preview per model; the saved value stays ComfyUI's file name.
@@ -517,10 +573,13 @@ function modelWidget(node, name, [, spec]) {
         const entry = modelEntry(item, folder);
         return thumbnail(previewUrl(entry.folder, entry.name), mature(item));
       },
+      kind: (item) => modelKind(item, animaSizes.get(folder) ?? {}, libraryBases.get(folder)?.[item]),
     });
+    readSizes(folder, list.signal, list.showLabels);
+    readBases(folder, widget.options.values, list.signal, list.showLabels);
     readContent(kind.page, true).then(() => {
-      if (!list.open) return;
-      list.fill();
+      if (list.signal.aborted) return;
+      list.refill();
       render();
     });
   };

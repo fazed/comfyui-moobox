@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import * as loaderstate from '../web/loaderstate.js';
 import * as state from '../web/state.js';
 import { createDocument, find, text } from './dom_support.mjs';
-import { CHECKPOINT_ENTRY, comboName, comboOptions, entryLabel, folderView, libraryFile, listedName, matchNames, missingReason, modelEntry, modelNotes, modelRows, recentRows, rememberModel, sizeBadge } from '../web/loaderstate.js';
+import { baseModels, CHECKPOINT_ENTRY, comboName, comboOptions, entryLabel, folderView, libraryFile, listedName, matchNames, missingReason, modelEntry, modelKind, modelNotes, modelRows, recentRows, rememberModel, sizeBadge } from '../web/loaderstate.js';
 
 const names = ['flat.safetensors', 'Family\\one\\Alpha.safetensors', 'Family\\one\\Beta.safetensors', 'Family\\two\\Gamma.safetensors', 'SDXL/Pony.ckpt'];
 
@@ -89,6 +89,21 @@ test('a saved name stands for its own file, else for the only file with its name
   for (const name of [...listed, 'gone.safetensors', 'Win\\dup.safetensors', 'none']) assert.equal(listedName(name, listed), name);
   assert.equal(listedName('Win\\sub\\One.safetensors', listed), 'Here/one.safetensors');
   assert.equal(listedName('b\\dup.safetensors', listed), 'b/dup.safetensors');
+});
+
+test('the library names the base model of each list value, checkpoint entries included', () => {
+  const values = ['Anima\\a.safetensors', 'flat.safetensors', 'checkpoints:flat.safetensors'];
+  const items = [{ folder: 'anima', file_path: '/m/anima/a.safetensors', base_model: 'Anima' }, { folder: '', file_path: '/m/flat.safetensors', base_model: 'Pony' }, { folder: '', file_path: '/m/new.safetensors', base_model: 'Pony' }];
+  assert.deepEqual(baseModels(items, values, 'diffusion_models', 'diffusion_models'), { 'Anima\\a.safetensors': 'Anima', 'flat.safetensors': 'Pony' });
+  assert.deepEqual(baseModels(items, values, 'diffusion_models', 'checkpoints'), { 'checkpoints:flat.safetensors': 'Pony' });
+});
+
+test('the label of a list row is the Anima size, else a known base model', () => {
+  const sizes = { 'a.safetensors': '2.9B', 'odd.safetensors': null };
+  assert.deepEqual(modelKind('a.safetensors', sizes, 'Anima'), { anima: true, text: '2.9B', title: 'Anima 2.9B' });
+  assert.equal(modelKind('odd.safetensors', sizes, 'Anima').text, 'Anima ?');
+  assert.deepEqual(modelKind('x.safetensors', sizes, 'Illustrious'), { anima: false, text: 'Illustrious', title: 'Illustrious' });
+  for (const base of [undefined, '', 'Unknown']) assert.equal(modelKind('x.safetensors', sizes, base), undefined);
 });
 
 test('the details button finds the library file of the chosen name', () => {
@@ -253,11 +268,12 @@ async function loaders(families, { manager = false, recent = [] } = {}) {
     disconnect() { observers.delete(this); }
   }
   const element = (tag, className, content) => Object.assign(document.createElement(tag), { className, textContent: content });
-  const pack = { hold: false, parts: PARTS, waiting: [], sent: [], listeners: {}, opened: [], tabs: [], kept: [], library: async () => ({ items: [] }), freeEncoders: false, observers, requests, popovers, undo, document };
+  const pack = { hold: false, parts: PARTS, waiting: [], sent: [], listeners: {}, opened: [], tabs: [], kept: [], library: async () => ({ items: [] }), sizes: async () => ({ sizes: {} }), freeEncoders: false, observers, requests, popovers, undo, document };
   const json = (path, { signal } = {}) => {
     requests.push(path);
     if (path.startsWith('/moobox-model/components')) return Promise.resolve(pack.parts);
-    if (path.startsWith('/lm/')) return pack.library();
+    if (path.startsWith('/moobox-model/sizes')) return pack.sizes(path, signal);
+    if (path.startsWith('/lm/')) return pack.library(path, signal);
     const answer = families[new URLSearchParams(path.split('?')[1]).get('name')];
     if (!pack.hold) return Promise.resolve(answer);
     return new Promise((resolve, reject) => {
@@ -275,7 +291,7 @@ async function loaders(families, { manager = false, recent = [] } = {}) {
     button(label, title, action) { const el = element('button', 'mb-btn', label); el.title = title; el.addEventListener('click', action); return el; },
     closePopover, element, json, keepTab: (dialog, { key }) => pack.tabs.push([dialog, key]), keepFocus: (root, rebuild, fallback) => { pack.kept.push([root, fallback]); rebuild(); }, content: () => ({ policy: {}, levels: new Map() }),
     openPopover(anchor, box, owner, onClose) { closePopover(); popovers.push({ box, owner, onClose }); },
-    readContent: async () => ({ policy: {}, levels: new Map() }),
+    readContent: async () => { await pack.content; return { policy: {}, levels: new Map() }; },
   };
   let extension;
   const graph = { nodes: [], beforeChange: () => undo.push('before'), afterChange: () => undo.push('after') };
@@ -1010,4 +1026,121 @@ test('the Browse picker rebuilds its detail panel through the function that keep
   rows()[0].dispatch('pointermove');
   assert.deepEqual([pack.kept.length, pack.kept[0][0] === panel, pack.kept[0][1] === input], [1, true, true]);
   assert.deepEqual([controls(), find(panel, (item) => item.textContent === 'Use')[0].title], [['Use', 'Full details'], 'Use Alpha']);
+});
+
+const badgeOf = (row) => find(row, (item) => item.className === 'mb-fit mb-model-kind')[0];
+const labelsOf = (box) => rowsOf(box).map((item) => (badgeOf(item).hidden ? null : badgeOf(item).textContent));
+const BASES = { items: [{ folder: '', file_path: '/m/small.safetensors', base_model: 'Anima' }, { folder: '', file_path: '/m/flux.safetensors', base_model: 'Flux.1 D' }] };
+const SIZES = { sizes: { 'small.safetensors': '2B', 'big.safetensors': '3.8B' } };
+
+// An opened model list whose requests wait: `sizes` and `library` are the waiting requests.
+async function labelledList({ manager = true, comfyClass = 'MooBoxDiffusionModelLoader' } = {}) {
+  const pack = await loaders(MODELS, { manager });
+  const waiting = { sizes: [], library: [] };
+  for (const kind of ['sizes', 'library']) pack[kind] = (path, signal) => new Promise((answer, fail) => waiting[kind].push({ path, signal, answer, fail }));
+  const name = comfyClass === 'MooBoxCheckpointLoader' ? 'ckpt_name' : 'unet_name';
+  const node = pack.add(comfyClass, { [name]: 'small.safetensors' });
+  await settle();
+  const open = async () => { pickOf(node, name).dispatch('click', { stopPropagation() {} }); await settle(); return pack.popovers[0].box; };
+  return { pack, node, ...waiting, open, box: await open() };
+}
+
+test('the rows of the model list get their label when the answers arrive, in the same rows', async () => {
+  const { pack, sizes, library, open, box } = await labelledList();
+  const rows = rowsOf(box);
+  assert.deepEqual(labelsOf(box), [null, null, null], 'usable before the answers');
+  find(box, (item) => item.tagName === 'input')[0].dispatch('keydown', { key: 'ArrowDown', preventDefault() {} });
+  library[0].answer(BASES);
+  await settle();
+  assert.deepEqual(labelsOf(box), ['Anima', null, 'Flux.1 D']);
+  sizes[0].answer(SIZES);
+  await settle();
+  assert.deepEqual(labelsOf(box), ['2B', '3.8B', 'Flux.1 D'], 'the size wins over the base model');
+  assert.deepEqual(rowsOf(box).map((item) => badgeOf(item).dataset.kind), ['anima', 'anima', 'base']);
+  assert.deepEqual([badgeOf(rows[2]).title, rows[0].attributes['aria-description']], ['Flux.1 D', 'Anima 2B']);
+  assert.ok(rowsOf(box).every((item, index) => item === rows[index]), 'no row is rebuilt');
+  assert.equal(rows[1].attributes['aria-selected'], 'true', 'the highlight stays');
+  const search = find(box, (item) => item.tagName === 'input')[0];
+  search.value = 'flux';
+  search.dispatch('input');
+  assert.deepEqual(labelsOf(box), ['Flux.1 D']);
+  // The next opening has the last answer at once and takes the new one.
+  pack.closePopover();
+  const again = await open();
+  assert.deepEqual(labelsOf(again), ['2B', '3.8B', 'Flux.1 D']);
+  sizes[1].answer({ sizes: { 'big.safetensors': '2.9B' } });
+  await settle();
+  assert.deepEqual(labelsOf(again), ['Anima', '2.9B', 'Flux.1 D']);
+});
+
+test('the highlight stays where the user moved it when the content settings arrive', async () => {
+  const { pack, open } = await labelledList();
+  pack.closePopover();
+  let arrive;
+  pack.content = new Promise((resolve) => { arrive = resolve; });
+  const box = await open();
+  const [before] = rowsOf(box);
+  find(box, (item) => item.tagName === 'input')[0].dispatch('keydown', { key: 'ArrowDown', preventDefault() {} });
+  arrive();
+  await settle();
+  assert.deepEqual([rowsOf(box)[0] === before, rowsOf(box).map((item) => item.attributes['aria-selected'])], [false, ['false', 'true', 'false']]);
+});
+
+test('without the manager the model list has the Anima sizes only', async () => {
+  const { sizes, library, box } = await labelledList({ manager: false, comfyClass: 'MooBoxCheckpointLoader' });
+  sizes[0].answer(SIZES);
+  await settle();
+  assert.deepEqual([labelsOf(box), library.length, sizes[0].path], [['2B', '3.8B', null], 0, '/moobox-model/sizes?folder=checkpoints']);
+});
+
+test('Load Combined asks the library for the checkpoints in its list too', async () => {
+  const { pack, node, sizes, library, open } = await labelledList({ comfyClass: 'MooBoxCombinedLoader' });
+  assert.deepEqual([sizes[0].path, library.length], ['/moobox-model/sizes', 1]);
+  pack.closePopover();
+  field(node, 'unet_name').options.values = ['small.safetensors', 'checkpoints:flux.safetensors'];
+  const box = await open();
+  const asked = library.slice(1);
+  assert.deepEqual(asked.map(({ path }) => new URLSearchParams(path.split('?')[1]).get('model_type')).sort(), ['checkpoint', 'diffusion_model']);
+  for (const { answer } of asked) answer(BASES);
+  await settle();
+  assert.deepEqual(labelsOf(box), ['Anima', 'Flux.1 D']);
+});
+
+test('a failed request leaves the rows without a label and usable', async () => {
+  const { pack, node, sizes, library, box } = await labelledList();
+  sizes[0].fail(new Error('offline'));
+  library[0].fail(new Error('offline'));
+  await settle();
+  assert.deepEqual(labelsOf(box), [null, null, null]);
+  rowsOf(box)[2].dispatch('click');
+  assert.equal(field(node, 'unet_name').value, 'flux.safetensors');
+});
+
+test('closing the model list or removing the node stops the requests for the labels', async () => {
+  for (const close of [(pack) => pack.closePopover(), (pack, node) => pack.remove(node)]) {
+    const { pack, node, sizes, library, box } = await labelledList();
+    close(pack, node);
+    assert.deepEqual([sizes[0].signal.aborted, library[0].signal.aborted], [true, true]);
+    sizes[0].answer(SIZES);
+    library[0].answer(BASES);
+    await settle();
+    assert.deepEqual(labelsOf(box), [null, null, null]);
+  }
+});
+
+test('the rows of the Browse picker have the same labels', async () => {
+  const loader = await managedLoader('root.safetensors');
+  let request;
+  loader.pack.sizes = (path, signal) => new Promise((answer) => { request = { signal, answer }; });
+  loader.pack.library = async () => ({ items: libraryAnswer.items.map((item) => ({ ...item, base_model: 'Pony' })) });
+  loader.browse.dispatch('click');
+  await settle();
+  const { body } = loader.pack.document;
+  find(body, (item) => item.tagName === 'button' && item.textContent === 'Flat')[0].dispatch('click');
+  assert.deepEqual(labelsOf(body), ['Pony', 'Pony', 'Pony', 'Pony']);
+  request.answer({ sizes: { 'root.safetensors': '2B' } });
+  await settle();
+  assert.deepEqual(labelsOf(body), ['2B', 'Pony', 'Pony', 'Pony']);
+  loader.pack.remove(loader.node);
+  assert.equal(request.signal.aborted, true);
 });

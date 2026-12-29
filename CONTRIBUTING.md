@@ -132,6 +132,7 @@ These come from bugs we already had. Check them before you start and again befor
 - A widget that shows something only needs `widget.serialize = false` to stay out of `widgets_values`; `serialize: false` in its options only keeps it out of the prompt.
 - The minimum height of a DOM widget counts every line it draws, headings included (`listLines` in `web/groupstate.js`). When the content changes, only grow the node to `computeSize()`; setting it back to that size throws away the height the user chose.
 - A control that only some rows of a list have, or whose text changes width (a count such as 4/8), moves every control beside it. Give it one slot of fixed width in every row, empty where there is nothing to show, so the controls form columns (`.mb-word-count`).
+- A list that fills itself again when a late answer arrives must keep the row the user moved to, not go back to the current value (`refill` of `openNameList` in `web/loaders.js`). Better still, change only the part the answer is about, as the labels of the model list do.
 
 **Performance**
 - Measure before you optimise, keep the numbers in the commit message and fix only what the numbers justify. Load big data (such as the tag list) lazily, only when the feature is on, and let HTTP revalidate it instead of `no-store`.
