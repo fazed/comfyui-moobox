@@ -8,7 +8,7 @@ overview and the table of inputs and outputs.
 - **LoRA Loader (MooBox)**: type a name, click a result or press Enter. The results close when you click elsewhere or press Esc,
   and open again when you return to a search field that still has text. A search without matches names the **family** filter
   when one is set, and picking a LoRA you already have says "Already in the list".
-  Cards show the file name and folder, with clear on/off switches;
+  Cards show a small preview (larger while you hover it; left out for a LoRA without one), the file name and folder, with clear on/off switches;
   × removes a LoRA. A card says **missing** when ComfyUI finds no single file for its name; the LoRA stays in the list
   and in the saved workflow. The labelled Model and CLIP strengths can be tied together with **Linked**.
   Existing different strengths are left unchanged when a workflow loads.

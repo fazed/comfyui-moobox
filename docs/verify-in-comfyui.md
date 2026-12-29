@@ -108,6 +108,8 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] Run once with `auto_remap` on and once off with a 2B LoRA on a 3.8B model: the pictures differ and the file on disk is unchanged.
 - [ ] Nodes 2.0: click a switch, change a strength or reorder by the dotted handle, then scroll over the list without moving off the node: the list scrolls and the
       canvas does not zoom.
+- [ ] LoRA Loader, also in a narrow node: each card has a small preview, hovering it shows a larger one, and a LoRA without a preview leaves no gap. With **Blur mature
+      previews** a mature preview is blurred.
 
 ## 3. Send to ComfyUI (bridge)
 

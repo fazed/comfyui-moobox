@@ -20,6 +20,8 @@
 
 .mb-lora { position: relative; padding: 4px 8px; margin-bottom: 4px; }
 .mb-lora .mb-name { cursor: default; }
+.mb-lora-thumb { flex: 0 0 30px; width: 30px; height: 30px; }
+.mb-lora-thumb[hidden] { display: none; }
 .mb-lora-details { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .mb-lora-details:not(:has(> :not([hidden]))) { display: none; }
 .mb-lora .mb-identity { gap: 0; }

@@ -1133,20 +1133,26 @@ test('the loader factories ignore the input data ComfyUI passes and only the com
   widget.value = JSON.stringify(STACK);
   assert.equal(labelled(widget.element, 'Toggle word neon of neon.safetensors'), undefined);
   assert.equal(find(widget.element, (el) => el.className === 'mb-panel mb-output'), undefined);
-  assert.equal(find(widget.element, (el) => el.className === 'mb-thumb mb-lora-thumb'), undefined);
   widget.onRemove();
 });
 
-test('a card whose preview does not load leaves the picture out, also after the list is rebuilt', async () => {
-  const { widget } = await combined();
-  widget.value = JSON.stringify(STACK);
-  const thumbs = () => { const all = []; (function collect(el) { if (el.className === 'mb-thumb mb-lora-thumb') all.push(el); el.children.forEach(collect); })(widget.element); return all; };
-  assert.deepEqual(thumbs().map((thumb) => thumb.hidden), [false, false]);
-  thumbs()[0].dispatchEvent(new Event('error'));
-  assert.deepEqual(thumbs().map((thumb) => thumb.hidden), [true, false]);
-  widget.rerender();
-  assert.deepEqual(thumbs().map((thumb) => thumb.hidden), [true, false]);
-  widget.onRemove();
+test('a card whose preview does not load leaves the picture out, also after the list is rebuilt, in both loaders', async () => {
+  const plain = await harness();
+  const loader = plain.extension.getCustomWidgets().MOOBOX_LORAS(plain.node, 'loras').widget;
+  for (const { widget, document } of [await combined(), { widget: loader, document: plain.document }]) {
+    widget.value = JSON.stringify(STACK);
+    const thumbs = () => { const all = []; (function collect(el) { if (el.className === 'mb-thumb mb-lora-thumb') all.push(el); el.children.forEach(collect); })(widget.element); return all; };
+    assert.deepEqual(thumbs().map((thumb) => thumb.hidden), [false, false]);
+    thumbs()[0].dispatchEvent(new Event('error'));
+    assert.deepEqual(thumbs().map((thumb) => thumb.hidden), [true, false]);
+    widget.value = JSON.stringify(STACK);
+    assert.deepEqual(thumbs().map((thumb) => thumb.hidden), [true, false]);
+    assert.equal(thumbs()[1].src, '/moobox-lora/preview?name=neon.safetensors');
+    thumbs()[1].dispatchEvent(new Event('pointerenter'));
+    assert.deepEqual(document.body.children.map((el) => el.src), ['/moobox-lora/preview?name=neon.safetensors']);
+    widget.onRemove();
+    assert.equal(document.body.children.length, 0);
+  }
 });
 
 test('LoRA Loader + Triggers shows the words of each LoRA as pills and outputs the ones that are on', async () => {

@@ -1253,17 +1253,15 @@ function loaderWidget(node, name, triggers = false) {
       const details = element("div", "mb-lora-details");
       details.append(sizes[index].el, sizes[index].missing);
       identity.append(label, details);
-      const hover = triggers ? element("img", "mb-thumb mb-lora-thumb") : label;
-      hover.addEventListener("pointerenter", () => showPreview(hover, entry.name));
-      hover.addEventListener("pointerleave", hidePreview);
-      if (triggers) {
-        hover.alt = "";
-        hover.loading = "lazy";
-        hover.hidden = noPreview.has(entry.name);
-        hover.addEventListener("error", () => { noPreview.add(entry.name); hover.hidden = true; });
-        hover.classList.toggle("mb-mature", loraBlur(entry.name));
-        hover.src = previewUrl(entry.name);
-      }
+      const thumb = element("img", "mb-thumb mb-lora-thumb");
+      thumb.addEventListener("pointerenter", () => showPreview(thumb, entry.name));
+      thumb.addEventListener("pointerleave", hidePreview);
+      thumb.alt = "";
+      thumb.loading = "lazy";
+      thumb.hidden = noPreview.has(entry.name);
+      thumb.addEventListener("error", () => { noPreview.add(entry.name); thumb.hidden = true; });
+      thumb.classList.toggle("mb-mature", loraBlur(entry.name));
+      thumb.src = previewUrl(entry.name);
       if (folder) details.append(element("span", "mb-muted mb-lora-folder", folder));
 
       const settings = button("", `${open ? "Hide" : "Show"} link and CLIP settings for ${entry.name}`, () => {
@@ -1289,7 +1287,7 @@ function loaderWidget(node, name, triggers = false) {
       remove.append(glyph("trash"));
 
       const row = element("div", "mb-card-head");
-      row.append(handle, order, toggle(entry.active !== false, `Enable ${entry.name}`, (active) => update({ active })), ...(triggers ? [hover] : []), identity,
+      row.append(handle, order, toggle(entry.active !== false, `Enable ${entry.name}`, (active) => update({ active })), thumb, identity,
         number(entry.strength, `Model strength ${entry.name}`, (strength) => update({ strength, ...(linked ? { clipStrength: strength } : {}) })),
         settings, ...(words.length ? [wordCount] : []), ...(triggers ? [wordsToggle] : []));
       if (managerFound()) {
