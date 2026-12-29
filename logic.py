@@ -347,6 +347,61 @@ def component_kind(header: dict) -> str:
     return "other"
 
 
+# A word of a comfy.sd.TEModel name that is written another way than capitalised.
+TE_WORDS = {"CLIP": "CLIP", "GPT": "GPT", "OSS": "OSS", "VL": "VL", "XL": "XL", "XXL": "XXL", "BYT5": "ByT5"}
+
+
+def text_encoder_label(name: str | None) -> str | None:
+    """The name to show for a comfy.sd.TEModel member: QWEN35_08B is Qwen3.5 0.8B. The rules also give a readable name to a member ComfyUI adds later."""
+    if name is None:
+        return None
+    if name == "LLAMA3_8":  # the one member whose size has no B
+        return "Llama 3 8B"
+    words = []
+    for word in name.split("_"):
+        if match := re.fullmatch(r"QWEN(\d)(\d?)(VL)?", word):
+            words.append(f"Qwen{match[1]}{match[2] and '.' + match[2]}{match[3] and '-VL' or ''}")
+        elif match := re.fullmatch(r"0(\d+)B", word):
+            words.append(f"0.{match[1]}B")
+        elif word in TE_WORDS or re.fullmatch(r"[A-Z]?\d+[A-Z]?", word):  # sizes and versions: 24B, E4B, T5, 3
+            words.append(TE_WORDS.get(word, word))
+        else:
+            words.append(re.sub(r"(?<=[a-z])(?=\d)", " ", word.capitalize()))
+    return re.sub(r"^CLIP (?=[A-Z]$)", "CLIP-", " ".join(words))
+
+
+def vae_label(header: dict) -> str | None:
+    """The name to show for a VAE whose layout says what it is, by the keys comfy.sd.VAE tells them apart with; None for any other file.
+    SD 1.5 and SDXL have the same layout, and so have Flux and SD3."""
+    if component_kind(header) == "wan21_vae":
+        return "Qwen Image / Wan 2.1"
+    if "decoder.upsamples.0.upsamples.0.residual.2.weight" in header and first_dimension(header, "conv2.weight") == 48:
+        return "Wan 2.2"
+    shape = header.get("decoder.conv_in.weight", {}).get("shape", [])
+    # The key of Stable Video Diffusion's decoder, which is the SD layout for the rest.
+    if len(shape) != 4 or "decoder.mid.block_1.mix_factor" in header:
+        return None
+    if shape[1] == 32:
+        return "Flux.2"
+    # Another width is another VAE: the 2D export of the Qwen Image VAE has 384 and 16.
+    return {(512, 16): "Flux / SD3", (512, 4): "SD / SDXL"}.get((shape[0], shape[1]))
+
+
+PRECISIONS = {"F32": "fp32", "F16": "fp16", "BF16": "bf16", "F8_E4M3": "fp8", "F8_E5M2": "fp8", "I8": "int8"}
+
+
+def header_precision(header: dict) -> str | None:
+    """The dtype that holds most elements of a file; a scaled file has many small tensors of another one."""
+    elements = {}
+    for value in header.values():
+        if "dtype" in value and "shape" in value:
+            elements[value["dtype"]] = elements.get(value["dtype"], 0) + math.prod(value["shape"])
+    if not elements:
+        return None
+    dtype = max(elements, key=elements.get)
+    return PRECISIONS.get(dtype, dtype.lower())
+
+
 # The files each model family needs, and the encoder for the connector that some Anima models have: component_kind and the name to show.
 COMPONENTS = {"Anima": {"text_encoder": ("qwen3_06b", "Qwen3 0.6B"), "vae": ("wan21_vae", "Qwen Image VAE"), "connector_encoder": ("qwen35_4b", "Qwen3.5 4B")}}
 

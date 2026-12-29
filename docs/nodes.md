@@ -351,6 +351,10 @@ The tag list is loaded the first time you type in such a field, not on page load
   advanced `device`) and Load VAE (`vae_name`) in one node, with the preview list for the diffusion model.
   The text encoder, VAE and Qwen3.5 encoder fields look and measure like ComfyUI's own fields in each view and show the file name;
   the folder is in the tooltip and in the list. A click opens the same searchable list, without pictures.
+  Before the file name a label says what kind of file it is, such as `Qwen3 0.6B`, `Qwen3-VL 4B` or `T5 XXL` for a text encoder and `Qwen Image / Wan 2.1`, `Wan 2.2`,
+  `Flux.2`, `Flux / SD3` or `SD / SDXL` for a VAE. The tooltip adds the precision (`fp32`, `fp16`, `bf16`, `fp8`, `int8`), the one most of the file is stored in; in the list
+  it stands at the right. Both are read from the header of a `.safetensors` file, without MooBox LM. A file without a label is one whose header does not say what it is; VAEs of the
+  same layout, such as SD 1.5 and SDXL, cannot be told apart.
   The list also holds the checkpoints without a text encoder (model only, or model and VAE), saved as
   `checkpoints:<name>`; of those only the diffusion model is loaded, with the text encoder and VAE
   chosen in the node. The grid picker lists the diffusion models only.
@@ -363,11 +367,11 @@ The tag list is loaded the first time you type in such a field, not on page load
   switches the connector off. The headers decide when the node runs: for a model without a usable connector, or with
   another text encoder than Qwen3 0.6B, the model runs without the connector and the log says so; a file in
   `qwen35_name` that is not a Qwen3.5 4B encoder is an error. See [the limits](#limits-of-the-qwen35-connector).
-- **Size of an Anima model**: the model field of all three loaders shows `2B`, `2.9B` or `3.8B`, or `Anima ?` for another number of blocks.
+- **Size of an Anima model**: the model field of all three loaders shows `2B`, `2.9B` or `3.8B` before the folder, or `Anima ?` for another number of blocks.
   Hover it for the block count, the text encoder and VAE the model needs and whether the file holds a Qwen3.5 4B connector. Other models have no label.
-- **Labels in the model lists** of all three loaders, the list under the field and the grid picker: each row shows at the right the size of an Anima model, read
-  from the file itself, or for another model the base model MooBox LM knows (Illustrious, Pony, ...). A model MooBox LM does not know has no label;
-  without MooBox LM only the Anima sizes are shown. The labels appear a moment after the list opens the first time.
+- **Labels in the model lists** of all three loaders, the list under the field and the grid picker: below the name, before the folder, stand "Current" for the
+  chosen model and the size of an Anima model, read from the file itself. At the right is the base model MooBox LM knows (Anima, Illustrious, Pony, ...), empty when it
+  knows none; without MooBox LM that column is not there. The labels appear a moment after the list opens the first time.
 - **Notes under the fields** of Load Combined and Load Diffusion Model appear only when there is something to say: the model has a connector, or the
   chosen file is a text encoder or VAE instead of a diffusion model. Load Combined also says when the text encoder or VAE does not fit Anima, and
   whether the connector is on, off or waiting for a Qwen3.5 encoder. Load Diffusion Model points to Load Combined for a model with a connector.

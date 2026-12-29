@@ -3,7 +3,7 @@ import { api } from "../../scripts/api.js";
 import { managerAvailable, managerFound } from "./bridge.js";
 import { glyph } from "./icons.js";
 import { followButtonSetting, openManagerLink } from "./launcher.js";
-import { baseModels, comboOptions, entryLabel, folderView, libraryFile, listedName, matchNames, missingReason, modelEntry, modelKind, modelNotes, modelRows, recentRows, rememberModel, sizeBadge } from "./loaderstate.js";
+import { baseModels, comboOptions, entryLabel, fileKind, folderView, libraryFile, listedName, matchNames, missingReason, modelEntry, modelKind, modelNotes, modelRows, recentRows, rememberModel, sizeBadge } from "./loaderstate.js";
 import { managerAppUrl } from "./modernui.js";
 import { blurred, hidden, levelOf, parentFolder, searchRows } from "./state.js";
 import { addWidget, button, closePopover, content, element, json, keepFocus, keepTab, openPopover, readContent } from "./widgets.js";
@@ -119,19 +119,24 @@ async function libraryItems(kind, signal) {
 // What the model lists say about each model, by model folder: the last answers, so a list that opens again has its labels at once.
 const animaSizes = new Map();
 const libraryBases = new Map();
+// The kind and precision of each text encoder and VAE, by folder.
+const fileKinds = new Map();
 
-// The sizes of the Anima models, from the file headers. A failed request only leaves the rows without a label.
-async function readSizes(folder, signal, changed) {
+// Keeps what the server read from the file headers of a folder. A failed request leaves the last answer.
+async function readHeaders(answers, folder, path, part, signal, changed) {
   let answer;
   try {
-    answer = await json(`/moobox-model/sizes${folder === "checkpoints" ? "?folder=checkpoints" : ""}`, { signal });
+    answer = await json(path, { signal });
   } catch {
     return;
   }
   if (signal.aborted) return;
-  animaSizes.set(folder, answer.sizes);
+  answers.set(folder, answer[part]);
   changed();
 }
+
+const readSizes = (folder, signal, changed) => readHeaders(animaSizes, folder, `/moobox-model/sizes${folder === "checkpoints" ? "?folder=checkpoints" : ""}`, "sizes", signal, changed);
+const readKinds = (folder, signal, changed) => readHeaders(fileKinds, folder, `/moobox-model/kinds?folder=${folder}`, "kinds", signal, changed);
 
 // The base models from the manager's library, for the names in `values`.
 async function readBases(folder, values, signal, changed) {
@@ -148,18 +153,27 @@ async function readBases(folder, values, signal, changed) {
   changed();
 }
 
-// The label at the right of a row in a model list. Its place is there without a label too, so all rows keep the same columns. Returns the function that shows a later answer.
-function kindLabel(row, kind) {
-  const badge = element("span", "mb-fit mb-model-kind");
-  row.append(badge);
+// The second line of a model field and of a row in the model lists, as on a LoRA card: the pills and then the folder.
+function modelDetails(...parts) {
+  const details = element("span", "mb-model-details");
+  details.append(...parts);
+  return details;
+}
+
+// What follows the name in a row of a model list: the second line and, with `bases`, the base model or precision in a column at the right, which is there when it is empty too.
+// Returns the function that shows a later answer of `kind`.
+function kindLabels(row, where, current, bases, kind) {
+  const size = element("span", "mb-fit");
+  const base = element("span", "mb-model-base");
+  row.append(modelDetails(...(current ? [element("span", "mb-badge", "Current")] : []), size, where), ...(bases ? [base] : []));
   const show = () => {
     const known = kind();
-    badge.hidden = !known;
-    badge.textContent = known?.text ?? "";
-    badge.title = known?.title ?? "";
-    badge.dataset.kind = known?.anima ? "anima" : "base";
-    // The row has a label of its own, so a screen reader does not read the badge.
-    row.setAttribute("aria-description", badge.title);
+    size.hidden = !known.size;
+    size.textContent = known.size?.text ?? "";
+    size.title = known.size?.title ?? "";
+    base.textContent = base.title = known.base;
+    // The row has a label of its own, so a screen reader does not read these texts.
+    row.setAttribute("aria-description", [size.title, base.title].filter(Boolean).join(", "));
   };
   show();
   return show;
@@ -306,9 +320,8 @@ function openPicker(node, widget, anchor, folder, current, choose) {
     } else {
       choice.setAttribute("aria-label", `Use ${row.path}`);
       choice.title = row.path;
-      choice.append(thumbnail(row.preview, blurred(content(kind.page).policy, row.level)), element("span", "mb-quick-name", row.title), element("span", "mb-quick-path", row.path));
-      labels.push(kindLabel(choice, () => modelKind(row.path, animaSizes.get(folder) ?? {}, row.baseModel)));
-      if (row.path === current) choice.append(element("span", "mb-badge mb-quick-badge", "Current"));
+      choice.append(thumbnail(row.preview, blurred(content(kind.page).policy, row.level)), element("span", "mb-quick-name", row.title));
+      labels.push(kindLabels(choice, element("span", "mb-quick-path", row.path), row.path === current, true, () => modelKind(row.path, animaSizes.get(folder) ?? {}, row.baseModel)));
     }
     choice.addEventListener("pointermove", () => highlight(index));
     // The focus stays in the search field.
@@ -421,9 +434,9 @@ function chevron() {
   return icon;
 }
 
-// The searchable list under a field. `names` and `current` are read again at every fill; without `thumb` the rows have no picture and without `kind` no label.
+// The searchable list under a field. `names` and `current` are read again at every fill; without `thumb` the rows have no picture; `kind` gives their labels and `bases` the column at the right.
 // Its signal aborts when the list closes.
-function openNameList(widget, pick, { title, many, names, current, label, thumb, kind, choose }) {
+function openNameList(widget, pick, { title, many, names, current, label, thumb, kind, bases, choose }) {
   const box = element("div", "mb-popup mb-popover mb-model-menu");
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-label", title);
@@ -464,9 +477,8 @@ function openNameList(widget, pick, { title, many, names, current, label, thumb,
         choice.classList.add("mb-component-choice");
       }
       choice.addEventListener("pointermove", () => highlight(index));
-      choice.append(element("span", "mb-result-name", entry.title), element("span", "mb-result-folder", entry.where));
-      if (kind) labels.push(kindLabel(choice, () => kind(item)));
-      if (item === chosen) choice.append(element("span", "mb-badge mb-result-add", "Current"));
+      choice.append(element("span", "mb-result-name", entry.title));
+      labels.push(kindLabels(choice, element("span", "mb-result-folder", entry.where), item === chosen, bases, () => kind(item)));
       return choice;
     });
     // A row that is removed under the pointer gets no pointerleave.
@@ -514,9 +526,7 @@ function modelWidget(node, name, [, spec]) {
   hoverPreview(pick, thumb);
   const size = element("span", "mb-fit");
   size.hidden = true;
-  const end = element("span", "mb-model-end");
-  end.append(size, chevron());
-  pick.append(thumb, label, where, end);
+  pick.append(thumb, label, modelDetails(size, where), chevron());
   root.append(pick);
   const level = (item) => levelOf(content(kind.page).levels, modelEntry(item, folder).name);
   const mature = (item) => blurred(content(kind.page).policy, level(item).preview);
@@ -573,6 +583,7 @@ function modelWidget(node, name, [, spec]) {
         const entry = modelEntry(item, folder);
         return thumbnail(previewUrl(entry.folder, entry.name), mature(item));
       },
+      bases: managerFound(),
       kind: (item) => modelKind(item, animaSizes.get(folder) ?? {}, libraryBases.get(folder)?.[item]),
     });
     readSizes(folder, list.signal, list.showLabels);
@@ -663,13 +674,18 @@ function componentWidget(node, name, [, spec]) {
   let value = spec.default ?? spec.options?.[0] ?? "";
   const root = element("div", "mb mb-component");
   root.addEventListener("pointerdown", (event) => event.stopPropagation());
-  const pick = pickButton("mb-component-pick", () => openNameList(widget, pick, {
-    title: label, many, names: () => widget.options.values, current: listedValue, label: nameLabel, choose: (next) => setField(node, widget, next),
-  }));
+  const kindOf = (item) => fileKind(fileKinds.get(folder)?.[item]);
+  const pick = pickButton("mb-component-pick", () => {
+    const list = openNameList(widget, pick, {
+      title: label, many, names: () => widget.options.values, current: listedValue, label: nameLabel, bases: true, kind: kindOf, choose: (next) => setField(node, widget, next),
+    });
+    readKinds(folder, list.signal, () => { list.showLabels(); render(); });
+  });
   const caption = element("span", "mb-component-label");
   if (spec.tooltip) caption.title = spec.tooltip;
   const title = element("span", "mb-component-value");
-  pick.append(caption, element("span", "mb-component-absent", "Not found"), title, chevron());
+  const badge = element("span", "mb-fit");
+  pick.append(caption, element("span", "mb-component-absent", "Not found"), badge, title, chevron());
   root.append(pick);
   const listedValue = () => listedName(value, widget.options.values);
   const nameLabel = (item) => (!item || item === "none" ? { title: "None", where: "" } : entryLabel(item, folder));
@@ -680,8 +696,13 @@ function componentWidget(node, name, [, spec]) {
     caption.textContent = widget.label || name;
     title.textContent = nameLabel(value).title;
     root.dataset.missing = String(missing);
-    pick.title = missing ? `${value}\nNot found in ${folder}` : listed === value ? value : `${value}\nFound here as ${listed}`;
-    pick.setAttribute("aria-label", `${label}: ${value || "none"}`);
+    // A file that is gone can still be in the last answer.
+    const known = missing ? fileKind() : kindOf(listed);
+    const facts = [known.size?.text, known.base].filter(Boolean).join(", ");
+    badge.hidden = !known.size;
+    badge.textContent = known.size?.text ?? "";
+    pick.title = [value, ...(missing ? [`Not found in ${folder}`] : listed === value ? [] : [`Found here as ${listed}`]), ...(facts ? [facts] : [])].join("\n");
+    pick.setAttribute("aria-label", `${label}: ${value || "none"}${facts && `, ${facts}`}`);
   };
 
   const widget = addWidget(node, name, root, {
@@ -705,6 +726,17 @@ function componentWidget(node, name, [, spec]) {
   widget.refreshList = render;
   render();
   return { widget };
+}
+
+// Asks for the kinds that the text encoder and VAE fields show, once per folder: clip_name and qwen35_name share theirs.
+function askKinds(node) {
+  node.mooboxKindRequest?.abort();
+  const { signal } = (node.mooboxKindRequest = new AbortController());
+  const fields = node.widgets.filter((item) => NOTE_FIELDS[item.name]);
+  const folderOf = (widget) => NOTE_FIELDS[widget.name].folder;
+  for (const folder of new Set(fields.map(folderOf))) {
+    readKinds(folder, signal, () => { for (const widget of fields) if (folderOf(widget) === folder) widget.refreshList(); });
+  }
 }
 
 // The notes about the chosen model, under the fields. Always the last widget and never saved: `serialize` keeps it out of widgets_values, the option out of the prompt.
@@ -881,6 +913,7 @@ app.registerExtension({
         widget.options.values = options;
         widget.refreshList();
       }
+      askKinds(node);
       modelChanged(node);
     });
   },
@@ -911,6 +944,7 @@ app.registerExtension({
       const previous = type.prototype[hook];
       type.prototype[hook] = function () {
         previous?.apply(this, arguments);
+        if (hook === "onAdded") askKinds(this);
         modelChanged(this);
       };
     }
@@ -923,6 +957,7 @@ app.registerExtension({
     type.prototype.onRemoved = function () {
       removed?.apply(this, arguments);
       this.mooboxModelRequest?.abort();
+      this.mooboxKindRequest?.abort();
       for (const widget of this.widgets || []) widget.closeMenus?.();
     };
   },

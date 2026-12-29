@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from logic import anima_connector, anima_model_blocks, component_kind, anima_to_illustrious, chain_stack, lora_stack_entries, stack_entries, stack_rows, stack_words, filter_groups, filter_words, format_tags, join_prompt, listed_name, preview_file, order_anima, order_illustrious, krea2_shift, read_categories, resolve_lora_name, resolve_model_name, lora_tag, merge_words, header_words, sidecar_words, split_sigmas, split_words
+from logic import anima_connector, anima_model_blocks, component_kind, header_precision, text_encoder_label, vae_label, anima_to_illustrious, chain_stack, lora_stack_entries, stack_entries, stack_rows, stack_words, filter_groups, filter_words, format_tags, join_prompt, listed_name, preview_file, order_anima, order_illustrious, krea2_shift, read_categories, resolve_lora_name, resolve_model_name, lora_tag, merge_words, header_words, sidecar_words, split_sigmas, split_words
 from migrate_workflow import convert_workflow
 
 
@@ -524,6 +524,42 @@ class ComponentKindTests(unittest.TestCase):
             for missing in shapes:
                 self.assertEqual(self.kind({key: shape for key, shape in shapes.items() if key != missing}), "other", missing)
         self.assertEqual(component_kind({key: {} for key in self.qwen3}), "other")
+
+
+class FileLabelTests(unittest.TestCase):
+    def test_text_encoder_names(self):
+        for name, label in {
+            "QWEN3_06B": "Qwen3 0.6B", "QWEN35_08B": "Qwen3.5 0.8B", "QWEN35_4B": "Qwen3.5 4B", "QWEN35_9B": "Qwen3.5 9B", "QWEN25_7B": "Qwen2.5 7B", "QWEN3VL_4B": "Qwen3-VL 4B",
+            "CLIP_L": "CLIP-L", "CLIP_G": "CLIP-G", "JINA_CLIP_2": "Jina CLIP 2", "T5_XXL": "T5 XXL", "T5_XXL_OLD": "T5 XXL Old", "T5_BASE": "T5 Base", "T5_GEMMA": "T5 Gemma", "BYT5_SMALL_GLYPH": "ByT5 Small Glyph",
+            "LLAMA3_8": "Llama 3 8B", "GEMMA_3_4B": "Gemma 3 4B", "GEMMA_3_4B_VISION": "Gemma 3 4B Vision", "GEMMA_4_E4B": "Gemma 4 E4B", "MISTRAL3_24B": "Mistral 3 24B", "MINISTRAL_3_3B": "Ministral 3 3B",
+            "MISTRAL3_24B_PRUNED_FLUX2": "Mistral 3 24B Pruned Flux 2", "GPT_OSS_20B": "GPT OSS 20B", "MING_IMAGE": "Ming Image",
+        }.items():
+            self.assertEqual(text_encoder_label(name), label)
+        self.assertIsNone(text_encoder_label(None))
+
+    def test_a_name_comfyui_adds_later_is_readable(self):
+        for name, label in {"QWEN4_12B": "Qwen4 12B", "QWEN36_VL_4B": "Qwen3.6 VL 4B", "QWEN35VL_08B": "Qwen3.5-VL 0.8B", "NEWNET5_LARGE_7B": "Newnet 5 Large 7B"}.items():
+            self.assertEqual(text_encoder_label(name), label)
+
+    def test_vae_layouts(self):
+        label = lambda **shapes: vae_label({key.replace("__", "."): {"dtype": "F32", "shape": shape} for key, shape in shapes.items()})
+        wan = {"decoder__middle__0__residual__0__gamma": [384, 1, 1, 1], "conv2__weight": [16, 16, 1, 1, 1]}
+        wan22 = {"decoder__middle__0__residual__0__gamma": [1024, 1, 1, 1], "decoder__upsamples__0__upsamples__0__residual__2__weight": [1024, 1024, 3, 3, 3]}
+        self.assertEqual(label(**wan), "Qwen Image / Wan 2.1")
+        self.assertEqual(label(**wan22, conv2__weight=[48, 48, 1, 1, 1]), "Wan 2.2")
+        self.assertIsNone(label(**wan22, conv2__weight=[64, 64, 1, 1, 1]), "Qwen Image 2.1")
+        for shape, expected in (([512, 32, 3, 3], "Flux.2"), ([384, 32, 3, 3], "Flux.2"), ([512, 16, 3, 3], "Flux / SD3"), ([512, 4, 3, 3], "SD / SDXL"),
+                                ([384, 16, 3, 3], None), ([1024, 32, 3, 3, 3], None), ([512, 16, 3, 3, 3], None), ([512, 64, 3, 3], None), ([], None)):
+            self.assertEqual(label(decoder__conv_in__weight=shape), expected, shape)
+        self.assertIsNone(label(decoder__conv_in__weight=[512, 4, 3, 3], decoder__mid__block_1__mix_factor=[1]), "Stable Video Diffusion")
+        self.assertIsNone(vae_label({}))
+
+    def test_precision_is_the_dtype_with_most_elements(self):
+        scales = {f"{index}.scale": {"dtype": "F32", "shape": [1]} for index in range(9)}
+        for dtype, precision in {"F32": "fp32", "F16": "fp16", "BF16": "bf16", "F8_E4M3": "fp8", "F8_E5M2": "fp8", "I8": "int8", "U8": "u8"}.items():
+            self.assertEqual(header_precision({"__metadata__": {"format": "pt"}, "a.weight": {"dtype": dtype, "shape": [64, 64]}, **scales}), precision)
+        for header in ({}, {"__metadata__": {}}, {"a.weight": {}}):
+            self.assertIsNone(header_precision(header))
 
 
 class ModelPreviewTests(unittest.TestCase):

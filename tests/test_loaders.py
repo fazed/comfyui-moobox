@@ -33,6 +33,7 @@ api.io = types.SimpleNamespace(ComfyNode=object, NodeOutput=Output)
 utils = types.ModuleType("comfy.utils")
 sd = types.ModuleType("comfy.sd")
 sd.load_diffusion_model = Mock()
+sd.detect_te_model = Mock(return_value=None)
 comfy = types.ModuleType("comfy")
 comfy.utils = utils
 comfy.sd = sd
@@ -150,7 +151,7 @@ class ModelFilesTests(unittest.TestCase):
         write_header("bundle.safetensors", BUNDLE)
         path = os.path.join(models, "bundle.safetensors")
         for _ in range(2):
-            self.assertEqual(loaders.header_info(path), {"blocks": 1, "connector": "v2", "kind": "other", "text_encoder": False, "vae": False})
+            self.assertEqual(loaders.header_info(path), {"blocks": 1, "connector": "v2", "kind": "other", "label": None, "precision": "bf16", "text_encoder": False, "vae": False})
             self.assertEqual(loaders.anima_blocks(path), 1)
         self.assertEqual(self.header.call_count, 1)
 
@@ -224,6 +225,43 @@ class ModelFilesTests(unittest.TestCase):
         self.assertEqual(loaders.anima_sizes(None), {**folder, "checkpoints:bare.safetensors": "3.8B"})
         with self.assertRaises(ValueError):
             loaders.anima_sizes("loras")
+
+    def test_component_labels_name_the_kind_and_precision_of_every_listed_file(self):
+        norm, head = "model.layers.0.post_attention_layernorm.weight", "encoder.block.23.layer.1.DenseReluDense.wi_1.weight"
+        write_header("label_qwen3.safetensors", {norm: {"dtype": "BF16", "shape": [1024]}, "model.layers.0.self_attn.q_norm.weight": {"dtype": "BF16", "shape": [128]}})
+        write_header("label_t5.safetensors", {head: {"dtype": "F8_E4M3", "shape": [10240, 4096]}, "a.scale": {"dtype": "F32", "shape": []}, "b.scale": {"dtype": "F32", "shape": [1]}})
+        write_header("label_ae.safetensors", {"decoder.conv_in.weight": {"dtype": "F32", "shape": [512, 16, 3, 3]}})
+        list_folders(text_encoders=["label_qwen3.safetensors", "label_t5.safetensors", "cosmos.safetensors", "broken.safetensors", "old.ckpt", "gone.safetensors"], vae=["label_ae.safetensors"])
+        native.VAELoader = types.SimpleNamespace(vae_list=lambda loader: [*paths.get_filename_list("vae"), "pixel_space"])
+        # As ComfyUI's own: keys and the first dimension of a shape.
+        detect = lambda tensors: types.SimpleNamespace(name="T5_XXL") if head in tensors and tensors[head].shape[0] == 10240 else None
+        unknown = {"kind": None, "precision": None}
+        with patch.object(sd, "detect_te_model", detect):
+            for _ in range(2):
+                self.assertEqual(loaders.component_labels("text_encoders"), {
+                    "label_qwen3.safetensors": {"kind": "Qwen3 0.6B", "precision": "bf16"}, "label_t5.safetensors": {"kind": "T5 XXL", "precision": "fp8"},
+                    "cosmos.safetensors": {"kind": None, "precision": "bf16"}, "broken.safetensors": unknown, "old.ckpt": unknown, "gone.safetensors": unknown})
+                self.assertEqual(loaders.component_labels("vae"), {"label_ae.safetensors": {"kind": "Flux / SD3", "precision": "fp32"}, "pixel_space": unknown})
+        # The four readable files and the broken one, each opened once.
+        self.assertEqual(self.header.call_count, 5)
+        for folder in ("loras", "diffusion_models", None):
+            with self.assertRaises(ValueError):
+                loaders.component_labels(folder)
+
+    def test_the_llama_that_comfyui_falls_back_to_has_a_label_only_at_its_own_width(self):
+        with patch.object(sd, "detect_te_model", lambda tensors: types.SimpleNamespace(name="LLAMA3_8")):
+            for width, label in ((4096, "Llama 3 8B"), (2304, None)):
+                write_header(f"label_llama_{width}.safetensors", {"model.layers.0.post_attention_layernorm.weight": {"dtype": "F16", "shape": [width]}})
+                list_folders(text_encoders=[f"label_llama_{width}.safetensors"])
+                self.assertEqual(loaders.component_labels("text_encoders")[f"label_llama_{width}.safetensors"]["kind"], label)
+
+    def test_a_detection_that_reads_the_contents_of_a_tensor_gives_no_label(self):
+        write_header("label_new.safetensors", {"a.weight": {"dtype": "F16", "shape": [4]}, "empty.weight": {"dtype": "F16", "shape": []}})
+        for detect in (lambda tensors: tensors["a.weight"].sum(), lambda tensors: tensors["a.weight"][0], lambda tensors: tensors["empty.weight"].shape[0], lambda tensors: tensors["gone.weight"]):
+            loaders._headers.clear()
+            list_folders(text_encoders=["label_new.safetensors"])
+            with patch.object(sd, "detect_te_model", detect):
+                self.assertEqual(loaders.component_labels("text_encoders"), {"label_new.safetensors": {"kind": None, "precision": "fp16"}})
 
     def test_only_listed_names_in_known_folders_resolve(self):
         self.assertEqual(loaders.model_path("diffusion_models", "anima.safetensors"), os.path.join(models, "anima.safetensors"))

@@ -49,6 +49,7 @@ pack_loaders.model_path = Mock()
 pack_loaders.model_name = Mock()
 pack_loaders.combined_name = Mock()
 pack_loaders.component_files = Mock()
+pack_loaders.component_labels = Mock()
 pack_loaders.unet_path = Mock()
 pack_loaders.header_info = Mock()
 modules = {"moobox_routes_pack": package, "comfy": comfy, "comfy.utils": utils, "comfy.model_management": management, "torch": torch,
@@ -356,6 +357,16 @@ class ModelRouteTests(unittest.TestCase):
             with self.assertRaises(web.HTTPBadRequest):
                 sizes(folder="x")
         self.assertEqual([call.args for call in anima_sizes.call_args_list], [("checkpoints",), (None,), ("x",)])
+
+    def test_kinds_answer_for_the_text_encoder_and_vae_folders_only(self):
+        kinds = lambda **query: json.loads(asyncio.run(routes.model_kinds(types.SimpleNamespace(query=query))).text)
+        answer = {"ae.safetensors": {"kind": "Flux / SD3", "precision": "fp32"}, "pixel_space": {"kind": None, "precision": None}}
+        with patch.object(routes, "component_labels", Mock(side_effect=[answer, ValueError("Unknown model folder: loras"), ValueError("Unknown model folder: None")])) as labels:
+            self.assertEqual(kinds(folder="vae"), {"kinds": answer})
+            for query in ({"folder": "loras"}, {}):
+                with self.assertRaises(web.HTTPBadRequest):
+                    kinds(**query)
+        self.assertEqual([call.args for call in labels.call_args_list], [("vae",), ("loras",), (None,)])
 
     def test_components_answer_for_a_known_family_only(self):
         answer = {"text_encoder": {"wanted": "qwen3_06b", "label": "Qwen3 0.6B", "files": {"a.safetensors": "qwen3_06b", "c.gguf": None}},

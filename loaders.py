@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import struct
+import types
 
 import torch
 import comfy.sd
@@ -12,7 +13,7 @@ import folder_paths
 import nodes
 from comfy_api.latest import io
 
-from .logic import ANIMA_SIZES, COMPONENTS, anima_connector, anima_model_blocks, checkpoint_parts, component_kind, listed_name, resolve_model_name
+from .logic import ANIMA_SIZES, COMPONENTS, anima_connector, anima_model_blocks, checkpoint_parts, component_kind, first_dimension, header_precision, listed_name, resolve_model_name, text_encoder_label, vae_label
 
 # None on a ComfyUI without the Qwen3.5 and Anima code that the connector runs on; nodes.py takes it from here.
 try:
@@ -64,13 +65,37 @@ def unet_path(name: str) -> str:
     return model_path("diffusion_models", name) if checkpoint is None else model_path("checkpoints", checkpoint)
 
 
+class HeaderShapes(dict):
+    """A safetensors header as the state dict that comfy.sd.detect_te_model reads: it looks at the keys and at the shape of a few tensors."""
+
+    def __getitem__(self, key):
+        return types.SimpleNamespace(shape=super().__getitem__(key)["shape"])
+
+
+def file_label(tensors: dict, kind: str) -> str | None:
+    """What a file is as a text encoder or VAE, to show; None when nothing recognises it. Our own kinds first: ComfyUI does not know the Qwen3.5 files made for Anima."""
+    if label := vae_label(tensors):
+        return label
+    if kind != "other":
+        return text_encoder_label(kind.upper())
+    # A ComfyUI version whose detection reads the contents of a tensor, which a header does not have, or a damaged file without a key it expects: no label.
+    try:
+        found = comfy.sd.detect_te_model(HeaderShapes(tensors))
+    except (AttributeError, IndexError, KeyError, TypeError):
+        return None
+    # LLAMA3_8 is also its answer for any other language model with these keys; the real one is 4096 wide.
+    if found and found.name == "LLAMA3_8" and first_dimension(tensors, "model.layers.0.post_attention_layernorm.weight") != 4096:
+        return None
+    return text_encoder_label(found and found.name)
+
+
 # Header classifications by path, valid while size and mtime are unchanged; memory only.
 _headers: dict[str, tuple[tuple[int, int], dict | None]] = {}
 
 
 def header_info(path: str) -> dict | None:
-    """What the safetensors header says about a file: the block count and connector of an Anima model, the checkpoint parts and the component kind; None for other
-    files and unreadable headers."""
+    """What the safetensors header says about a file: the block count and connector of an Anima model, the checkpoint parts, the component kind with its
+    label, and the precision; None for other files and unreadable headers."""
     if not path.lower().endswith(".safetensors"):
         return None
     stat = os.stat(path)
@@ -87,7 +112,8 @@ def header_info(path: str) -> dict | None:
             connector = anima_connector(tensors)
             if connector == "v2" and anima_expanded is None:
                 connector = "unsupported"
-            info = {"blocks": anima_model_blocks(tensors), "connector": connector, "kind": component_kind(tensors), **checkpoint_parts(tensors)}
+            kind = component_kind(tensors)
+            info = {"blocks": anima_model_blocks(tensors), "connector": connector, "kind": kind, "label": file_label(tensors, kind), "precision": header_precision(tensors), **checkpoint_parts(tensors)}
         cached = _headers[path] = (key, info)
     return cached[1]
 
@@ -170,6 +196,15 @@ def component_files(family: str) -> dict[str, dict]:
         folder, names = listed[part]
         parts[part] = {"wanted": wanted, "label": label, "files": {name: (info := listed_info(folder, name)) and info["kind"] for name in names}}
     return parts
+
+
+def component_labels(folder: str | None) -> dict[str, dict]:
+    """Per text encoder or VAE that Load Combined lists what kind of file it is and its precision, None for what the header does not say."""
+    if folder not in ("text_encoders", "vae"):
+        raise ValueError(f"Unknown model folder: {folder}")
+    names = nodes.VAELoader.vae_list(nodes.VAELoader) if folder == "vae" else folder_paths.get_filename_list(folder)
+    infos = {name: listed_info(folder, name) or {} for name in names}
+    return {name: {"kind": info.get("label"), "precision": info.get("precision")} for name, info in infos.items()}
 
 
 def log_misfits(family: str, clip_name: str, vae_name: str) -> None:

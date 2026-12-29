@@ -93,10 +93,15 @@ export function baseModels(items, values, folder, of) {
   return Object.fromEntries(modelRows(items, [...names.keys()]).map((row) => [names.get(row.path), row.baseModel]));
 }
 
-// The label of a model in the lists: the size of an Anima model, else its base model.
+// What the lists say about a model: the size of an Anima model and the base model, empty when it is not known.
 export function modelKind(name, sizes, base) {
-  if (Object.hasOwn(sizes, name)) return { anima: true, text: sizes[name] ?? "Anima ?", title: sizes[name] ? `Anima ${sizes[name]}` : "Anima, unknown size" };
-  return base && base.toLowerCase() !== "unknown" ? { anima: false, text: base, title: base } : undefined;
+  const size = Object.hasOwn(sizes, name) ? { text: sizes[name] ?? "Anima ?", title: sizes[name] ? `Anima ${sizes[name]}` : "Anima, unknown size" } : undefined;
+  return { size, base: base && base.toLowerCase() !== "unknown" ? base : "" };
+}
+
+// The same for a text encoder or VAE, from its entry in /moobox-model/kinds: its kind and, in the place of the base model, its precision.
+export function fileKind(known) {
+  return { size: known?.kind ? { text: known.kind, title: known.kind } : undefined, base: known?.precision ?? "" };
 }
 
 // The name in a list that a saved name stands for, by the rule of resolve_model_name in logic.py: its folder can be one of another system. The name itself without a single match.

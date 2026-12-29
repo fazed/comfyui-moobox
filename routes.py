@@ -17,7 +17,7 @@ from server import PromptServer
 
 from .image_metadata import export_previews
 from .jobs import install as install_jobs
-from .loaders import anima_sizes, combined_name, component_files, header_info, model_name, model_path, unet_path
+from .loaders import anima_sizes, combined_name, component_files, component_labels, header_info, model_name, model_path, unet_path
 from .logic import ANIMA_SIZES, COMPONENTS, header_words, order_anima, order_illustrious, preview_file, resolve_lora_name
 from .manager import preview_of
 from .manager.comfy import install_in_comfy
@@ -148,6 +148,16 @@ async def model_sizes(request: web.Request) -> web.Response:
     except ValueError as error:
         raise web.HTTPBadRequest(text=str(error)) from error
     return web.json_response({"sizes": sizes})
+
+
+# What kind of file each text encoder or VAE of a folder is and its precision, for the labels in Load Combined; null for what the header does not say.
+@PromptServer.instance.routes.get("/moobox-model/kinds")
+async def model_kinds(request: web.Request) -> web.Response:
+    try:
+        kinds = await asyncio.to_thread(component_labels, request.query.get("folder"))
+    except ValueError as error:
+        raise web.HTTPBadRequest(text=str(error)) from error
+    return web.json_response({"kinds": kinds})
 
 
 # The text encoders and VAEs Load Combined lists, by kind, with the kind the family needs; null for a file whose header says nothing.

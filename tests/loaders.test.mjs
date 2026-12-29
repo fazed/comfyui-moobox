@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import * as loaderstate from '../web/loaderstate.js';
 import * as state from '../web/state.js';
 import { createDocument, find, text } from './dom_support.mjs';
-import { baseModels, CHECKPOINT_ENTRY, comboName, comboOptions, entryLabel, folderView, libraryFile, listedName, matchNames, missingReason, modelEntry, modelKind, modelNotes, modelRows, recentRows, rememberModel, sizeBadge } from '../web/loaderstate.js';
+import { baseModels, CHECKPOINT_ENTRY, comboName, comboOptions, entryLabel, fileKind, folderView, libraryFile, listedName, matchNames, missingReason, modelEntry, modelKind, modelNotes, modelRows, recentRows, rememberModel, sizeBadge } from '../web/loaderstate.js';
 
 const names = ['flat.safetensors', 'Family\\one\\Alpha.safetensors', 'Family\\one\\Beta.safetensors', 'Family\\two\\Gamma.safetensors', 'SDXL/Pony.ckpt'];
 
@@ -98,12 +98,18 @@ test('the library names the base model of each list value, checkpoint entries in
   assert.deepEqual(baseModels(items, values, 'diffusion_models', 'checkpoints'), { 'checkpoints:flat.safetensors': 'Pony' });
 });
 
-test('the label of a list row is the Anima size, else a known base model', () => {
+test('a list row has the Anima size and the base model, each when it is known', () => {
   const sizes = { 'a.safetensors': '2.9B', 'odd.safetensors': null };
-  assert.deepEqual(modelKind('a.safetensors', sizes, 'Anima'), { anima: true, text: '2.9B', title: 'Anima 2.9B' });
-  assert.equal(modelKind('odd.safetensors', sizes, 'Anima').text, 'Anima ?');
-  assert.deepEqual(modelKind('x.safetensors', sizes, 'Illustrious'), { anima: false, text: 'Illustrious', title: 'Illustrious' });
-  for (const base of [undefined, '', 'Unknown']) assert.equal(modelKind('x.safetensors', sizes, base), undefined);
+  assert.deepEqual(modelKind('a.safetensors', sizes, 'Anima'), { size: { text: '2.9B', title: 'Anima 2.9B' }, base: 'Anima' });
+  assert.equal(modelKind('odd.safetensors', sizes, 'Anima').size.text, 'Anima ?');
+  assert.deepEqual(modelKind('x.safetensors', sizes, 'Illustrious'), { size: undefined, base: 'Illustrious' });
+  for (const base of [undefined, '', 'Unknown']) assert.deepEqual(modelKind('x.safetensors', sizes, base), { size: undefined, base: '' });
+});
+
+test('a text encoder or VAE has its kind and precision, each when it is known', () => {
+  assert.deepEqual(fileKind({ kind: 'T5 XXL', precision: 'fp8' }), { size: { text: 'T5 XXL', title: 'T5 XXL' }, base: 'fp8' });
+  assert.deepEqual(fileKind({ kind: null, precision: 'bf16' }), { size: undefined, base: 'bf16' });
+  for (const known of [undefined, { kind: null, precision: null }]) assert.deepEqual(fileKind(known), { size: undefined, base: '' });
 });
 
 test('the details button finds the library file of the chosen name', () => {
@@ -268,11 +274,12 @@ async function loaders(families, { manager = false, recent = [] } = {}) {
     disconnect() { observers.delete(this); }
   }
   const element = (tag, className, content) => Object.assign(document.createElement(tag), { className, textContent: content });
-  const pack = { hold: false, parts: PARTS, waiting: [], sent: [], listeners: {}, opened: [], tabs: [], kept: [], library: async () => ({ items: [] }), sizes: async () => ({ sizes: {} }), freeEncoders: false, observers, requests, popovers, undo, document };
+  const pack = { hold: false, parts: PARTS, waiting: [], sent: [], listeners: {}, opened: [], tabs: [], kept: [], library: async () => ({ items: [] }), sizes: async () => ({ sizes: {} }), kinds: async () => ({ kinds: {} }), freeEncoders: false, observers, requests, popovers, undo, document };
   const json = (path, { signal } = {}) => {
     requests.push(path);
     if (path.startsWith('/moobox-model/components')) return Promise.resolve(pack.parts);
     if (path.startsWith('/moobox-model/sizes')) return pack.sizes(path, signal);
+    if (path.startsWith('/moobox-model/kinds')) return pack.kinds(path, signal);
     if (path.startsWith('/lm/')) return pack.library(path, signal);
     const answer = families[new URLSearchParams(path.split('?')[1]).get('name')];
     if (!pack.hold) return Promise.resolve(answer);
@@ -355,12 +362,14 @@ async function loaders(families, { manager = false, recent = [] } = {}) {
 
 const MODELS = { 'small.safetensors': anima(), 'big.safetensors': anima({ blocks: 52, size: '3.8B', connector: 'v2' }), 'flux.safetensors': { anima: false, blocks: null, family: null, size: null, connector: null, kind: 'other' } };
 
+const KIND_REQUESTS = ['/moobox-model/kinds?folder=text_encoders', '/moobox-model/kinds?folder=vae'];
+
 test('one family request per change, the parts once per page and again after Refresh', async () => {
   const pack = await loaders(MODELS);
   const first = pack.add('MooBoxCombinedLoader', { unet_name: 'big.safetensors', clip_name: 'a.safetensors', vae_name: 'v1.safetensors' });
   const second = pack.add('MooBoxCheckpointLoader', { ckpt_name: 'small.safetensors' });
   await settle();
-  assert.deepEqual(pack.requests, ['/moobox-model/family?name=big.safetensors', '/moobox-model/family?name=small.safetensors&folder=checkpoints', '/moobox-model/components?family=Anima']);
+  assert.deepEqual(pack.requests, [...KIND_REQUESTS, '/moobox-model/family?name=big.safetensors', '/moobox-model/family?name=small.safetensors&folder=checkpoints', '/moobox-model/components?family=Anima']);
   assert.equal(pack.badge(first).textContent, '3.8B');
   assert.match(pack.badge(second).title, /^Anima 2B, 28 blocks\nText encoder: Qwen3 0\.6B/);
   assert.equal(second.widgets.length, 1, 'Load Checkpoint has no notes');
@@ -378,7 +387,7 @@ test('one family request per change, the parts once per page and again after Ref
   pack.requests.length = 0;
   pack.refresh();
   await settle();
-  assert.deepEqual(pack.requests, ['/moobox-model/family?name=flux.safetensors', '/moobox-model/family?name=small.safetensors&folder=checkpoints', '/moobox-model/components?family=Anima']);
+  assert.deepEqual(pack.requests, [...KIND_REQUESTS, '/moobox-model/family?name=flux.safetensors', '/moobox-model/family?name=small.safetensors&folder=checkpoints', '/moobox-model/components?family=Anima']);
 });
 
 test('a late answer for an earlier model is ignored', async () => {
@@ -660,7 +669,7 @@ test('the list of a text encoder or VAE field searches, has no pictures and sets
   assert.match(text(pack.notes(node).element), /This VAE does not fit/);
   assert.equal(pack.document.activeElement, pickOf(node, 'vae_name'));
   const [none] = rowsOf(openField(pack, node, 'qwen35_name'));
-  assert.deepEqual(none.children.map((item) => item.textContent), ['None', '', 'Current']);
+  assert.deepEqual([none.children[0].textContent, detailsOf(none).map((item) => item.textContent), baseOf(none).textContent], ['None', ['Current', ''], '']);
 });
 
 test('Use shows the new file in the field', async () => {
@@ -1028,8 +1037,10 @@ test('the Browse picker rebuilds its detail panel through the function that keep
   assert.deepEqual([controls(), find(panel, (item) => item.textContent === 'Use')[0].title], [['Use', 'Full details'], 'Use Alpha']);
 });
 
-const badgeOf = (row) => find(row, (item) => item.className === 'mb-fit mb-model-kind')[0];
-const labelsOf = (box) => rowsOf(box).map((item) => (badgeOf(item).hidden ? null : badgeOf(item).textContent));
+const detailsOf = (row) => find(row, (item) => item.className === 'mb-model-details')[0].children.filter((item) => !item.hidden);
+const baseOf = (row) => row.children.find((item) => item.className === 'mb-model-base');
+// Per row the size and the base model; a row without the base model column has only the size.
+const labelsOf = (box) => rowsOf(box).map((item) => [detailsOf(item).find((part) => part.className === 'mb-fit')?.textContent ?? '', ...(baseOf(item) ? [baseOf(item).textContent] : [])].join('|'));
 const BASES = { items: [{ folder: '', file_path: '/m/small.safetensors', base_model: 'Anima' }, { folder: '', file_path: '/m/flux.safetensors', base_model: 'Flux.1 D' }] };
 const SIZES = { sizes: { 'small.safetensors': '2B', 'big.safetensors': '3.8B' } };
 
@@ -1048,29 +1059,29 @@ async function labelledList({ manager = true, comfyClass = 'MooBoxDiffusionModel
 test('the rows of the model list get their label when the answers arrive, in the same rows', async () => {
   const { pack, sizes, library, open, box } = await labelledList();
   const rows = rowsOf(box);
-  assert.deepEqual(labelsOf(box), [null, null, null], 'usable before the answers');
+  assert.deepEqual(labelsOf(box), ['|', '|', '|'], 'usable before the answers');
   find(box, (item) => item.tagName === 'input')[0].dispatch('keydown', { key: 'ArrowDown', preventDefault() {} });
   library[0].answer(BASES);
   await settle();
-  assert.deepEqual(labelsOf(box), ['Anima', null, 'Flux.1 D']);
+  assert.deepEqual(labelsOf(box), ['|Anima', '|', '|Flux.1 D']);
   sizes[0].answer(SIZES);
   await settle();
-  assert.deepEqual(labelsOf(box), ['2B', '3.8B', 'Flux.1 D'], 'the size wins over the base model');
-  assert.deepEqual(rowsOf(box).map((item) => badgeOf(item).dataset.kind), ['anima', 'anima', 'base']);
-  assert.deepEqual([badgeOf(rows[2]).title, rows[0].attributes['aria-description']], ['Flux.1 D', 'Anima 2B']);
+  assert.deepEqual(labelsOf(box), ['2B|Anima', '3.8B|', '|Flux.1 D']);
+  assert.deepEqual(rows.map((item) => detailsOf(item).map((part) => part.textContent)), [['Current', '2B', 'diffusion_models'], ['3.8B', 'diffusion_models'], ['diffusion_models']]);
+  assert.deepEqual([baseOf(rows[2]).title, ...rows.map((item) => item.attributes['aria-description'])], ['Flux.1 D', 'Anima 2B, Anima', 'Anima 3.8B', 'Flux.1 D']);
   assert.ok(rowsOf(box).every((item, index) => item === rows[index]), 'no row is rebuilt');
   assert.equal(rows[1].attributes['aria-selected'], 'true', 'the highlight stays');
   const search = find(box, (item) => item.tagName === 'input')[0];
   search.value = 'flux';
   search.dispatch('input');
-  assert.deepEqual(labelsOf(box), ['Flux.1 D']);
+  assert.deepEqual(labelsOf(box), ['|Flux.1 D']);
   // The next opening has the last answer at once and takes the new one.
   pack.closePopover();
   const again = await open();
-  assert.deepEqual(labelsOf(again), ['2B', '3.8B', 'Flux.1 D']);
+  assert.deepEqual(labelsOf(again), ['2B|Anima', '3.8B|', '|Flux.1 D']);
   sizes[1].answer({ sizes: { 'big.safetensors': '2.9B' } });
   await settle();
-  assert.deepEqual(labelsOf(again), ['Anima', '2.9B', 'Flux.1 D']);
+  assert.deepEqual(labelsOf(again), ['|Anima', '2.9B|', '|Flux.1 D']);
 });
 
 test('the highlight stays where the user moved it when the content settings arrive', async () => {
@@ -1086,11 +1097,22 @@ test('the highlight stays where the user moved it when the content settings arri
   assert.deepEqual([rowsOf(box)[0] === before, rowsOf(box).map((item) => item.attributes['aria-selected'])], [false, ['false', 'true', 'false']]);
 });
 
+test('the size of the chosen model stands before the folder in the field, also when the field has something to say', async () => {
+  const { pack, node, details } = await managedLoader('root.safetensors');
+  const line = () => detailsOf(node.widgets[0].element).map((part) => part.textContent);
+  assert.deepEqual(line(), ['2B', 'diffusion_models']);
+  details.dispatch('click');
+  assert.deepEqual(line(), ['2B', 'Opening…']);
+  pack.set(node, 'unet_name', 'gone.safetensors');
+  await settle();
+  assert.deepEqual(line(), ['Not found in diffusion_models']);
+});
+
 test('without the manager the model list has the Anima sizes only', async () => {
   const { sizes, library, box } = await labelledList({ manager: false, comfyClass: 'MooBoxCheckpointLoader' });
   sizes[0].answer(SIZES);
   await settle();
-  assert.deepEqual([labelsOf(box), library.length, sizes[0].path], [['2B', '3.8B', null], 0, '/moobox-model/sizes?folder=checkpoints']);
+  assert.deepEqual([labelsOf(box), library.length, sizes[0].path], [['2B', '3.8B', ''], 0, '/moobox-model/sizes?folder=checkpoints']);
 });
 
 test('Load Combined asks the library for the checkpoints in its list too', async () => {
@@ -1103,7 +1125,7 @@ test('Load Combined asks the library for the checkpoints in its list too', async
   assert.deepEqual(asked.map(({ path }) => new URLSearchParams(path.split('?')[1]).get('model_type')).sort(), ['checkpoint', 'diffusion_model']);
   for (const { answer } of asked) answer(BASES);
   await settle();
-  assert.deepEqual(labelsOf(box), ['Anima', 'Flux.1 D']);
+  assert.deepEqual(labelsOf(box), ['|Anima', '|Flux.1 D']);
 });
 
 test('a failed request leaves the rows without a label and usable', async () => {
@@ -1111,7 +1133,7 @@ test('a failed request leaves the rows without a label and usable', async () => 
   sizes[0].fail(new Error('offline'));
   library[0].fail(new Error('offline'));
   await settle();
-  assert.deepEqual(labelsOf(box), [null, null, null]);
+  assert.deepEqual(labelsOf(box), ['|', '|', '|']);
   rowsOf(box)[2].dispatch('click');
   assert.equal(field(node, 'unet_name').value, 'flux.safetensors');
 });
@@ -1124,7 +1146,7 @@ test('closing the model list or removing the node stops the requests for the lab
     sizes[0].answer(SIZES);
     library[0].answer(BASES);
     await settle();
-    assert.deepEqual(labelsOf(box), [null, null, null]);
+    assert.deepEqual(labelsOf(box), ['|', '|', '|']);
   }
 });
 
@@ -1137,10 +1159,96 @@ test('the rows of the Browse picker have the same labels', async () => {
   await settle();
   const { body } = loader.pack.document;
   find(body, (item) => item.tagName === 'button' && item.textContent === 'Flat')[0].dispatch('click');
-  assert.deepEqual(labelsOf(body), ['Pony', 'Pony', 'Pony', 'Pony']);
+  assert.deepEqual(labelsOf(body), ['|Pony', '|Pony', '|Pony', '|Pony']);
   request.answer({ sizes: { 'root.safetensors': '2B' } });
   await settle();
-  assert.deepEqual(labelsOf(body), ['2B', 'Pony', 'Pony', 'Pony']);
+  assert.deepEqual(labelsOf(body), ['2B|Pony', '|Pony', '|Pony', '|Pony']);
+  assert.deepEqual(detailsOf(rowsOf(body)[0]).map((part) => part.textContent), ['Current', '2B', 'root.safetensors']);
   loader.pack.remove(loader.node);
   assert.equal(request.signal.aborted, true);
+});
+
+const FILE_KINDS = {
+  text_encoders: { 'a.safetensors': { kind: 'Qwen3 0.6B', precision: 'bf16' }, 'q4.safetensors': { kind: 'Qwen3.5 4B', precision: 'fp8' }, 't5.safetensors': { kind: null, precision: 'fp16' }, 'x.gguf': { kind: null, precision: null } },
+  vae: { 'v1.safetensors': { kind: 'Qwen Image / Wan 2.1', precision: 'fp16' }, 'sdxl.safetensors': { kind: 'SD / SDXL', precision: 'fp32' } },
+};
+const pillOf = (node, name) => { const [pill] = find(pickOf(node, name), (item) => item.className === 'mb-fit'); return pill.hidden ? '' : pill.textContent; };
+
+// A Load Combined whose requests for the kinds wait in `asked`.
+async function waitingKinds(values = {}) {
+  const pack = await loaders(MODELS);
+  const asked = [];
+  pack.kinds = (path, signal) => new Promise((answer, fail) => {
+    const folder = new URLSearchParams(path.split('?')[1]).get('folder');
+    asked.push({ folder, signal, fail, answer: (kinds = FILE_KINDS[folder]) => answer({ kinds }) });
+  });
+  const node = pack.add('MooBoxCombinedLoader', { unet_name: 'small.safetensors', clip_name: 'a.safetensors', vae_name: 'v1.safetensors', ...values });
+  await settle();
+  return { pack, node, asked };
+}
+
+test('the text encoder and VAE fields show the kind of their file before its name, asked once per folder and again after Refresh', async () => {
+  const { pack, node, asked } = await waitingKinds();
+  assert.equal(field(node, 'qwen35_name').hidden, true);
+  assert.deepEqual([asked.map((item) => item.folder), pillOf(node, 'clip_name')], [['text_encoders', 'vae'], '']);
+  asked.forEach(({ answer }) => answer());
+  await settle();
+  assert.deepEqual(COMPONENT_FIELDS.map((name) => pillOf(node, name)), ['Qwen3 0.6B', 'Qwen Image / Wan 2.1', '']);
+  const pick = pickOf(node, 'clip_name');
+  assert.deepEqual(pick.children.slice(1, 4).map((item) => item.className), ['mb-component-absent', 'mb-fit', 'mb-component-value']);
+  assert.deepEqual([pick.title, pick.attributes['aria-label']], ['a.safetensors\nQwen3 0.6B, bf16', 'Text encoder: a.safetensors, Qwen3 0.6B, bf16']);
+  const { options } = field(node, 'clip_name');
+  assert.deepEqual([options.getMinHeight(), options.getMaxHeight(), options.margin], [24, 24, 0]);
+  const shown = (name) => { pack.set(node, 'clip_name', name); return [pillOf(node, 'clip_name'), pick.title]; };
+  assert.deepEqual(shown('t5.safetensors'), ['', 't5.safetensors\nfp16']);
+  assert.deepEqual(shown('x.gguf'), ['', 'x.gguf']);
+  assert.deepEqual(shown('Win\\q4.safetensors'), ['Qwen3.5 4B', 'Win\\q4.safetensors\nFound here as q4.safetensors\nQwen3.5 4B, fp8']);
+  // Gone from the list, still in the last answer.
+  field(node, 'clip_name').options.values = ['t5.safetensors'];
+  assert.deepEqual(shown('a.safetensors'), ['', 'a.safetensors\nNot found in text_encoders']);
+  assert.equal(asked.length, 2, 'a change asks nothing');
+  pack.refresh();
+  assert.deepEqual(asked.slice(2).map((item) => item.folder), ['text_encoders', 'vae']);
+  asked[3].answer({ 'v1.safetensors': { kind: 'Wan 2.2', precision: 'fp16' } });
+  await settle();
+  assert.equal(pillOf(node, 'vae_name'), 'Wan 2.2');
+});
+
+test('the rows of a text encoder or VAE list have the layout of the model rows, with the precision at the right', async () => {
+  const { pack, node, asked } = await waitingKinds();
+  const box = openField(pack, node, 'vae_name');
+  const rows = rowsOf(box);
+  assert.deepEqual(labelsOf(box), ['|', '|', '|', '|'], 'usable before the answer');
+  asked[2].answer();
+  await settle();
+  assert.deepEqual(labelsOf(box), ['Qwen Image / Wan 2.1|fp16', '|', 'SD / SDXL|fp32', '|']);
+  assert.deepEqual(rows.slice(0, 3).map((item) => detailsOf(item).map((part) => part.textContent)), [['Current', 'Qwen Image / Wan 2.1', 'vae'], ['sub'], ['SD / SDXL', 'vae']]);
+  assert.equal(rows[2].attributes['aria-description'], 'SD / SDXL, fp32');
+  assert.ok(rowsOf(box).every((item, index) => item === rows[index]), 'no row is rebuilt');
+  assert.equal(pillOf(node, 'vae_name'), 'Qwen Image / Wan 2.1', 'the field takes the answer too');
+  pack.closePopover();
+  assert.deepEqual(labelsOf(openField(pack, node, 'vae_name'))[2], 'SD / SDXL|fp32', 'the last answer is there at once');
+});
+
+test('a failed request for the kinds leaves the fields and rows as they are', async () => {
+  const { pack, node, asked } = await waitingKinds();
+  const box = openField(pack, node, 'vae_name');
+  asked.forEach(({ fail }) => fail(new Error('offline')));
+  await settle();
+  assert.deepEqual([labelsOf(box), pillOf(node, 'vae_name'), pickOf(node, 'vae_name').title], [['|', '|', '|', '|'], '', 'v1.safetensors']);
+  rowsOf(box)[2].dispatch('click');
+  assert.equal(field(node, 'vae_name').value, 'sdxl.safetensors');
+});
+
+test('closing the list stops its request for the kinds, and removing the node stops them all', async () => {
+  const { pack, node, asked } = await waitingKinds();
+  openField(pack, node, 'vae_name');
+  pack.closePopover();
+  assert.deepEqual(asked.map(({ signal }) => signal.aborted), [false, false, true]);
+  openField(pack, node, 'clip_name');
+  pack.remove(node);
+  assert.deepEqual(asked.map(({ signal }) => signal.aborted), [true, true, true, true]);
+  asked.forEach(({ answer }) => answer());
+  await settle();
+  assert.equal(pillOf(node, 'clip_name'), '');
 });
