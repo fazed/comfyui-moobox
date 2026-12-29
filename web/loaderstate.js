@@ -51,14 +51,6 @@ export function folderView(rows, folder) {
   return [...sorted.map(([name, count]) => ({ type: "folder", name, path: prefix + name, count })), ...files];
 }
 
-export function searchRows(rows, query) {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return rows.filter((row) => {
-    const text = `${row.title} ${slashes(row.path)}`.toLowerCase();
-    return words.every((word) => text.includes(word));
-  });
-}
-
 export function rememberModel(recent, row, limit = 20) {
   return [row, ...recent.filter((item) => item.path !== row.path)].slice(0, limit);
 }

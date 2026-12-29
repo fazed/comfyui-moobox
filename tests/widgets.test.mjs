@@ -78,9 +78,19 @@ async function harness(fetchApi, manager = false, { fit, nodeOutputs = {} } = {}
     removeEventListener: (type, listener) => listeners.delete(listener),
   };
   const window = { innerWidth: 1200, innerHeight: 800 };
+  // Saves an undo step like ComfyUI: when the outermost change ends and something is different.
+  const steps = [];
+  let open = 0;
+  const canvas = {
+    emitBeforeChange() { open++; },
+    emitAfterChange() {
+      const saved = node.widgets.map((widget) => widget.value).join();
+      if (!--open && steps.at(-1) !== saved) steps.push(saved);
+    },
+  };
   const navigator = { copied: [], clipboard: { writeText: async (text) => { navigator.copied.push(text); } } };
   const localStorage = { items: {}, getItem(name) { return this.items[name] ?? null; }, setItem(name, value) { this.items[name] = String(value); } };
-  const context = vm.createContext({ document, window, navigator, localStorage, URL, AbortController, Event, structuredClone, setTimeout, clearTimeout, console });
+  const context = vm.createContext({ document, window, navigator, localStorage, URL, AbortController, Event, structuredClone, setTimeout, clearTimeout, console, Node: { DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4 } });
   const synthetic = (exports) => new vm.SyntheticModule(Object.keys(exports), function () {
     for (const [name, value] of Object.entries(exports)) this.setExport(name, value);
   }, { context });
@@ -91,7 +101,7 @@ async function harness(fetchApi, manager = false, { fit, nodeOutputs = {} } = {}
     initializeImportMeta: (meta) => { meta.url = new URL('../web/widgets.js', import.meta.url).href; },
   });
   const mocks = {
-    '../../scripts/app.js': { app: { registerExtension: (value) => { extension = value; }, nodeOutputs, ui: { settings: { getSettingValue: () => hideWords.value } } } },
+    '../../scripts/app.js': { app: { canvas, registerExtension: (value) => { extension = value; }, nodeOutputs, ui: { settings: { getSettingValue: () => hideWords.value } } } },
     '../../scripts/api.js': { api: { fetchApi: request, apiURL: (path) => path } },
     './bridge.js': {
       managerAvailable: () => probe,
@@ -126,7 +136,7 @@ async function harness(fetchApi, manager = false, { fit, nodeOutputs = {} } = {}
       return widget;
     },
   };
-  return { node, document, navigator, localStorage, extension, loraHandlers, released, hideWords };
+  return { node, document, navigator, localStorage, extension, loraHandlers, released, hideWords, steps };
 }
 
 test('loader factory restores state synchronously and removes selected rows permanently', async () => {
@@ -198,6 +208,7 @@ test('native search sends the chosen family and a family change refreshes the re
   node.widgets.push(family);
   type.prototype.onNodeCreated.call(node);
   const search = find(widget.element, (el) => el.type === 'search');
+  search.focus();
   const results = find(widget.element, (el) => el.className === 'mb-results');
   search.value = 'style'; search.dispatchEvent(new Event('input'));
   await new Promise((resolve) => setTimeout(resolve, 220));
@@ -230,6 +241,7 @@ test('with the manager reachable the search uses it, and the full native search 
   assert.equal(paths.at(-1), '/lm/loras/relative-paths?search=concept&limit=50');
   assert.equal(results.children[0].children[1].textContent, 'manager');
   family.value = 'SDXL';
+  search.focus();
   widget.refreshSearch();
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(paths.at(-1), '/moobox-lora/search?q=concept&family=SDXL');
@@ -650,11 +662,13 @@ function quickPickApi(paths, overrides = {}) {
   };
 }
 
-async function openQuickPick(fetchApi) {
+async function openQuickPick(fetchApi, { family, recent } = {}) {
   const result = await harness(fetchApi, MANAGER);
-  const { node, document, extension } = result;
+  const { node, document, extension, localStorage } = result;
   Object.assign(node, { id: 5, title: 'MooBox LoRA Loader' });
   const { widget } = extension.getCustomWidgets().MOOBOX_LORAS(node, 'loras');
+  if (family) node.widgets.push({ name: 'family', value: family });
+  if (recent) localStorage.items['moobox.quickPick.recent'] = JSON.stringify(recent);
   const anchor = labelled(widget.element, 'Quick Pick from MooBox');
   anchor.click();
   await settle();
@@ -1039,7 +1053,7 @@ test('loader re-renders only rewrite connected trigger nodes when the words chan
 
 test('a sent LoRA code is added at once and then completes its file name and trigger words', async () => {
   let changes = 0;
-  const { node, extension, loraHandlers } = await harness(async (path) => {
+  const { node, extension, loraHandlers, steps } = await harness(async (path) => {
     if (path.includes('/search?q=ink')) return { ok: true, json: async () => ({ names: ['pink.safetensors', 'style\\ink.safetensors'], total: 2 }) };
     if (path.includes('/words?name=style%5Cink.safetensors')) return { ok: true, json: async () => ({ words: ['inked'] }) };
     throw new Error(`unexpected ${path}`);
@@ -1054,6 +1068,7 @@ test('a sent LoRA code is added at once and then completes its file name and tri
   assert.deepEqual(JSON.parse(widget.value).map((entry) => entry.name), ['old.safetensors', 'style/ink']);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(JSON.parse(widget.value)[1], { name: 'style\\ink.safetensors', words: ['inked'], strength: 0.6, clipStrength: 0.6, linked: true, active: true });
+  assert.equal(steps.length, 1);
   handler.applyLoraCode(node, '<lora:ink:0.9>', 'replace');
   assert.deepEqual(JSON.parse(widget.value), [{ name: 'style\\ink.safetensors', words: ['inked'], strength: 0.9, clipStrength: 0.9, linked: true, active: true }]);
   widget.onRemove();
@@ -1268,7 +1283,7 @@ test('a LoRA without words says so and still takes typed words', async () => {
   assert.equal(output(), 'mine');
   assert.equal(find(widget.element, (el) => el.className === 'mb-panel mb-output').hidden, false);
   widget.value = '[]';
-  assert.ok(find(widget.element, (el) => el.textContent === 'Search above and choose a result to add your first LoRA. Its trigger words show up on its card.'));
+  assert.ok(find(widget.element, (el) => el.textContent === 'Search above and choose a result to add your first LoRA. Use the eye button on its card to show its trigger words and switch them on.'));
   assert.equal(find(widget.element, (el) => el.className === 'mb-panel mb-output').hidden, true);
   widget.onRemove();
 });
@@ -1637,6 +1652,230 @@ test('a re-render keeps the focus in the widget, on the same control when it is 
   assert.equal(document.activeElement, labelled(words.element, 'Toggle word one'));
   words.onRemove();
 });
+
+const press = (target, name, type = 'keydown') => target.dispatchEvent(Object.assign(new Event(type), { key: name }));
+
+test('every action in a LoRA node is its own undo step and a held arrow key is one', async () => {
+  const { node, extension, steps } = await harness();
+  const { widget } = extension.getCustomWidgets().MOOBOX_LORAS(node, 'loras');
+  widget.value = JSON.stringify([LORA('a'), LORA('b')]);
+  const root = widget.element;
+  const toggle = labelled(root, 'Enable a');
+  toggle.checked = false;
+  toggle.dispatchEvent(new Event('change'));
+  assert.equal(steps.length, 1);
+  labelled(root, 'Remove b').click();
+  assert.equal(steps.length, 2);
+  assert.equal(JSON.parse(steps[0]).length, 2);
+  const typed = labelled(root, 'Model strength a');
+  typed.value = '0.5';
+  typed.dispatchEvent(new Event('change'));
+  assert.equal(steps.length, 3);
+  for (let index = 0; index < 4; index++) {
+    const strength = labelled(root, 'Model strength a');
+    // A real field holds text.
+    let text = String(strength.value);
+    Object.defineProperty(strength, 'value', { get: () => text, set: (value) => { text = String(value); } });
+    press(strength, 'ArrowUp');
+  }
+  assert.equal(steps.length, 3);
+  press(labelled(root, 'Model strength a'), 'ArrowUp', 'keyup');
+  assert.equal(steps.length, 4);
+  assert.equal(JSON.parse(steps[3])[0].strength, 0.7);
+  widget.onRemove();
+});
+
+test('an invalid strength goes back to the last valid one and the tooltip names the arrow keys', async () => {
+  const { node, extension, steps } = await harness();
+  const { widget } = extension.getCustomWidgets().MOOBOX_LORAS(node, 'loras');
+  widget.value = JSON.stringify([{ ...LORA('a'), strength: 0.8, clipStrength: 0.8 }]);
+  const strength = labelled(widget.element, 'Model strength a');
+  assert.equal(strength.title, 'Model strength a · Up/Down: 0.05');
+  for (const text of ['', 'abc']) {
+    strength.value = text;
+    strength.dispatchEvent(new Event('change'));
+    assert.equal(strength.value, 0.8);
+  }
+  assert.equal(JSON.parse(widget.value)[0].strength, 0.8);
+  assert.equal(steps.length, 0);
+  widget.onRemove();
+});
+
+test('the results close when the focus leaves the search and on Escape, and open again on focus', async () => {
+  const paths = [];
+  const { node, extension } = await harness(async (path) => { paths.push(path); return ok({ names: ['a.safetensors'], total: 1 }); });
+  const { widget } = extension.getCustomWidgets().MOOBOX_LORAS(node, 'loras');
+  const search = find(widget.element, (el) => el.type === 'search');
+  const area = find(widget.element, (el) => el.className === 'mb-search-area');
+  const results = find(widget.element, (el) => el.className === 'mb-results');
+  const leave = (relatedTarget) => area.dispatchEvent(Object.assign(new Event('focusout'), { relatedTarget }));
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 220));
+  await inlineSearch(widget, 'a');
+  assert.equal(loaderStatus(widget), '1 match. Choose a result or press Enter to add it.');
+  leave(results.children[0]);
+  assert.equal(results.children.length, 1);
+  leave(widget.element);
+  assert.equal(results.children.length, 0);
+  assert.equal(loaderStatus(widget), '');
+  // A family chosen meanwhile does not open them over the list.
+  widget.refreshSearch();
+  await settle();
+  assert.equal(results.children.length, 0);
+  search.dispatchEvent(new Event('focus'));
+  await settle();
+  assert.equal(results.children.length, 1);
+  press(search, 'Escape');
+  assert.equal(results.children.length, 0);
+  assert.equal(loaderStatus(widget), '');
+  const asked = paths.length;
+  for (const close of [() => press(search, 'Escape'), () => leave(null), () => widget.onRemove()]) {
+    search.dispatchEvent(new Event('input'));
+    close();
+    await wait();
+    assert.equal(paths.length, asked);
+    assert.equal(results.children.length, 0);
+  }
+});
+
+test('removing the node aborts the search that the focus opened again', async () => {
+  const signals = [];
+  const { node, extension } = await harness((path, { signal }) => { signals.push(signal); return new Promise(() => {}); });
+  const { widget } = extension.getCustomWidgets().MOOBOX_LORAS(node, 'loras');
+  const search = find(widget.element, (el) => el.type === 'search');
+  search.value = 'a';
+  search.dispatchEvent(new Event('focus'));
+  assert.deepEqual(signals.map((signal) => signal.aborted), [false]);
+  widget.onRemove();
+  assert.deepEqual(signals.map((signal) => signal.aborted), [true]);
+});
+
+test('leaving the search keeps a status text that is not about the search', async () => {
+  const { widget, dialog } = await openStacks(stackApi([]));
+  key(labelled(dialog, 'Search Preset Stacks'), 'Enter');
+  await settle();
+  const note = loaderStatus(widget);
+  assert.match(note, /^Skipped 2 LoRAs/);
+  find(widget.element, (el) => el.className === 'mb-search-area').dispatchEvent(Object.assign(new Event('focusout'), { relatedTarget: null }));
+  assert.equal(loaderStatus(widget), note);
+  widget.onRemove();
+});
+
+test('both loaders show the folder of a LoRA on its card', async () => {
+  for (const kind of ['MOOBOX_LORAS', 'MOOBOX_LORATRIGGERS']) {
+    const { node, extension } = await harness();
+    const { widget } = extension.getCustomWidgets()[kind](node, 'loras');
+    widget.value = JSON.stringify([LORA('sdxl/styles/ink.safetensors'), LORA('top.safetensors')]);
+    const folders = [];
+    (function collect(el) { if (el.className === 'mb-muted mb-lora-folder') folders.push(el.textContent); el.children.forEach(collect); })(widget.element);
+    assert.deepEqual(folders, ['sdxl / styles'], kind);
+    widget.onRemove();
+  }
+});
+
+test('a search without matches names the family filter', async () => {
+  const { node, extension } = await harness(async () => ok({ names: [], total: 0 }));
+  const { widget } = extension.getCustomWidgets().MOOBOX_LORAS(node, 'loras');
+  const family = { name: 'family', value: 'Any' };
+  node.widgets.push(family);
+  await inlineSearch(widget, 'x');
+  assert.equal(loaderStatus(widget), 'No matching LoRAs');
+  family.value = 'SDXL';
+  await inlineSearch(widget, 'x');
+  assert.equal(loaderStatus(widget), 'No matches in family SDXL');
+  widget.onRemove();
+});
+
+test('picking a LoRA that is already in the list says so and changes nothing', async () => {
+  const { node, document, extension, steps } = await harness(async () => ok({ names: ['a.safetensors'], total: 1 }));
+  const { widget } = extension.getCustomWidgets().MOOBOX_LORAS(node, 'loras');
+  widget.value = JSON.stringify([LORA('a.safetensors')]);
+  const before = widget.value;
+  (await inlineSearch(widget, 'a'))[0].click();
+  await settle();
+  assert.equal(loaderStatus(widget), 'Already in the list');
+  assert.equal(widget.value, before);
+  assert.equal(steps.length, 0);
+  assert.equal(find(widget.element, (el) => el.className === 'mb-results').children.length, 0);
+  assert.equal(document.activeElement, find(widget.element, (el) => el.type === 'search'));
+  widget.onRemove();
+});
+
+const missing = (widget) => every(widget.element, 'mb-badge mb-stack-missing').map((el) => !el.hidden);
+
+test('a card says missing only when a successful answer leaves its LoRA out, and no longer once the file is back', async () => {
+  for (const type of ['MooBoxLoraLoader', 'MooBoxLoraTriggers']) {
+    const pending = [];
+    const { widget } = await connected({ type, fit: (body) => new Promise((resolve) => { pending.push({ body, resolve }); }) });
+    const reply = async (names) => { pending.at(-1).resolve(answered({ loras: Object.fromEntries(names.map((name) => [name, { family: 'SDXL', size: null, fit: null }])) })); await settle(); };
+    const saved = JSON.stringify([LORA('here'), LORA('gone')]);
+    widget.value = saved;
+    await settle();
+    assert.deepEqual(missing(widget), [false, false], 'not while the answer is pending');
+    await reply(['here']);
+    assert.deepEqual(missing(widget), [false, true]);
+    assert.equal(widget.value, saved);
+    // A LoRA the last answer was not asked for is unknown, not missing.
+    widget.value = JSON.stringify([LORA('here'), LORA('gone'), LORA('new')]);
+    await settle();
+    assert.deepEqual(missing(widget), [false, true, false]);
+    await reply(['here', 'new']);
+    assert.deepEqual(missing(widget), [false, true, false]);
+    const asked = pending.length;
+    widget.element.dispatchEvent(new Event('pointerenter'));
+    await settle();
+    assert.equal(pending.length, asked + 1, 'asked again while a file is missing');
+    await reply(['here', 'gone', 'new']);
+    assert.deepEqual(missing(widget), [false, false, false]);
+    widget.element.dispatchEvent(new Event('pointerenter'));
+    await settle();
+    assert.equal(pending.length, asked + 1);
+    widget.onRemove();
+  }
+});
+
+test('a failed request never marks a LoRA as missing', async () => {
+  for (const fit of [() => ({ ok: false, status: 500 }), () => { throw new Error('offline'); }]) {
+    const { widget, asked } = await connected({ fit });
+    widget.value = JSON.stringify([LORA('a')]);
+    await settle();
+    assert.deepEqual([asked.length, missing(widget)], [1, [false]]);
+    widget.onRemove();
+  }
+});
+
+test('a card with words counts the ones that are on, also while they are hidden', async () => {
+  const { node, extension, hideWords } = await harness(async (path) => ok(path.startsWith('/moobox-lora/words') ? { words: ['late, later'] } : { names: ['sent.safetensors'] }));
+  hideWords.value = true;
+  const { widget } = extension.getCustomWidgets().MOOBOX_LORATRIGGERS(node, 'loras');
+  const counts = () => every(widget.element, 'mb-muted mb-word-count').map((el) => el.textContent);
+  widget.value = JSON.stringify([{ ...STACK[0], name: 'ink' }, { ...STACK[1], name: 'plain', words: [] }]);
+  assert.deepEqual(counts(), ['0/3'], 'no count without words');
+  labelled(widget.element, 'Show trigger words of ink').click();
+  assert.deepEqual(counts(), ['0/3']);
+  labelled(widget.element, 'Toggle word sumi-e of ink').click();
+  assert.deepEqual(counts(), ['1/3']);
+  const group = labelled(widget.element, 'Enable group ink wash, mono of ink');
+  group.checked = true;
+  group.dispatchEvent(new Event('change'));
+  assert.deepEqual(counts(), ['3/3']);
+  labelled(widget.element, 'Add a trigger word to ink').click();
+  labelled(widget.element, 'New trigger word for ink').dispatchEvent(custom('mb-tag', 'mine'));
+  assert.deepEqual(counts(), ['4/4']);
+  labelled(widget.element, 'Remove word mine of ink').click();
+  assert.deepEqual(counts(), ['3/3']);
+  labelled(widget.element, 'Hide trigger words of ink').click();
+  assert.deepEqual(counts(), ['3/3']);
+  widget.applyCode('<lora:sent:1:1>', 'append');
+  assert.deepEqual(counts(), ['3/3']);
+  await settle();
+  assert.deepEqual(counts(), ['3/3', '0/2']);
+  widget.onRemove();
+  const loader = extension.getCustomWidgets().MOOBOX_LORAS(node, 'loras').widget;
+  loader.value = JSON.stringify(STACK);
+  assert.deepEqual(every(loader.element, 'mb-muted mb-word-count'), []);
+  loader.onRemove();
+});
+
 test('a popover opens above its button when it does not fit below and there is more room above', async () => {
   const { node, document, extension } = await harness(async () => ({ ok: false, status: 404 }), MANAGER);
   const { widget } = extension.getCustomWidgets().MOOBOX_LORAS(node, 'loras');
@@ -1685,3 +1924,161 @@ test('the wheel closes a popover except inside it, and its listener goes with th
   assert.deepEqual([wheels.size, document.listeners.size], [0, 0]);
 });
 
+test('the rows of Quick Pick are no Tab stops and leave the focus in the search field', async () => {
+  const { document, widget, dialog } = await openQuickPick(quickPickApi([]));
+  const input = labelled(dialog, 'Search LoRAs');
+  const list = find(dialog, (el) => el.className === 'mb-quick-list');
+  const rows = list.children.filter((el) => el.attributes.role === 'option');
+  assert.deepEqual([list, ...rows].map((el) => el.tabIndex), [-1, -1, -1]);
+  const press = new Event('mousedown', { cancelable: true });
+  rows[1].dispatchEvent(press);
+  assert.equal(press.defaultPrevented, true);
+  key(input, 'ArrowDown');
+  assert.equal(document.activeElement, input);
+  assert.equal(rows[1].attributes['aria-selected'], 'true');
+  rows[1].dispatchEvent(Object.assign(new Event('click'), { shiftKey: true }));
+  await settle();
+  assert.equal(document.body.children.length, 1);
+  assert.equal(JSON.parse(widget.value).length, 1);
+  assert.equal(document.activeElement, input);
+  widget.onRemove();
+});
+
+test('Tab and Shift+Tab stay inside Quick Pick, also when its buttons come and go', async () => {
+  const { document, widget, dialog } = await openQuickPick(quickPickApi([]));
+  const input = labelled(dialog, 'Search LoRAs');
+  const first = labelled(dialog, 'Close Quick Pick');
+  const recent = labelled(dialog, 'Show recently added LoRAs');
+  // Whether the dialog moved the focus itself, and where it is then; else the browser moves it.
+  const tab = (from, shiftKey = false) => {
+    from.focus();
+    const event = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Tab', shiftKey });
+    dialog.dispatchEvent(event);
+    return [event.defaultPrevented, document.activeElement];
+  };
+  // A folder is selected, so the preview has no buttons.
+  assert.deepEqual(tab(recent), [true, first]);
+  assert.deepEqual(tab(first, true), [true, recent]);
+  assert.deepEqual(tab(dialog, true), [true, recent], 'from the dialog itself');
+  assert.deepEqual(tab(input), [false, input]);
+  assert.deepEqual(tab(input, true), [false, input]);
+  key(input, 'ArrowDown');
+  await settle();
+  const last = find(dialog, (el) => el.tagName === 'A');
+  assert.deepEqual(tab(recent), [false, recent]);
+  assert.deepEqual(tab(last), [true, first]);
+  assert.deepEqual(tab(first, true), [true, last]);
+  // The Preset Stacks tab hides the view buttons, and without stacks the search field is the last control.
+  find(dialog, (el) => el.textContent === 'Preset Stacks').click();
+  await settle();
+  assert.deepEqual(tab(input), [true, first]);
+  assert.deepEqual(tab(first, true), [true, input]);
+  widget.onRemove();
+});
+
+const lora = (path, model_name) => ({ relative_path: path, model_name });
+const FAMILIES = { count: 4, items: [lora('top.safetensors', 'Top')], folders: {
+  mixed: { count: 2, items: [lora('mixed/anima.safetensors', 'Soft light'), lora('mixed/sdxl.safetensors', 'Soft SDXL')], folders: {} },
+  sdxl: { count: 1, items: [lora('sdxl/other.safetensors', 'Other')], folders: {} },
+} };
+// The names come from ComfyUI in pages, with the separator of the system.
+const familyApi = (paths, names) => {
+  const other = quickPickApi(paths, { '/lm/loras/folder-index': ok({ success: true, root: FAMILIES }), '/lm/recipes': ok({ items: [] }) });
+  return async (path, options) => {
+    if (!path.startsWith('/moobox-lora/search?q=&family=')) return other(path, options);
+    paths.push(path);
+    const offset = Number(new URL(path, 'http://local').searchParams.get('offset') ?? 0);
+    return ok({ names: names.slice(offset, offset + 1), total: names.length });
+  };
+};
+const typeIn = async (input, text) => {
+  input.value = text;
+  input.dispatchEvent(new Event('input'));
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  await settle();
+};
+
+test('Quick Pick shows only LoRAs of the family of its node in folders, flat view, search and Recent', async () => {
+  const paths = [];
+  const recent = [{ type: 'lora', path: 'sdxl/other.safetensors', title: 'Other' }, { type: 'lora', path: 'mixed/anima.safetensors', title: 'Soft light' }];
+  const { widget, dialog } = await openQuickPick(familyApi(paths, ['top.safetensors', 'mixed\\anima.safetensors']), { family: 'Anima', recent });
+  const status = find(dialog, (el) => el.attributes.role === 'status');
+  const empty = () => find(dialog, (el) => el.className === 'mb-empty')?.textContent;
+  const subtitle = () => find(dialog, (el) => el.textContent?.startsWith('Add to ')).textContent;
+  assert.deepEqual(paths.filter((path) => path.includes('family')), ['/moobox-lora/search?q=&family=Anima', '/moobox-lora/search?q=&family=Anima&offset=1']);
+  assert.equal(subtitle(), 'Add to MooBox LoRA Loader (#5) · Family: Anima');
+  assert.deepEqual(rowLabels(dialog), ['Open folder mixed, 1 LoRA', 'Add top.safetensors']);
+  assert.equal(status.textContent, '2 LoRAs in this folder');
+  const input = labelled(dialog, 'Search LoRAs');
+  key(input, 'ArrowRight');
+  assert.deepEqual(rowLabels(dialog), ['Add mixed/anima.safetensors']);
+  await typeIn(input, 'soft');
+  assert.deepEqual(rowLabels(dialog), ['Add mixed/anima.safetensors'], 'the model name counts too');
+  await typeIn(input, 'other');
+  assert.deepEqual([rowLabels(dialog), empty()], [[], 'No matches in family Anima']);
+  await typeIn(input, '');
+  labelled(dialog, 'Flat view').click();
+  assert.deepEqual(rowLabels(dialog), ['Add top.safetensors', 'Add mixed/anima.safetensors']);
+  labelled(dialog, 'Show recently added LoRAs').click();
+  assert.deepEqual(rowLabels(dialog), ['Add mixed/anima.safetensors']);
+  assert.equal(paths.some((path) => path.startsWith('/lm/loras/relative-paths')), false);
+  find(dialog, (el) => el.textContent === 'Recipes').click();
+  assert.equal(subtitle(), 'Add to MooBox LoRA Loader (#5)');
+  // Back before the recipes came: their request does not keep the list on Searching….
+  find(dialog, (el) => el.textContent === 'LoRAs').click();
+  labelled(dialog, 'Show recently added LoRAs').click();
+  assert.equal(status.textContent, '2 results');
+  widget.onRemove();
+});
+
+test('Quick Pick names the family when it has no LoRAs and when its list cannot be read', async () => {
+  const none = await openQuickPick(familyApi([], []), { family: 'Krea 2' });
+  assert.equal(find(none.dialog, (el) => el.className === 'mb-empty').textContent, 'No LoRAs in family Krea 2 here.');
+  none.widget.onRemove();
+  const failed = await openQuickPick(quickPickApi([], { '/moobox-lora/search': { ok: false, status: 500 } }), { family: 'Krea 2' });
+  assert.deepEqual(rowLabels(failed.dialog), []);
+  assert.equal(find(failed.dialog, (el) => el.className === 'mb-empty').textContent, 'The LoRAs of family Krea 2 are unavailable.');
+  failed.widget.onRemove();
+});
+
+test('with family on Any Quick Pick asks for no family and shows none', async () => {
+  const paths = [];
+  const { widget, dialog } = await openQuickPick(quickPickApi(paths), { family: 'Any' });
+  assert.equal(paths.some((path) => path.startsWith('/moobox-lora/search')), false);
+  assert.ok(find(dialog, (el) => el.textContent === 'Add to MooBox LoRA Loader (#5)'));
+  widget.onRemove();
+});
+
+test('the focus stays in Quick Pick when the pointer selects another row', async () => {
+  const { document, widget, dialog } = await openQuickPick(familyApi([], ['top.safetensors', 'mixed/anima.safetensors']), { family: 'Anima' });
+  labelled(dialog, 'Flat view').click();
+  await settle();
+  const input = labelled(dialog, 'Search LoRAs');
+  const preview = find(dialog, (el) => el.className === 'mb-quick-preview');
+  const row = (index) => find(dialog, (el) => el.className === 'mb-quick-list').children.filter((el) => el.attributes.role === 'option')[index];
+  const over = (index) => row(index).dispatchEvent(new Event('pointermove'));
+  for (const text of ['Add', 'Add, keep open', 'Full details']) {
+    const control = () => find(preview, (el) => el.dataset.focus === text);
+    const before = control();
+    before.focus();
+    over(row(0).attributes['aria-selected'] === 'true' ? 1 : 0);
+    assert.notEqual(control(), before);
+    assert.equal(document.activeElement, control(), `${text}, while the details load`);
+    await settle();
+    assert.equal(document.activeElement, control(), `${text}, with the details`);
+  }
+  // A folder has no such control.
+  labelled(dialog, 'Folder view').click();
+  key(input, 'ArrowDown');
+  await settle();
+  find(preview, (el) => el.dataset.focus === 'Add').focus();
+  over(0);
+  assert.equal(document.activeElement, input);
+  // A focus outside the panel is left alone.
+  const recent = labelled(dialog, 'Show recently added LoRAs');
+  recent.focus();
+  over(1);
+  await settle();
+  assert.equal(document.activeElement, recent);
+  widget.onRemove();
+});

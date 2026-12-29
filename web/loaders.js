@@ -3,9 +3,9 @@ import { api } from "../../scripts/api.js";
 import { managerAvailable, managerFound } from "./bridge.js";
 import { glyph } from "./icons.js";
 import { followButtonSetting, openManagerLink } from "./launcher.js";
-import { comboOptions, entryLabel, folderView, libraryFile, matchNames, missingReason, modelEntry, modelNotes, modelRows, recentRows, rememberModel, searchRows, sizeBadge } from "./loaderstate.js";
+import { comboOptions, entryLabel, folderView, libraryFile, matchNames, missingReason, modelEntry, modelNotes, modelRows, recentRows, rememberModel, sizeBadge } from "./loaderstate.js";
 import { managerAppUrl } from "./modernui.js";
-import { blurred, hidden, levelOf, parentFolder } from "./state.js";
+import { blurred, hidden, levelOf, parentFolder, searchRows } from "./state.js";
 import { addWidget, button, closePopover, content, element, json, keepFocus, keepTab, openPopover, readContent } from "./widgets.js";
 import "./styles.js";
 

@@ -61,11 +61,14 @@ function stackWidget(node, name) {
     withStack(state.id, (stack) => { status = libraryStatus(state, stack); render(); });
   };
 
+  // One undo step: ComfyUI's undo listens to the canvas events.
   const replace = (snapshot) => {
     node.graph?.beforeChange?.();
+    app.canvas.emitBeforeChange();
     widget.value = JSON.stringify(snapshot);
     widget.callback?.(widget.value);
     node.graph?.afterChange?.();
+    app.canvas.emitAfterChange();
     node.setDirtyCanvas?.(true, true);
   };
 
@@ -161,7 +164,7 @@ function stackWidget(node, name) {
       const nameEl = element("span", "mb-name", lora);
       nameEl.title = entry.name;
       const details = element("div", "mb-lora-details");
-      details.append(sizes[index]);
+      details.append(sizes[index].el);
       if (folder) details.append(element("span", "mb-muted mb-lora-folder", folder));
       label.append(nameEl, details);
       const strength = element("span", "mb-stack-strength", strengthText(entry));

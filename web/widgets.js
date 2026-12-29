@@ -7,7 +7,7 @@ import { managerAvailable, managerFound, registerLoraHandler } from "./bridge.js
 import { glyph } from "./icons.js";
 import { followButtonSetting } from "./launcher.js";
 import { STACK_MODES, skippedNote, stackRows } from "./stackstate.js";
-import { activeWords, addLora, addWords, allWords, blockGroups, blurred, filterCount, filterLabel, folderRows, hidden, indexItems, infoTabs, levelOf, libraryRows, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, nsfwLevels, nsfwPolicy, parentFolder, pickerRows, pickLora, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, sfwIndex, splitWords, triggerOutput } from "./state.js";
+import { activeWords, addLora, addWords, allWords, blockGroups, blurred, filterCount, filterIndex, filterLabel, folderRows, hidden, indexItems, infoTabs, levelOf, libraryRows, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, nsfwLevels, nsfwPolicy, parentFolder, pathKey, pickerRows, pickLora, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, searchRows, sfwIndex, splitWords, triggerOutput } from "./state.js";
 import "./styles.js";
 import { closeEditor, textField } from "./textfield.js";
 
@@ -69,21 +69,26 @@ function managerLink(name, text = "Manager") {
   followButtonSetting(link, () => { closePopover(); quickPick?.close(); });
   link.title = name ? `Open ${name} in MooBox` : "Open MooBox";
   link.setAttribute("aria-label", link.title);
+  link.dataset.focus = text;
   link.addEventListener("click", (event) => event.stopPropagation());
   return link;
 }
+
+// Set while an arrow key changes a number: ComfyUI saves the undo step when the key comes up, so a held key is one step.
+let stepping = false;
 
 function number(value, title, action) {
   const input = element("input", "mb-input mb-number");
   input.type = "text";
   input.inputMode = "decimal";
   input.value = value;
-  input.title = title;
+  input.title = `${title} · Up/Down: 0.05`;
   input.setAttribute("aria-label", title);
   input.dataset.focus = title;
   input.addEventListener("change", () => {
     const parsed = Number(input.value.replace(",", "."));
     if (input.value.trim() !== "" && Number.isFinite(parsed)) action(parsed);
+    else input.value = value;
   });
   input.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -91,15 +96,26 @@ function number(value, title, action) {
     const parsed = Number(input.value.replace(",", ".")) || 0;
     const next = Math.round((parsed + (event.key === "ArrowUp" ? 0.05 : -0.05)) * 100) / 100;
     input.value = next;
+    stepping = true;
     input.dispatchEvent(new Event("change"));
+    stepping = false;
+  });
+  // The change rebuilt the list; the key comes up in the new field, which took over the focus.
+  input.addEventListener("keyup", (event) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    app.canvas.emitBeforeChange();
+    app.canvas.emitAfterChange();
   });
   return input;
 }
 
+// One undo step: ComfyUI's undo listens to the canvas events.
 function change(node, widget, value) {
   node.graph?.beforeChange?.();
+  if (!stepping) app.canvas.emitBeforeChange();
   widget.value = JSON.stringify(value);
   node.graph?.afterChange?.();
+  if (!stepping) app.canvas.emitAfterChange();
   node.graph?.setDirtyCanvas(true, true);
 }
 
@@ -492,6 +508,23 @@ async function comfyName(sent, signal) {
   return data.names.find((item) => sameLora(item, sent)) ?? sent;
 }
 
+const nodeFamily = (node) => node.widgets?.find((item) => item.name === "family")?.value ?? "Any";
+
+// The search in ComfyUI's own LoRA list, 50 names at a time; the server reads the family from the files.
+const nativeSearch = (query, family, offset = 0, ranked = "") =>
+  `/moobox-lora/search?q=${encodeURIComponent(query)}${family === "Any" ? "" : `&family=${encodeURIComponent(family)}`}${ranked}${offset ? `&offset=${offset}` : ""}`;
+
+async function familyLoras(family, signal) {
+  const paths = new Set();
+  for (let offset = 0, total = 1; offset < total;) {
+    const data = await json(nativeSearch("", family, offset), { signal });
+    data.names.forEach((name) => paths.add(pathKey(name)));
+    offset += data.names.length;
+    total = data.total;
+  }
+  return paths;
+}
+
 const RECENT_KEY = "moobox.quickPick.recent";
 const STACKS = "Preset Stacks";
 const HINTS = {
@@ -523,6 +556,9 @@ function writeRecent(recent) {
 function openQuickPick(node, widget, anchor) {
   closePopover();
   quickPick?.close();
+  const family = nodeFamily(node);
+  // The paths of the LoRAs of that family, once they are known; not used with Any.
+  let members;
   let tab = "LoRAs", view = "folders", folder = "", filtered = false, recentOnly = false, closed = false;
   let found = [], recipes = [], stacks = [], stackMode = "append", recent = readRecent(), library, libraryError = false, listError = false, loading = false;
   let rows = [], rowElements = [], highlighted = 0, activeFilters = 0, timer, search, loads, detail, adding;
@@ -533,7 +569,8 @@ function openQuickPick(node, widget, anchor) {
   dialog.tabIndex = -1;
   const title = element("strong", "mb-quick-title");
   const heading = element("div", "mb-identity");
-  heading.append(title, element("span", "mb-muted", `Add to ${node.title || "MooBox LoRA Loader"} (#${node.id})`));
+  const target = element("span", "mb-muted");
+  heading.append(title, target);
   const closeButton = button("", "Close Quick Pick", () => { close(); anchor.focus(); }, "ghost");
   closeButton.classList.add("mb-icon");
   closeButton.append(glyph("close"));
@@ -562,6 +599,8 @@ function openQuickPick(node, widget, anchor) {
   tools.append(input, options);
   const list = element("div", "mb-quick-list");
   list.setAttribute("role", "listbox");
+  // Without this the browser makes a scrolling list a Tab stop of its own.
+  list.tabIndex = -1;
   const preview = element("aside", "mb-quick-preview");
   const body = element("div", "mb-quick-body");
   body.append(list, preview);
@@ -592,14 +631,17 @@ function openQuickPick(node, widget, anchor) {
   const currentRows = () => {
     if (tab === "Recipes") return recipes;
     if (tab === STACKS) return stacks.filter((row) => row.name.toLowerCase().includes(query().toLowerCase()));
-    if (recentOnly) return recent.filter((row) => shown(row) && `${row.title} ${row.path}`.toLowerCase().includes(query().toLowerCase()));
+    if (recentOnly) return recent.filter((row) => shown(row) && (family === "Any" || members?.has(pathKey(row.path))) && `${row.title} ${row.path}`.toLowerCase().includes(query().toLowerCase()));
     if (browsing()) return (library && folderRows(tree(), folder)) || [];
+    // MooBox returns at most 60 matches, so a family filter searches the whole library here instead.
+    if (family !== "Any") return library ? searchRows(libraryRows(indexItems(tree())), query()) : [];
     return found.filter(shown);
   };
 
   const summary = () => {
     if (tab === "Recipes") return loading ? "Loading…" : listError ? "Recipes unavailable" : plural(rows.length, "recipe");
     if (tab === STACKS) return loading ? "Loading…" : listError ? "Preset Stacks unavailable" : plural(rows.length, "Preset Stack");
+    if (family !== "Any" && !library) return libraryError ? "LoRAs unavailable" : "Loading…";
     if (recentOnly) return plural(rows.length, "recently added LoRA");
     if (browsing()) return libraryError ? "Folder view unavailable" : !library ? "Loading folders…"
       : `${plural(rows.reduce((sum, row) => sum + (row.type === "folder" ? row.count : 1), 0), "LoRA")} in this folder`;
@@ -687,6 +729,9 @@ function openQuickPick(node, widget, anchor) {
   const rowElement = (row, index) => {
     const choice = element("button", `mb-btn mb-quick-row mb-quick-${row.type}`);
     choice.type = "button";
+    // The arrow keys in the search field walk the rows, so Tab skips them and a press leaves the focus there.
+    choice.tabIndex = -1;
+    choice.addEventListener("mousedown", (event) => event.preventDefault());
     choice.setAttribute("role", "option");
     choice.setAttribute("aria-selected", String(index === highlighted));
     if (index === highlighted) choice.classList.add("mb-selected");
@@ -721,6 +766,8 @@ function openQuickPick(node, widget, anchor) {
   const emptyText = () => {
     if (tab === "Recipes") return loading ? "Loading…" : listError ? "Recipes unavailable" : query() ? "No recipes match this search." : "No recipes yet.";
     if (tab === STACKS) return loading ? "Loading…" : listError ? "Preset Stacks unavailable" : query() ? "No Preset Stacks match this search." : "No Preset Stacks yet. Make one in MooBox LM.";
+    if (family !== "Any" && !library) return libraryError ? `The LoRAs of family ${family} are unavailable.` : "Loading…";
+    if (family !== "Any" && (!recentOnly || recent.length)) return query() ? `No matches in family ${family}` : `No LoRAs in family ${family} here.`;
     if (recentOnly) return "No recently added LoRAs yet. Add one from Quick Pick to build the list.";
     if (browsing()) return libraryError ? "Folder view unavailable. Use the Flat view." : !library ? "Loading folders…" : "This folder is empty.";
     return loading ? "Searching…" : listError ? "Search unavailable" : "No matching LoRAs";
@@ -776,13 +823,16 @@ function openQuickPick(node, widget, anchor) {
     }
     setMode(stackMode);
     const apply = element("div", "mb-quick-actions");
-    apply.append(button("Apply", `Apply ${row.name}`, () => activate(row)));
+    const applyButton = button("Apply", `Apply ${row.name}`, () => activate(row));
+    applyButton.dataset.focus = "Apply";
+    apply.append(applyButton);
     preview.append(element("span", "mb-name", row.name), element("span", "mb-muted", row.detail));
     if (row.missing) preview.append(element("span", "mb-badge mb-quick-warning", `${plural(row.missing, "LoRA")} missing, skipped`));
     preview.append(infoSection("Mode", modes, warning, help), apply);
   };
 
-  const renderPreview = () => {
+  const renderPreview = () => keepFocus(preview, buildPreview, input);
+  const buildPreview = () => {
     detail?.abort();
     const row = rows[highlighted];
     preview.replaceChildren();
@@ -794,11 +844,13 @@ function openQuickPick(node, widget, anchor) {
       detail = new AbortController();
       const { signal } = detail;
       const buttons = actions((keepOpen) => activate(row, keepOpen), "Add", "Add, keep open");
-      preview.append(element("span", "mb-muted", "Loading details…"));
+      const link = managerLink(row.path, "Full details");
+      preview.append(element("span", "mb-muted", "Loading details…"), buttons, link);
+      const fill = (...parts) => { if (!signal.aborted) keepFocus(preview, () => preview.replaceChildren(...parts), input); };
       json(`/lm/loras/details?name=${encodeURIComponent(stem(row.path))}`, { signal }).then((data) => {
-        if (!signal.aborted) preview.replaceChildren(...overviewPanel(loraDetails(data.metadata, row.path), row.path, status), buttons, managerLink(row.path, "Full details"));
+        fill(...overviewPanel(loraDetails(data.metadata, row.path), row.path, status), buttons, link);
       }, () => {
-        if (!signal.aborted) preview.replaceChildren(element("span", "mb-name", row.title), element("span", "mb-muted", "Details unavailable"), buttons);
+        fill(element("span", "mb-name", row.title), element("span", "mb-muted", "Details unavailable"), buttons);
       });
     }
   };
@@ -836,9 +888,12 @@ function openQuickPick(node, widget, anchor) {
     const { signal } = search;
     const current = tab;
     const text = encodeURIComponent(query());
-    loading = true;
+    // With a family the list searches the library itself.
+    loading = tab !== "LoRAs" || family === "Any";
     listError = false;
+    if (!loading) highlighted = 0;
     renderList();
+    if (!loading) return;
     try {
       // The Preset Stacks are listed once per opening of their tab and searched in the list.
       const data = await json(current === "Recipes" ? `/lm/recipes?page=1&page_size=30&sort_by=date&search=${text}`
@@ -870,9 +925,11 @@ function openQuickPick(node, widget, anchor) {
       renderList();
     }, () => {});
     try {
-      const data = await json(`/lm/loras/folder-index${filtered ? "?use_active_filters=true" : ""}`, { signal });
+      const [data, paths] = await Promise.all([json(`/lm/loras/folder-index${filtered ? "?use_active_filters=true" : ""}`, { signal }),
+        family === "Any" ? undefined : members ?? familyLoras(family, signal)]);
       if (signal.aborted) return;
-      library = data.root;
+      members = paths;
+      library = paths ? filterIndex(data.root, (item) => paths.has(pathKey(item.relative_path))) : data.root;
     } catch {
       if (signal.aborted) return;
       libraryError = true;
@@ -883,6 +940,7 @@ function openQuickPick(node, widget, anchor) {
   const setTab = (name) => {
     tab = name;
     title.textContent = TAB_TITLES[name];
+    target.textContent = `Add to ${node.title || "MooBox LoRA Loader"} (#${node.id})${name === "LoRAs" && family !== "Any" ? ` · Family: ${family}` : ""}`;
     dialog.setAttribute("aria-label", title.textContent);
     for (const choice of tabs.children) choice.setAttribute("aria-selected", String(choice.textContent === name));
     options.hidden = name !== "LoRAs";
@@ -924,6 +982,7 @@ function openQuickPick(node, widget, anchor) {
   dialog.addEventListener("keydown", (event) => {
     event.stopPropagation();
     if (event.key === "Escape") { event.preventDefault(); close(); anchor.focus(); }
+    keepTab(dialog, event);
   });
   backdrop.addEventListener("pointerdown", (event) => {
     if (event.target === backdrop) close();
@@ -968,7 +1027,7 @@ function loaderWidget(node, name, triggers = false) {
   const copied = element("span", "mb-muted");
   copied.setAttribute("role", "status");
   if (triggers) root.append(output);
-  let timer, controller, disposed = false, selecting = false;
+  let timer, controller, disposed = false, selecting = false, searching = false;
   let widget, synced, adding, wordInput, rendering = false;
   let selected = 0;
   let dragFrom = -1;
@@ -983,14 +1042,17 @@ function loaderWidget(node, name, triggers = false) {
     selecting = true;
     status.textContent = "Adding LoRA…";
     try {
-      const words = await loraWords(name);
-      if (disposed) return;
-      const entry = { name, strength: 1, clipStrength: 1, linked: true, active: true, words };
-      change(node, widget, addLora(JSON.parse(widget.value), entry));
+      const listed = JSON.parse(widget.value).some((entry) => entry.name === name);
+      if (!listed) {
+        const words = await loraWords(name);
+        if (disposed) return;
+        const entry = { name, strength: 1, clipStrength: 1, linked: true, active: true, words };
+        change(node, widget, addLora(JSON.parse(widget.value), entry));
+      }
       search.value = "";
-      results.replaceChildren();
-      status.textContent = "";
       search.focus();
+      results.replaceChildren();
+      status.textContent = listed ? "Already in the list" : "";
     } catch (error) {
       if (!disposed) status.textContent = `Could not add LoRA: ${error.message}`;
     } finally {
@@ -1124,7 +1186,7 @@ function loaderWidget(node, name, triggers = false) {
     if (!entries.length) {
       const empty = element("div", "mb-empty");
       empty.append(element("strong", "", "Build your LoRA list"), element("span", "", triggers
-        ? "Search above and choose a result to add your first LoRA. Its trigger words show up on its card."
+        ? "Search above and choose a result to add your first LoRA. Use the eye button on its card to show its trigger words and switch them on."
         : "Search above and choose a result to add your first LoRA."));
       list.append(empty);
     }
@@ -1189,7 +1251,7 @@ function loaderWidget(node, name, triggers = false) {
       label.title = entry.name;
       const identity = element("div", "mb-identity");
       const details = element("div", "mb-lora-details");
-      details.append(sizes[index]);
+      details.append(sizes[index].el, sizes[index].missing);
       identity.append(label, details);
       const hover = triggers ? element("img", "mb-thumb mb-lora-thumb") : label;
       hover.addEventListener("pointerenter", () => showPreview(hover, entry.name));
@@ -1201,8 +1263,8 @@ function loaderWidget(node, name, triggers = false) {
         hover.addEventListener("error", () => { noPreview.add(entry.name); hover.hidden = true; });
         hover.classList.toggle("mb-mature", loraBlur(entry.name));
         hover.src = previewUrl(entry.name);
-        if (folder) details.append(element("span", "mb-muted mb-lora-folder", folder));
       }
+      if (folder) details.append(element("span", "mb-muted mb-lora-folder", folder));
 
       const settings = button("", `${open ? "Hide" : "Show"} link and CLIP settings for ${entry.name}`, () => {
         if (expanded.has(entry.name)) expanded.delete(entry.name); else expanded.add(entry.name);
@@ -1219,6 +1281,9 @@ function loaderWidget(node, name, triggers = false) {
       wordsToggle.dataset.focus = `words ${entry.name}`;
       wordsToggle.append(glyph(wordsShown ? "eye" : "eyeoff"));
       wordsToggle.setAttribute("aria-pressed", String(!wordsShown));
+      const words = triggers ? loraSelection(entry, defaultActive).groups.filter((group) => group.present).flatMap((group) => group.items.map((item) => group.active && item.active)) : [];
+      const wordCount = element("span", "mb-muted mb-word-count", `${words.filter(Boolean).length}/${words.length}`);
+      wordCount.title = "Trigger words switched on";
       const remove = button("", `Remove ${entry.name}`, () => change(node, widget, JSON.parse(widget.value).filter((item) => item.name !== entry.name)), "ghost");
       remove.classList.add("mb-icon");
       remove.append(glyph("trash"));
@@ -1226,7 +1291,7 @@ function loaderWidget(node, name, triggers = false) {
       const row = element("div", "mb-card-head");
       row.append(handle, order, toggle(entry.active !== false, `Enable ${entry.name}`, (active) => update({ active })), ...(triggers ? [hover] : []), identity,
         number(entry.strength, `Model strength ${entry.name}`, (strength) => update({ strength, ...(linked ? { clipStrength: strength } : {}) })),
-        settings, ...(triggers ? [wordsToggle] : []));
+        settings, ...(words.length ? [wordCount] : []), ...(triggers ? [wordsToggle] : []));
       if (managerFound()) {
         const info = button("", `Show details for ${entry.name}`, () => showInfo(info, entry), "ghost");
         info.classList.add("mb-icon");
@@ -1292,8 +1357,16 @@ function loaderWidget(node, name, triggers = false) {
   });
   // The thumbnails of the cards blur once the manager's levels are known.
   readContent("loras").then((known) => { if (known.policy.blur && !disposed) render(JSON.parse(widget.value)); });
-  search.addEventListener("focus", () => { readContent("loras", true); fits.refresh(); });
+  // Status texts that are not about the search, such as the skipped LoRAs of a Preset Stack, stay.
+  const closeResults = () => {
+    clearTimeout(timer);
+    controller?.abort();
+    results.replaceChildren();
+    if (searching) status.textContent = "";
+    searching = false;
+  };
   const runSearch = async () => {
+    searching = true;
     controller?.abort();
     controller = new AbortController();
     const request = controller;
@@ -1302,7 +1375,7 @@ function loaderWidget(node, name, triggers = false) {
     if (!query) { status.textContent = ""; return; }
     status.textContent = "Searching…";
     try {
-      const family = node.widgets?.find((item) => item.name === "family")?.value ?? "Any";
+      const family = nodeFamily(node);
       // MooBox returns at most 50 matches, so a family filter searches the full list here instead.
       const native = !managerFound() || family !== "Any";
       selected = 0;
@@ -1313,7 +1386,7 @@ function loaderWidget(node, name, triggers = false) {
       let labelled = Promise.resolve();
       do {
         const data = await json(native
-          ? `/moobox-lora/search?q=${encodeURIComponent(query)}${family === "Any" ? "" : `&family=${encodeURIComponent(family)}`}${ranked}${offset ? `&offset=${offset}` : ""}`
+          ? nativeSearch(query, family, offset, ranked)
           : `/lm/loras/relative-paths?search=${encodeURIComponent(query)}&limit=50`, { signal: request.signal });
         const { policy, levels } = await known;
         if (disposed || request.signal.aborted || query !== search.value.trim()) return;
@@ -1333,14 +1406,23 @@ function loaderWidget(node, name, triggers = false) {
         more = native && names.length > 0 && offset < data.total;
         const count = results.children.length;
         status.textContent = more ? `Showing ${offset} of ${data.total}…`
-          : !count ? "No matching LoRAs"
+          : !count ? (family === "Any" ? "No matching LoRAs" : `No matches in family ${family}`)
           : `${native ? `${count} ${count === 1 ? "match" : "matches"}. ` : ""}Choose a result or press Enter to add it.`;
       } while (more);
     } catch (error) {
       if (!disposed && error.name !== "AbortError") status.textContent = "Search unavailable. Try again.";
     }
   };
+  search.addEventListener("focus", () => {
+    readContent("loras", true);
+    fits.refresh();
+    if (search.value.trim() && !results.children.length) runSearch();
+  });
+  searchArea.addEventListener("focusout", (event) => { if (!searchArea.contains(event.relatedTarget)) closeResults(); });
+  // A press on a result or the scrollbar of the results leaves the focus in the search field.
+  results.addEventListener("mousedown", (event) => event.preventDefault());
   search.addEventListener("input", () => {
+    searching = true;
     controller?.abort();
     results.replaceChildren();
     clearTimeout(timer);
@@ -1348,7 +1430,7 @@ function loaderWidget(node, name, triggers = false) {
   });
   search.addEventListener("keydown", (event) => {
     const choices = [...results.children];
-    if (event.key === "Escape") { controller?.abort(); results.replaceChildren(); return; }
+    if (event.key === "Escape") { closeResults(); return; }
     if (!choices.length) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault(); event.stopPropagation();
@@ -1370,7 +1452,12 @@ function loaderWidget(node, name, triggers = false) {
     if (wordInput) release(wordInput);
     return removed?.apply(this, arguments);
   };
-  widget.refreshSearch = () => { clearTimeout(timer); runSearch(); };
+  // Results that were closed are searched again, with the family of that moment, when the field gets the focus.
+  widget.refreshSearch = () => {
+    if (!searchArea.contains(document.activeElement)) return;
+    clearTimeout(timer);
+    runSearch();
+  };
   // Send to ComfyUI and Preset Stacks from Quick Pick: one undoable change, then the new entries get ComfyUI's file name and their words.
   widget.applyCode = (code, mode, note = "") => {
     const before = JSON.parse(widget.value);
@@ -1381,6 +1468,7 @@ function loaderWidget(node, name, triggers = false) {
   };
   widget.refreshWords = () => render(JSON.parse(widget.value));
   // Sent LoRAs are added at once under MooBox's name; this swaps in ComfyUI's file name and reads their trigger words.
+  // It belongs to the step that added them, so it is not an undo step of its own.
   widget.completeSent = async (sentNames) => {
     for (const sent of sentNames) {
       let name = sent, words = [];
@@ -1391,7 +1479,8 @@ function loaderWidget(node, name, triggers = false) {
         if (!disposed) status.textContent = `Could not complete ${sent}: ${error.message}`;
       }
       if (disposed) return;
-      change(node, widget, JSON.parse(widget.value).map((entry) => entry.name === sent ? { ...entry, name, words } : entry));
+      widget.value = JSON.stringify(JSON.parse(widget.value).map((entry) => entry.name === sent ? { ...entry, name, words } : entry));
+      node.graph?.setDirtyCanvas(true, true);
     }
   };
   return result;

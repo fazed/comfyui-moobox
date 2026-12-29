@@ -89,6 +89,8 @@
 .mb-quick-nav > .mb-btn { min-height: 26px; padding: 2px 6px; }
 .mb-quick-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; justify-content: stretch; gap: 1px 10px; width: 100%; padding: 6px 8px; border-color: transparent; text-align: left; }
 .mb-quick-row.mb-selected { background: color-mix(in srgb, var(--mb-accent) 14%, transparent); border-color: color-mix(in srgb, var(--mb-accent) 50%, transparent); }
+/* The pointer moves the selection, so a row it only rests on does not look selected as well. */
+.mb-quick-list .mb-quick-row:not(.mb-selected):hover { background: transparent; border-color: transparent; }
 .mb-quick-folder { display: flex; justify-content: flex-start; }
 .mb-quick-folder > .mb-quick-name { flex: 1; }
 .mb-quick-recipe { grid-template-columns: 40px minmax(0, 1fr); }

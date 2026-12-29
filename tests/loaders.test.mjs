@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import * as loaderstate from '../web/loaderstate.js';
 import * as state from '../web/state.js';
 import { createDocument, find, text } from './dom_support.mjs';
-import { CHECKPOINT_ENTRY, comboName, comboOptions, entryLabel, folderView, libraryFile, matchNames, missingReason, modelEntry, modelNotes, modelRows, recentRows, rememberModel, searchRows, sizeBadge } from '../web/loaderstate.js';
+import { CHECKPOINT_ENTRY, comboName, comboOptions, entryLabel, folderView, libraryFile, matchNames, missingReason, modelEntry, modelNotes, modelRows, recentRows, rememberModel, sizeBadge } from '../web/loaderstate.js';
 
 const names = ['flat.safetensors', 'Family\\one\\Alpha.safetensors', 'Family\\one\\Beta.safetensors', 'Family\\two\\Gamma.safetensors', 'SDXL/Pony.ckpt'];
 
@@ -55,7 +55,7 @@ test('folder view lists subfolders with counts, then the models of the folder', 
 
 test('search and recent picks', () => {
   const rows = [row('Family/one', 'Alpha'), row('SDXL', 'Pony')];
-  assert.deepEqual(searchRows(rows, 'sdxl pon').map((item) => item.title), ['Pony']);
+  assert.deepEqual(state.searchRows(rows, 'sdxl pon').map((item) => item.title), ['Pony']);
   let recent = rememberModel([], rows[0]);
   recent = rememberModel(recent, rows[1]);
   recent = rememberModel(recent, rows[0]);

@@ -35,6 +35,13 @@ export function fitLabels(node, names) {
     el.hidden = true;
     return el;
   };
+  const missingBadge = () => {
+    const el = document.createElement("span");
+    el.className = "mb-badge mb-stack-missing";
+    el.textContent = "missing";
+    el.title = "ComfyUI finds no single LoRA file for this name: put the file back, or remove this card and add the LoRA again.";
+    return el;
+  };
   const autoRemap = () => node.widgets?.find((item) => item.name === "auto_remap")?.value ?? true;
   const ask = async (list, signal) => {
     const response = await api.fetchApi("/moobox-lora/fit", { method: "POST", headers: { "Content-Type": "application/json" }, signal,
@@ -42,7 +49,12 @@ export function fitLabels(node, names) {
     if (!response.ok) throw new Error(`Request failed (${response.status})`);
     return (await response.json()).loras;
   };
-  const showTags = () => tags.forEach(({ name, el }) => paint(el, fitLabel(answer.fits?.[name], answer.blocks)));
+  // The server leaves out the names it cannot find; only an answer that was asked for a name says so.
+  const isLost = (name) => Boolean(answer.fits) && answer.names.includes(name) && !answer.fits[name];
+  const showTags = () => tags.forEach(({ name, el, missing }) => {
+    paint(el, fitLabel(answer.fits?.[name], answer.blocks));
+    missing.hidden = !isLost(name);
+  });
 
   const update = async () => {
     pending = false;
@@ -58,16 +70,17 @@ export function fitLabels(node, names) {
     pill.title = `Size of the connected model: ${model}`;
     const list = [...new Set(names())].sort();
     const question = JSON.stringify([list, blocks, autoRemap()]);
-    if (question === asked) return;
+    // A missing file may be back by now.
+    if (question === asked && !list.some(isLost)) return;
     asked = question;
     request?.abort();
     if (!list.length) return;
     const { signal } = (request = new AbortController());
     const about = blocks;
-    // Without an answer the cards show no label.
-    const fits = await ask(list, signal).catch(() => ({}));
+    // Without an answer the cards show no label and no file counts as missing.
+    const fits = await ask(list, signal).catch(() => undefined);
     if (signal.aborted) return;
-    answer = { fits, blocks: about };
+    answer = { fits, names: list, blocks: about };
     showTags();
   };
   // Loading a graph changes nodes one by one, so the look around waits until that is done.
@@ -81,12 +94,12 @@ export function fitLabels(node, names) {
     pill,
     refresh,
     get blocks() { return blocks; },
-    // New cards: one label for each name, filled from the last answer.
+    // New cards: a size label (el) and a missing badge for each name, filled from the last answer.
     tags(list) {
-      tags = list.map((name) => ({ name, el: tag() }));
+      tags = list.map((name) => ({ name, el: tag(), missing: missingBadge() }));
       showTags();
       refresh();
-      return tags.map(({ el }) => el);
+      return tags;
     },
     // Labels outside the list, such as search results.
     tag,

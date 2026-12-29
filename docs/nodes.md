@@ -5,10 +5,15 @@ overview and the table of inputs and outputs.
 
 ## MooBox / LoRA
 
-- **LoRA Loader (MooBox)**: type a name, click a result or press Enter.
+- **LoRA Loader (MooBox)**: type a name, click a result or press Enter. The results close when you click elsewhere or press Esc,
+  and open again when you return to a search field that still has text. A search without matches names the **family** filter
+  when one is set, and picking a LoRA you already have says "Already in the list".
   Cards show the file name and folder, with clear on/off switches;
-  × removes a LoRA. The labelled Model and CLIP strengths can be tied together with **Linked**.
+  × removes a LoRA. A card says **missing** when ComfyUI finds no single file for its name; the LoRA stays in the list
+  and in the saved workflow. The labelled Model and CLIP strengths can be tied together with **Linked**.
   Existing different strengths are left unchanged when a workflow loads.
+  In a strength field Up and Down change the value by 0.05; text that is not a number puts the last value back.
+  Every action is its own undo step, and holding an arrow key is one step.
   **↗ Manager** opens the selected LoRA in MooBox LM, the way the MooBox LM button setting says (overlay, sidebar panel or new tab).
   If several files share a name, you can pick the right folder.
 - **Trigger Words (MooBox)**: connect the loader's `trigger_words`. Toggle whole groups
@@ -19,8 +24,9 @@ overview and the table of inputs and outputs.
   The source input is collapsible; active counts stay visible.
 - **LoRA Loader + Triggers (MooBox)**: the loader and the trigger words in one node. It has the loader's
   search, Quick Pick, details, reordering, strengths and **family** filter, and takes **Send to ComfyUI**
-  like the loader. Each card also shows the trigger words of its LoRA as pills: click a word to switch it
-  on or off and set its weight next to it. A group of several words (one trained-words entry with commas)
+  like the loader. The eye button on a card shows the trigger words of its LoRA as pills: click a word to switch it
+  on or off and set its weight next to it. The count beside the button, such as 0/5, says how many of the words are on,
+  also while they are hidden. A group of several words (one trained-words entry with commas)
   has its own switch and **Group** weight. **+ word** opens a field with tag autocomplete; Enter adds the
   word to that LoRA and × removes a word you added (words from the metadata stay). Words of a LoRA that is
   switched off are dimmed and left out. **Output** at the bottom shows the text the node sends, with a
@@ -481,7 +487,7 @@ details read-only in tabs (Overview with preview, base model, copyable trigger w
 tips; Description; Blocks; Notes), with a **Full details** link. **Add** in the top bar opens
 Quick Pick: a LoRAs tab (folder or flat view, MooBox LM's active
 filters, recently added LoRAs, a preview pane), a read-only Recipes tab that appends a recipe's
-LoRAs that are in the library and a **Preset Stacks** tab. Enter or a click adds and closes, Shift+Enter keeps it open.
+LoRAs that are in the library and a **Preset Stacks** tab. Enter or a click adds and closes, Shift+Enter keeps it open. The arrow keys walk the list; Tab skips its rows, goes on to the buttons of the preview and stays inside the dialog; the Browse picker of the loaders does the same. When the pointer selects another row while a button of the preview has the focus, the focus stays on the same button, or goes to the search field when the new preview does not have it. With a **family** chosen on the node, the LoRAs tab shows only LoRAs of that family, in the folders and their counts, the flat view, the search and the recent list; the line under the title names the family. The Recipes and Preset Stacks tabs are not filtered. The family is read when Quick Pick opens.
 The Preset Stacks tab asks MooBox LM for the list each time it opens (name, number of LoRAs and a
 **missing** mark) and searches it by name. A click selects a stack; its preview offers **Append**
 (default), **Prepend** or **Overwrite** (marked **Replaces the list**) and **Apply**, which reads the
@@ -504,5 +510,6 @@ and the tag autocomplete are not affected.
 Trigger words are stored in the workflow when added. They come from MooBox LM when it is
 reachable; without it, or when it cannot read the LoRA, from the sidecar and safetensors metadata.
 The search uses MooBox LM too, except with a **family** filter, which searches ComfyUI's full LoRA list.
+After changing **family**, click the search field to search again.
 No internet requests are made and no model files or metadata are modified.
 Manual trigger word input is possible as well.

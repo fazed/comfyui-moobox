@@ -73,9 +73,11 @@ async function harness(fetchApi, manager = false, fit) {
   let found = manager === true;
   const bridge = { managerAvailable: () => Promise.resolve(manager).then((value) => (found = value)), managerFound: () => found, registerLoraHandler() {} };
   const extensions = {};
+  const canvasEvents = [];
+  const canvas = { emitBeforeChange: () => canvasEvents.push('before'), emitAfterChange: () => canvasEvents.push('after') };
   const api = { fetchApi: (path, options) => { if (path === '/moobox-lora/fit') return Promise.resolve(fit ? fit(JSON.parse(options.body)) : { ok: false }); requests.push({ path, signal: options?.signal, ...(options?.method ? { method: options.method, headers: options.headers } : {}) }); return fetchApi(path, options); }, apiURL: (path) => path };
   const common = {
-    '../../scripts/app.js': { app: { registerExtension: (value) => { extensions[value.name] = value; }, nodeOutputs: {} } },
+    '../../scripts/app.js': { app: { canvas, registerExtension: (value) => { extensions[value.name] = value; }, nodeOutputs: {} } },
     '../../scripts/api.js': { api },
     './bridge.js': bridge,
     './icons.js': { glyph: () => new Element() },
@@ -118,7 +120,7 @@ async function harness(fetchApi, manager = false, fit) {
   type.prototype.onNodeCreated.call(node);
   // Loading a workflow sets the saved value, then calls onConfigure.
   const configure = (value) => { widget.value = JSON.stringify(value); type.prototype.onConfigure.call(node); };
-  return { node, widget, type, configure, document, listeners, requests, changes: () => changes };
+  return { node, widget, type, configure, document, listeners, requests, canvasEvents, changes: () => changes };
 }
 
 test('the snapshot is restored after loading and serialised unchanged', async () => {
@@ -165,7 +167,7 @@ test('loading compares revisions once and marks missing LoRAs without changing t
 });
 
 test('Refresh replaces the snapshot as one undoable change and clears the badge', async () => {
-  const { widget, configure, requests, changes } = await harness(async () => answer(detail(3)), true);
+  const { widget, configure, requests, canvasEvents, changes } = await harness(async () => answer(detail(3)), true);
   configure(SNAPSHOT);
   await tick();
   labelled(widget.element, 'Refresh from MooBox LM').click();
@@ -174,6 +176,7 @@ test('Refresh replaces the snapshot as one undoable change and clears the badge'
   assert.deepEqual(requests.map((item) => [item.method ?? 'GET', item.path]), [['GET', `/lm/stacks/${SNAPSHOT.id}`], ['GET', `/lm/stacks/${SNAPSHOT.id}`], ['POST', `/lm/stacks/${SNAPSHOT.id}/used`]]);
   assert.equal(requests[2].headers['X-LM-Client'], 'moobox-canvas');
   assert.equal(changes(), 1);
+  assert.deepEqual(canvasEvents, ['before', 'after']);
   assert.deepEqual(JSON.parse(widget.value), { id: SNAPSHOT.id, name: 'Portrait', revision: 3, loras: [
     { name: 'moved/film.safetensors', strength: 0.7, clipStrength: 0.7, active: true },
     { name: 'gone.safetensors', strength: 1, clipStrength: 1, active: false },
@@ -297,6 +300,7 @@ test('the rows show the Anima size of their LoRA and the list takes the wheel', 
   const rows = find(widget.element, (el) => el.className === 'mb-list mb-stack-list').children;
   assert.deepEqual(rows.map((row) => find(row, (el) => el.className === 'mb-fit')).map((el) => (el.hidden ? '' : el.textContent)), ['2B', '']);
   assert.deepEqual(asked, [{ names: ['gone.safetensors', 'styles/film.safetensors'], model_blocks: null, auto_remap: true }]);
+  assert.equal(find(widget.element, (el) => el.textContent === 'missing'), undefined, 'only the library says missing here');
   assert.equal(widget.element.dataset.captureWheel, 'true');
   widget.onRemove();
 });

@@ -93,31 +93,42 @@ export function nsfwPolicy(settings) {
 export const hidden = (policy, level) => policy.hide && Number(level) >= MATURE_LEVEL;
 export const blurred = (policy, level) => policy.blur && Number(level) >= MATURE_LEVEL;
 
-const levelKey = (path) => path.replaceAll("\\", "/").toLowerCase();
+export const pathKey = (path) => path.replaceAll("\\", "/").toLowerCase();
 
 // MooBox's relative paths and folder index items carry the model level (nsfw) and the preview level.
 export function nsfwLevels(items) {
-  return new Map((items || []).filter((item) => item?.relative_path).map((item) => [levelKey(item.relative_path), { nsfw: item.nsfw, preview: item.preview_nsfw_level }]));
+  return new Map((items || []).filter((item) => item?.relative_path).map((item) => [pathKey(item.relative_path), { nsfw: item.nsfw, preview: item.preview_nsfw_level }]));
 }
 
 export function levelOf(levels, path) {
-  return levels.get(levelKey(path)) ?? {};
+  return levels.get(pathKey(path)) ?? {};
 }
 
 export function indexItems(node) {
   return [...(node?.items || []), ...Object.values(node?.folders || {}).flatMap(indexItems)];
 }
 
-// The folder index without hidden models; folders left empty disappear and counts follow.
-export function sfwIndex(node) {
+// The folder index with only the items keep accepts; folders left empty disappear and counts follow.
+export function filterIndex(node, keep) {
   const folders = {};
   let count = 0;
   for (const [name, child] of Object.entries(node.folders || {})) {
-    const kept = sfwIndex(child);
+    const kept = filterIndex(child, keep);
     if (kept.count) { folders[name] = kept; count += kept.count; }
   }
-  const items = (node.items || []).filter((item) => !hidden({ hide: true }, item.nsfw));
+  const items = (node.items || []).filter(keep);
   return { count: count + items.length, items, folders };
+}
+
+export const sfwIndex = (node) => filterIndex(node, (item) => !hidden({ hide: true }, item.nsfw));
+
+// Every word must be in the title or the path, whatever the slashes or case.
+export function searchRows(rows, query) {
+  const words = pathKey(query).split(/\s+/).filter(Boolean);
+  return rows.filter((row) => {
+    const text = pathKey(`${row.title} ${row.path}`);
+    return words.every((word) => text.includes(word));
+  });
 }
 
 export function parentFolder(path) {
