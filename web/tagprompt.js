@@ -19,6 +19,16 @@ function element(tag, className) {
   return el;
 }
 
+// One undo step: ComfyUI's undo listens to the canvas events.
+function write(node, area, value) {
+  node.graph?.beforeChange?.();
+  app.canvas.emitBeforeChange();
+  area.value = value;
+  node.graph?.afterChange?.();
+  app.canvas.emitAfterChange();
+  node.setDirtyCanvas(true, true);
+}
+
 function tagWidget(node, name) {
   const root = element("div", "mb-tagbox");
   const picker = element("input", "mb-input");
@@ -59,10 +69,7 @@ function tagWidget(node, name) {
         const response = await api.fetchApi("/moobox-tags/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const { tags } = await response.json();
-        node.graph?.beforeChange?.();
-        area.value = tags;
-        node.graph?.afterChange?.();
-        node.setDirtyCanvas(true, true);
+        write(node, area, tags);
         sort.title = "Put the tags in the order this node sends them";
       } catch (error) {
         sort.title = `Could not sort the tags: ${error.message}`;
@@ -73,12 +80,13 @@ function tagWidget(node, name) {
   }
 
   picker.addEventListener("mb-tag", (event) => {
-    area.value = formatTags(`${area.value}, ${event.detail}`);
+    write(node, area, formatTags(`${area.value}, ${event.detail}`));
     recordTag(event.detail);
-    node.setDirtyCanvas(true, true);
   });
-  area.addEventListener("blur", () => { area.value = formatTags(area.value); });
-  area.addEventListener("change", () => node.setDirtyCanvas(true, true));
+  // Both format the text, so a browser that sends change and then blur still makes one undo step.
+  const commit = () => write(node, area, formatTags(area.value));
+  area.addEventListener("change", commit);
+  area.addEventListener("blur", commit);
   root.dataset.captureWheel = "true";
   root.addEventListener("pointerdown", (event) => event.stopPropagation());
   root.addEventListener("wheel", (event) => event.stopPropagation());
@@ -109,6 +117,10 @@ function textWidget(node, name) {
   area.spellcheck = false;
   area.dataset[name === "natural_text" ? "mbNoAc" : "mbTextField"] = "1";
   const root = textField(area, name, () => `${name} · ${node.title}`);
+  // Autocomplete tidies the text on focusout, after the browser's own change event; the editor sends only a change.
+  const commit = () => write(node, area, area.value);
+  area.addEventListener("focusout", commit);
+  area.addEventListener("change", (event) => { if (!event.isTrusted) commit(); });
   root.dataset.captureWheel = "true";
   root.addEventListener("pointerdown", (event) => event.stopPropagation());
   root.addEventListener("wheel", (event) => event.stopPropagation());

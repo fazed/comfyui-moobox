@@ -281,7 +281,7 @@ test('Sort writes the order of the node into the field, on the ordering nodes on
   let answer = { ok: true, json: async () => ({ tags: '1girl, @wlop' }) };
   await load('tagprompt.js', {
     '../../scripts/api.js': { api: { fetchApi: async (path, init) => { requests.push([path, JSON.parse(init.body)]); return answer; } } },
-    '../../scripts/app.js': { app: { registerExtension(value) { extension = value; } } },
+    '../../scripts/app.js': { app: { registerExtension(value) { extension = value; }, canvas: { emitBeforeChange() {}, emitAfterChange() {} } } },
     './autocomplete.js': { release() {} },
     './icons.js': { glyph: () => new Element() },
     './tagmodal.js': { closeTagBrowser() {}, openTagBrowser() {}, recordTag() {} },
@@ -308,6 +308,52 @@ test('Sort writes the order of the node into the field, on the ordering nodes on
   sort.dispatchEvent(new Event('click'));
   await settle();
   assert.deepEqual([area.value, sort.disabled, sort.title], ['1girl, @wlop', false, 'Could not sort the tags: HTTP 500']);
+});
+
+test('Sort, an added tag and each committed edit are one undo step', async () => {
+  const steps = [];
+  let extension;
+  let watched;
+  await load('tagprompt.js', {
+    '../../scripts/api.js': { api: { fetchApi: async () => ({ ok: true, json: async () => ({ tags: 'solo, 1girl' }) }) } },
+    '../../scripts/app.js': { app: { registerExtension(value) { extension = value; }, canvas: { emitBeforeChange() { steps.push('before'); }, emitAfterChange() { steps.push(watched.value); } } } },
+    './autocomplete.js': { release() {} },
+    './icons.js': { glyph: () => new Element() },
+    './tagmodal.js': { closeTagBrowser() {}, openTagBrowser() {}, recordTag() {} },
+    './tags.js': tagsModule,
+    './textfield.js': textfieldMock(),
+  });
+  const node = { comfyClass: 'MooBoxIllustriousTags', widgets: [], setDirtyCanvas() {}, addDOMWidget: (name, type, element, options) => ({ name, element, options }) };
+  const taken = () => steps.splice(0);
+  const { widget } = extension.getCustomWidgets().MOOBOX_TAGS(node, 'tags');
+  const [picker, , sort] = widget.element.children[0].children;
+  const area = watched = widget.element.children[1].children[1];
+  widget.options.setValue('1girl');
+  assert.deepEqual(taken(), [], 'a loaded value is no step');
+  picker.dispatchEvent(new CustomEvent('mb-tag', { detail: 'solo' }));
+  assert.deepEqual(taken(), ['before', '1girl, solo']);
+  sort.dispatchEvent(new Event('click'));
+  await settle();
+  assert.deepEqual(taken(), ['before', 'solo, 1girl']);
+  area.value = 'solo,1girl ,smile';
+  area.dispatchEvent(new Event('input'));
+  assert.deepEqual(taken(), [], 'typing is no step');
+  // ComfyUI saves only what differs, so the same text at change and blur is one step.
+  area.dispatchEvent(new Event('change'));
+  area.dispatchEvent(new Event('blur'));
+  assert.deepEqual(taken(), ['before', 'solo, 1girl, smile', 'before', 'solo, 1girl, smile']);
+
+  const text = extension.getCustomWidgets().MOOBOX_TEXT(node, 'natural_text').widget;
+  watched = text.element.children[1];
+  watched.value = 'A girl smiles.';
+  watched.dispatchEvent(new Event('input'));
+  assert.deepEqual(taken(), []);
+  watched.dispatchEvent(new Event('focusout'));
+  assert.deepEqual(taken(), ['before', 'A girl smiles.']);
+  // The editor reports its text with a change event.
+  watched.value = 'A girl laughs.';
+  watched.dispatchEvent(new Event('change'));
+  assert.deepEqual(taken(), ['before', 'A girl laughs.']);
 });
 
 test('Anima Prompt reads values saved in its earlier widget order by name', async () => {
@@ -359,7 +405,7 @@ const found = (...names) => answer({ success: true, items: names.map((name) => (
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 // Opens the tag browser over the local list `entries`; `search` answers the catalog search and the debounce runs when `type` is called.
-async function tagBrowser({ manager = true, state = 'ready', search = () => found('looking_back'), slots = [] } = {}) {
+async function tagBrowser({ manager = true, state = 'ready', search = () => found('looking_back'), slots = [], node = { id: 1 }, area = new Element() } = {}) {
   const requests = [];
   const pending = new Map();
   let lastTimer = 0;
@@ -376,8 +422,7 @@ async function tagBrowser({ manager = true, state = 'ready', search = () => foun
     './styles.js': {},
   }, { AbortController, URLSearchParams, localStorage: { getItem: () => null, setItem() {} }, getComputedStyle: () => ({ gridTemplateColumns: '1fr 1fr' }),
     setTimeout: (run) => { pending.set(++lastTimer, run); return lastTimer; }, clearTimeout: (id) => pending.delete(id) });
-  const area = { value: '' };
-  module.openTagBrowser({ id: 1, setDirtyCanvas() {} }, area, new Element());
+  module.openTagBrowser(node, area, new Element());
   await settle();
   const [, tabs, tools, body, foot] = document.body.children[0].children[0].children;
   const [rail, list] = body.children;
@@ -442,6 +487,37 @@ test('with a catalog the Popular filter shows the search hits with their summary
   browser.tabs.children[0].dispatchEvent(new Event('click'));
   assert.equal(browser.requests.length, 2, 'Most used and an empty filter never ask the manager');
   assert.deepEqual(browser.names().slice(0, 2), ['1girl', 'long hair']);
+});
+
+test('each tag switched in the tag browser is one undo step; opening, filtering and closing are none', async () => {
+  const steps = [];
+  let extension, area, opened, redraws = 0;
+  await load('tagprompt.js', {
+    '../../scripts/api.js': { api: {} },
+    '../../scripts/app.js': { app: { registerExtension(value) { extension = value; }, canvas: { emitBeforeChange() { steps.push('before'); }, emitAfterChange() { steps.push(area.value); } } } },
+    './autocomplete.js': { release() {} },
+    './icons.js': { glyph: () => new Element() },
+    './tagmodal.js': { closeTagBrowser() {}, openTagBrowser: (...args) => { opened = args; }, recordTag() {} },
+    './tags.js': tagsModule,
+    './textfield.js': textfieldMock(),
+  });
+  const node = { id: 1, setDirtyCanvas() { redraws++; }, addDOMWidget: (name, type, element, options) => ({ name, element, options }) };
+  const { widget } = extension.getCustomWidgets().MOOBOX_TAGS(node, 'tags');
+  widget.element.children[0].children[1].dispatchEvent(new Event('click'));
+  area = opened[1];
+  const browser = await tagBrowser({ manager: false, node: opened[0], area });
+  await browser.type('hair');
+  assert.deepEqual([steps, redraws], [[], 0]);
+  const [ornament, long] = browser.chips();
+  ornament.dispatchEvent(new Event('click'));
+  assert.deepEqual([steps.splice(0), redraws], [['before', 'hair ornament'], 1]);
+  long.dispatchEvent(new Event('click'));
+  assert.deepEqual([steps.splice(0), redraws], [['before', 'hair ornament, long hair'], 2]);
+  browser.input.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Enter' }));
+  assert.deepEqual([steps.splice(0), redraws], [['before', 'hair ornament'], 3]);
+  await browser.type('');
+  browser.module.closeTagBrowser(area);
+  assert.deepEqual([steps, redraws, browser.document.body.children], [[], 3, []]);
 });
 
 const SLOTS = [

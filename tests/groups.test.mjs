@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import vm from 'node:vm';
+import { createDocument, find } from './dom_support.mjs';
+import * as groupstate from '../web/groupstate.js';
 import { groupIsOn, listLines, nodesInside, nodesToSwitch, parseColors, pickGroups } from '../web/groupstate.js';
 
 const groups = [
@@ -67,4 +71,38 @@ test('counts a heading for every change of subgraph path, none for the root', ()
   assert.deepEqual(listLines([]), { rows: 1, headings: 0 });
   assert.deepEqual(listLines([entry(), entry()]), { rows: 2, headings: 0 });
   assert.deepEqual(listLines([entry('A'), entry('A'), entry('A', 'B'), entry('C')]), { rows: 4, headings: 3 });
+});
+
+test('switching a group with several nodes is one undo step', async () => {
+  const document = createDocument();
+  const steps = [];
+  let extension;
+  const members = [0, 1, 2].map((index) => ({ mode: 0, pos: [10, 40 + index * 100], size: [100, 50] }));
+  const app = {
+    registerExtension: (value) => { extension = value; },
+    canvas: { emitBeforeChange: () => steps.push('before'), emitAfterChange: () => steps.push(members.map((node) => node.mode)), setDirty() {} },
+  };
+  const context = vm.createContext({ document, LiteGraph: { NODE_TITLE_HEIGHT: 30 }, LGraphCanvas: { node_colors: {} } });
+  const module = new vm.SourceTextModule(await readFile(new URL('../web/groups.js', import.meta.url), 'utf8'), { context });
+  const mocks = { '../../scripts/app.js': { app }, './groupstate.js': groupstate, './icons.js': { glyph: () => document.createElement('span') }, './styles.js': {} };
+  await module.link((specifier) => new vm.SyntheticModule(Object.keys(mocks[specifier]), function () {
+    for (const [name, item] of Object.entries(mocks[specifier])) this.setExport(name, item);
+  }, { context }));
+  await module.evaluate();
+  const graph = { nodes: members, beforeChange() {}, afterChange() {} };
+  graph._groups = [{ title: 'Detailers', pos: [0, 0], _bounding: [0, 0, 400, 400], graph }];
+  const values = { match_title: '', match_colors: '', sort: 'position', root_graph: true, match_subgraph: '(all)', action: 'mute' };
+  let root;
+  const node = {
+    comfyClass: 'MooBoxGroupsToggle', graph, size: [300, 300], computeSize: () => [300, 200],
+    widgets: Object.entries(values).map(([name, value]) => ({ name, value, options: { values: ['(all)'] } })),
+    addDOMWidget(name, type, element) { root = element; return {}; },
+  };
+  extension.nodeCreated(node);
+  assert.deepEqual(steps, []);
+  const toggle = () => find(root, (item) => item.type === 'checkbox')[0].dispatch('click', { preventDefault() {}, stopPropagation() {} });
+  const off = groupstate.OFF_MODE.mute;
+  toggle();
+  toggle();
+  assert.deepEqual(steps, ['before', [off, off, off], 'before', [0, 0, 0]]);
 });

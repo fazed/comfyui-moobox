@@ -109,14 +109,20 @@ export function createBridge(available) {
     baseline = trackedWorkflow(app.rootGraph) ? contentKey(app.rootGraph.serialize()) : null;
   }
 
-  const results = (targets, apply) => targets.map(({ node_id, graph_id }) => {
-    const node = findNode(app.rootGraph, node_id, graph_id);
-    let error = node ? undefined : "Node not found.";
-    if (node) {
-      try { error = apply(node); } catch (thrown) { error = thrown?.message || String(thrown); }
-    }
-    return error ? { node_id, graph_id, success: false, error } : { node_id, graph_id, success: true };
-  });
+  // One undo step for all targets of a send: ComfyUI's undo listens to the canvas events.
+  const results = (targets, apply) => {
+    app.canvas.emitBeforeChange();
+    const answers = targets.map(({ node_id, graph_id }) => {
+      const node = findNode(app.rootGraph, node_id, graph_id);
+      let error = node ? undefined : "Node not found.";
+      if (node) {
+        try { error = apply(node); } catch (thrown) { error = thrown?.message || String(thrown); }
+      }
+      return error ? { node_id, graph_id, success: false, error } : { node_id, graph_id, success: true };
+    });
+    app.canvas.emitAfterChange();
+    return answers;
+  };
 
   const handlers = {
     graphChanged(event) {

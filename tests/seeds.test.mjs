@@ -45,6 +45,78 @@ test('seeds advance only after the prompt was accepted', async () => {
   assert.deepEqual(after.map((entry) => entry.last), used);
 });
 
+class Element extends EventTarget {
+  children = [];
+  dataset = {};
+  style = {};
+  attributes = {};
+  classList = { add() {} };
+  append(...items) { this.children.push(...items); }
+  replaceChildren(...items) { this.children = items; }
+  remove() {}
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  getBoundingClientRect() { return { right: 0, bottom: 0 }; }
+}
+const all = (el) => [el, ...el.children.filter((child) => child instanceof Element).flatMap(all)];
+
+// Two seeds rows drawn by the widget; `steps` holds the value ComfyUI's undo sees at the end of each step.
+async function rowsHarness() {
+  const steps = [];
+  let open = 0;
+  let extension;
+  const app = {
+    registerExtension: (value) => { extension = value; },
+    canvas: { emitBeforeChange() { open++; }, emitAfterChange() { if (--open === 0) steps.push(JSON.parse(widget.value)); } },
+  };
+  const document = { body: new Element(), createElement: () => new Element(), addEventListener() {}, removeEventListener() {} };
+  const url = new URL('../web/seeds.js', import.meta.url);
+  const context = vm.createContext({ document, window: { innerWidth: 1200, innerHeight: 800 }, JSON, Number, Math });
+  const module = new vm.SourceTextModule(await readFile(url, 'utf8'), { context, initializeImportMeta: (meta) => { meta.url = url.href; } });
+  const mocks = { '../../scripts/app.js': { app }, '../../scripts/api.js': { api: { queuePrompt: async () => ({}) } }, './icons.js': { glyph: () => new Element() }, './seedstate.js': seedstate, './styles.js': {} };
+  await module.link((specifier) => new vm.SyntheticModule(Object.keys(mocks[specifier]), function () {
+    for (const [name, item] of Object.entries(mocks[specifier])) this.setExport(name, item);
+  }, { context }));
+  await module.evaluate();
+  const node = {
+    outputs: [{}], size: [320, 100], setSize() {}, computeSize: () => [320, 100],
+    addOutput() { this.outputs.push({}); }, removeOutput() { this.outputs.pop(); },
+    addDOMWidget(name, type, element, options) {
+      const item = { name, element, options };
+      return Object.defineProperty(item, 'value', { get: options.getValue, set: options.setValue });
+    },
+  };
+  const { widget } = extension.getCustomWidgets().MOOBOX_SEEDS(node, 'seeds');
+  widget.value = JSON.stringify([{ seed: 5, last: 3 }, { seed: 10, last: 8 }]);
+  const click = (title) => all(widget.element).find((el) => el.title?.startsWith(title)).dispatchEvent(new Event('click'));
+  return { widget, steps, click, document, input: () => all(widget.element).find((el) => el.type === 'text') };
+}
+
+test('every action on the seeds is one undo step, also for all rows at once; loading is none', async () => {
+  const { steps, click, document, input } = await rowsHarness();
+  const seeds = () => steps.at(-1).map((entry) => entry.seed);
+  assert.equal(steps.length, 0, 'a loaded value is no step');
+  click('Use last used seeds');
+  assert.deepEqual([steps.length, seeds()], [1, [3, 8]]);
+  click('Random each time: set every seed');
+  assert.deepEqual([steps.length, seeds()], [2, [-1, -1]]);
+  click('Increase seed by 1');
+  assert.deepEqual([steps.length, seeds()], [3, [0, -1]]);
+  input().value = '42';
+  assert.equal(steps.length, 3, 'typing is no step');
+  input().dispatchEvent(new Event('change'));
+  assert.deepEqual([steps.length, seeds()], [4, [42, -1]]);
+  input().value = 'text';
+  input().dispatchEvent(new Event('change'));
+  assert.equal(steps.length, 4, 'a refused value is no step');
+  click('Fixed');
+  all(document.body).find((el) => el.title === 'Adds 1 after each run').dispatchEvent(new Event('click'));
+  assert.deepEqual([steps.length, steps.at(-1)[0].mode], [5, 'increment']);
+  click('Add a seed');
+  assert.deepEqual([steps.length, seeds().length], [6, 3]);
+  click('Remove seed 1');
+  assert.deepEqual([steps.length, seeds()], [7, [-1, -1]]);
+});
+
 test('after a run a seed follows its mode, and -1 stays random', () => {
   assert.equal(afterRun({ seed: -1, mode: 'increment' }, 41), -1);
   assert.equal(afterRun({ seed: 5, mode: 'increment' }, 5), 6);

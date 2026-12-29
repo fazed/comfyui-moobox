@@ -109,6 +109,7 @@ overview and the table of inputs and outputs.
   - **×** remove the row.
 
   The **All seeds** box above the rows applies 🔁, ✨ or ♻ to every row at once.
+  Every action is its own undo step; an **All seeds** button is one step for all rows.
   `-1` is replaced when the workflow is queued, so image metadata contains the real seed
   (also for Seeds nodes inside subgraphs). Only `-1` means random; other negative values are refused.
   Seeds advance only after ComfyUI accepted the prompt. A prompt sent through the API that
@@ -118,6 +119,7 @@ overview and the table of inputs and outputs.
   bypasses (or mutes, via `action`) its active nodes; switching it on makes the nodes in that mode
   active again, so a node muted inside a bypass group stays muted. A node you bypassed by hand inside
   a bypass group cannot be told apart and is switched on as well.
+  One switch is one undo step for all nodes in the group.
   `match_title` (a case-insensitive substring or regular expression) and `match_colors` (ComfyUI color names or hex,
   comma separated) limit the list, `sort` is by position or alphanumeric, → jumps to the group.
   `match_title`, `match_colors` and `sort` are advanced inputs. The node grows when the list needs more room and
@@ -265,7 +267,8 @@ The tag list is loaded the first time you type in such a field, not on page load
   puts tags missing from the tag list *end* (after meta) or *after series*, where LoRA
   trigger words weigh more. `artist_tags` puts the artist *before general* (NoobAI) or
   *after general* (Illustrious). With `sort` off the tags keep your order and only
-  doubles are removed. Character/series/artist/meta
+  doubles are removed. **Sort**, each tag added or switched with **Add a tag…** or **Browse**, and each finished edit
+  of the text are their own undo steps. Character/series/artist/meta
   come from the `type` column of the loaded tag list (a1111 format); without that list,
   unknown tags (such as LoRA trigger words) go last, before the quality tags if those
   are at the end. The optional `trigger_words` input is sorted along.
@@ -476,7 +479,7 @@ The canvas talks to MooBox LM only through its local routes and `moobox_lm.*` ev
 model loaders a model name, multiline prompts and the tag field of the tag nodes a text) when the editor loads, the workflow changes,
 the window gets the focus or ComfyUI reconnects, never on a timer. **Send to ComfyUI** can then
 target the MooBox loader (append or replace; a LoRA already in the list is switched on with the
-sent strength). Right-click a node
+sent strength). One send is one undo step, also when it goes to several nodes. Right-click a node
 and use **Mark as → Send Prompt Target** to let it receive prompt text, or **Not a Send Target** to
 hide it; the mark is saved in the node's properties. A workflow opened from the Workflows library
 remembers its file in the workflow's `extra.moobox_lm`, so **Update from ComfyUI** can write the

@@ -235,7 +235,8 @@ export function openTagBrowser(node, area, anchor) {
     if (!hit) return;
     const wasAdded = chips[index].getAttribute("aria-pressed") === "true";
     area.value = toggleTag(area.value, hit.text);
-    node.setDirtyCanvas(true, true);
+    // The field makes this an undo step and redraws the canvas.
+    area.dispatchEvent(new Event("change", { bubbles: true }));
     if (!wasAdded) recordTag(hit.text);
     chips[index].setAttribute("aria-pressed", String(!wasAdded));
     updateStatus();

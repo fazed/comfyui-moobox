@@ -95,7 +95,9 @@ async function harness({ clientId = 'tab-a', available = true, respond } = {}) {
     },
   };
   const loads = [];
+  const undo = [];
   const app = {
+    canvas: { emitBeforeChange: () => undo.push('before'), emitAfterChange: () => undo.push(app.rootGraph.serialize().nodes) },
     rootGraph: buildGraph(),
     loadThrows: null,
     registerExtension: (value) => { extension = value; },
@@ -121,7 +123,7 @@ async function harness({ clientId = 'tab-a', available = true, respond } = {}) {
   const bridge = module.namespace.createBridge(available);
   await settle();
   const sent = (path) => requests.filter((request) => request.path === path);
-  return { api, app, window, timers, requests, sent, extension, bridge, handler, handlerCalls, loads, reports: () => sent('/lm/register-nodes') };
+  return { api, app, window, timers, requests, sent, extension, bridge, handler, handlerCalls, loads, undo, reports: () => sent('/lm/register-nodes') };
 }
 
 const byKey = (nodes) => [...nodes].sort((a, b) => `${a.graph_id}:${a.id}`.localeCompare(`${b.graph_id}:${b.id}`));
@@ -357,6 +359,23 @@ for (const [index, item] of fixture.inject_text.cases.entries()) {
     assert.deepEqual(widget.calls, unchanged ? [] : [item.text_after]);
   });
 }
+
+test('a send to several nodes is one undo step, also when a widget callback throws', async () => {
+  const { api, app, undo, sent } = await harness();
+  const nodes = [2, 3].map((id) => app.rootGraph.getNodeById(id));
+  nodes[1].inputs = [];
+  nodes[0].widgets[0].callback = () => { throw new Error('broken node'); };
+  api.dispatch('moobox_lm.widget', { request_id: 'u1', targets: [{ node_id: 2, graph_id: null }, { node_id: 3, graph_id: null }], action: 'inject_text', value: 'a fennec girl', mode: 'replace' });
+  await settle();
+  assert.deepEqual(sent('/lm/bridge/reply')[0].body.results.map((result) => result.success), [false, true]);
+  assert.equal(undo.length, 2);
+  assert.equal(undo[0], 'before');
+  assert.deepEqual([2, 3].map((id) => undo[1].find((node) => node.id === id).widgets_values[0]), ['a fennec girl', 'a fennec girl']);
+
+  undo.length = 0;
+  api.dispatch('moobox_lm.lora_code', { request_id: 'u2', targets: [{ node_id: 5, graph_id: null }, { node_id: 5, graph_id: 'sg-1' }], code: '<lora:a:1>', mode: 'append' });
+  assert.equal(undo.length, 2);
+});
 
 for (const item of fixture.open_workflow) {
   test(`W3: ${item.name}`, async () => {

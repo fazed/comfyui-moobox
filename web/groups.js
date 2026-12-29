@@ -111,10 +111,13 @@ function groupsWidget(node) {
         // The rows are rebuilt from the group state; the checkbox keeps no state of its own.
         event.preventDefault();
         event.stopPropagation();
+        // One undo step for the whole group: ComfyUI's undo listens to the canvas events.
         node.graph.beforeChange?.();
+        app.canvas.emitBeforeChange();
         const off = OFF_MODE[value("action")];
         for (const item of nodesToSwitch(nodesIn(group, node), on, off)) item.mode = on ? off : 0;
         node.graph.afterChange?.();
+        app.canvas.emitAfterChange();
         app.canvas.setDirty(true, true);
         refresh();
       });

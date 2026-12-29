@@ -79,10 +79,13 @@ function seedsWidget(node, name) {
   let state = [{ seed: -1, last: null }];
   let widget;
 
+  // One undo step: ComfyUI's undo listens to the canvas events.
   const commit = (next) => {
     node.graph?.beforeChange?.();
+    app.canvas.emitBeforeChange();
     widget.value = JSON.stringify(next);
     node.graph?.afterChange?.();
+    app.canvas.emitAfterChange();
   };
   const update = (index, patch) => commit(state.map((entry, i) => (i === index ? { ...entry, ...patch } : entry)));
 

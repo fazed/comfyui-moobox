@@ -120,6 +120,8 @@ These come from bugs we already had. Check them before you start and again befor
   and says so in Load Combined. An unreadable header means unknown, never wrong.
 - A click in a DOM widget needs `app.canvas.emitBeforeChange()` and `emitAfterChange()` around the change to be its own undo step (`setField` in `web/loaders.js`). ComfyUI saves its undo state on mouseup, before the click, and does not listen to `graph.beforeChange()`;
   without the canvas events Ctrl+Z also takes back the change before it.
+- The same holds for every change that is not a click on the canvas: Enter or Tab in a text field, a choice in a dialog and a `moobox_lm.*` event save no undo step either. Give each node one function that writes the value between the two canvas events (`write` in `web/tagprompt.js`, `commit` in `web/seeds.js`),
+  and let a dialog report its change with a `change` event on the field instead of writing the widget itself (`toggle` in `web/tagmodal.js`). Test it with a moved node before the change: the move has to survive the first Ctrl+Z.
 - A request that is still running when the value it was started for changes must be aborted, and its answer ignored (`openDetails` in `web/loaders.js`): otherwise the page of the previous model opens.
 - A widget that shows something only needs `widget.serialize = false` to stay out of `widgets_values`; `serialize: false` in its options only keeps it out of the prompt.
 - The minimum height of a DOM widget counts every line it draws, headings included (`listLines` in `web/groupstate.js`). When the content changes, only grow the node to `computeSize()`; setting it back to that size throws away the height the user chose.
