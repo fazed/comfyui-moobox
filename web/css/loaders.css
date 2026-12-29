@@ -2,7 +2,8 @@
 .mb-model { flex-direction: row; align-items: center; gap: 0; min-height: 48px; padding: 0; contain: layout; background: transparent; border: 0; border-radius: 0; }
 .mb-model-pick { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 1px 10px; flex: 1 1 auto; min-width: 0; height: 48px; padding: 3px 8px 3px 4px; text-align: left; background: var(--mb-field); }
 .mb-model-pick > .mb-thumb { width: 40px; height: 40px; }
-.mb-model-chevron { grid-column: 3; grid-row: 1 / 3; align-self: center; color: var(--mb-muted); }
+.mb-model-end { display: flex; align-items: center; gap: 6px; grid-column: 3; grid-row: 1 / 3; align-self: center; }
+.mb-model-chevron { color: var(--mb-muted); }
 .mb-model[data-missing="true"] .mb-result-folder { color: var(--mb-accent); }
 .mb-model-browse { height: 48px; background: var(--mb-field); }
 /* The field and its buttons are one input group (.mb-joined) at the row's 48px; without a manager the field stands alone. */
@@ -15,3 +16,16 @@
 .mb-quick-model > .mb-quick-badge { grid-column: 3; }
 .mb-thumb[data-empty] { border: 1px dashed var(--mb-line); box-sizing: border-box; }
 .mb-model-preview { position: fixed; z-index: 10000; max-width: 220px; max-height: 280px; object-fit: contain; background: var(--mb-field); border: 1px solid var(--mb-line); border-radius: var(--mb-r-m); box-shadow: var(--mb-shadow); pointer-events: none; }
+/* The list keeps its own height inside the row, so it can be measured. */
+.mb-notes { height: auto; contain: layout; background: transparent; border: 0; border-radius: 0; }
+.mb-notes-list { display: flex; flex-direction: column; flex-shrink: 0; gap: 4px; }
+.mb-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 6px 8px; border-radius: var(--mb-r-s); background: var(--mb-field); font-size: 12px; line-height: 1.35; }
+.mb-note > span { flex: 1 1 180px; min-width: 0; }
+.mb-note > .mb-btn { flex-shrink: 1; min-width: 0; max-width: 100%; min-height: 24px; padding: 2px 8px; background: var(--mb-bg); }
+.mb-note .mb-name { font-weight: inherit; }
+.mb-note[data-tone="muted"] { color: var(--mb-muted); }
+.mb-note[data-tone="accent"] { background: color-mix(in srgb, var(--mb-accent) 14%, transparent); }
+.mb-note[data-tone="warn"] { background: color-mix(in srgb, var(--mb-warn) 18%, transparent); }
+.mb-note[data-tone="bad"] { background: color-mix(in srgb, var(--mb-bad) 14%, transparent); }
+.mb-notes-choice { grid-template-columns: minmax(0, 1fr); }
+.mb-notes-choice > * { grid-column: 1; }

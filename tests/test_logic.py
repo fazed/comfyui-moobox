@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from logic import anima_model_blocks, anima_to_illustrious, chain_stack, lora_stack_entries, stack_entries, stack_rows, stack_words, filter_groups, filter_words, format_tags, join_prompt, listed_name, preview_file, order_anima, order_illustrious, krea2_shift, read_categories, resolve_lora_name, lora_tag, merge_words, header_words, sidecar_words, split_sigmas, split_words
+from logic import anima_connector, anima_model_blocks, component_kind, anima_to_illustrious, chain_stack, lora_stack_entries, stack_entries, stack_rows, stack_words, filter_groups, filter_words, format_tags, join_prompt, listed_name, preview_file, order_anima, order_illustrious, krea2_shift, read_categories, resolve_lora_name, lora_tag, merge_words, header_words, sidecar_words, split_sigmas, split_words
 from migrate_workflow import convert_workflow
 
 
@@ -426,6 +426,70 @@ class AnimaTests(unittest.TestCase):
             ["lora_unet_blocks_0_self_attn_q_proj.lora_down.weight"],  # an Anima LoRA
         ):
             self.assertIsNone(anima_model_blocks(keys), keys)
+
+
+class AnimaConnectorTests(unittest.TestCase):
+    bundle = {"architecture": "anima_3_8b_semantic_connector_v2_bundle", "anima_v2_bundle_format": "1"}
+
+    def header(self, metadata=None, prefix="net.", dtypes=("BF16", "F16", "F32")):
+        tensors = {f"{prefix}anima_v2_connector.layers.{index}.weight": {"dtype": dtype, "shape": [4]} for index, dtype in enumerate(dtypes)}
+        return {**tensors, prefix + "blocks.0.mlp.layer1.weight": {"dtype": "I8", "shape": [4]}, **({"__metadata__": metadata} if metadata else {})}
+
+    def test_bundle_under_both_key_prefixes(self):
+        for prefix in ("net.", "model.diffusion_model."):
+            self.assertEqual(anima_connector(self.header(self.bundle, prefix)), "v2", prefix)
+
+    def test_any_other_dtype_is_quantised(self):
+        for dtype in ("I8", "U8", "F8_E4M3"):
+            self.assertEqual(anima_connector(self.header(self.bundle, dtypes=("BF16", dtype))), "quantised", dtype)
+
+    def test_tensors_without_the_bundle_metadata_are_unverified(self):
+        for metadata in (None, {"format": "pt"}, {**self.bundle, "anima_v2_bundle_format": "2"}, {**self.bundle, "architecture": "other"}, {"architecture": self.bundle["architecture"]}):
+            self.assertEqual(anima_connector(self.header(metadata)), "unverified", metadata)
+        self.assertEqual(anima_connector(self.header(dtypes=("I8",))), "unverified")
+
+    def test_no_tensors_is_no_connector_whatever_the_metadata_says(self):
+        self.assertIsNone(anima_connector(self.header(self.bundle, dtypes=())))
+        self.assertIsNone(anima_connector({"net.not_anima_v2_connector.a.weight": {"dtype": "BF16", "shape": [4]}, "__metadata__": self.bundle}))
+
+
+class ComponentKindTests(unittest.TestCase):
+    qwen3 = {"model.layers.0.post_attention_layernorm.weight": [1024], "model.layers.0.self_attn.q_norm.weight": [128]}
+    qwen35 = {"layers.0.linear_attn.A_log": [32], "norm.0.weight": [1024, 2560], "layers.0.input_layernorm.weight": [2560]}
+    wan = {"decoder.middle.0.residual.0.gamma": [384, 1, 1, 1], "conv2.weight": [16, 16, 1, 1, 1]}
+
+    def kind(self, shapes):
+        return component_kind({key: {"dtype": "BF16", "shape": shape} for key, shape in shapes.items()})
+
+    def test_each_kind(self):
+        self.assertEqual(self.kind(self.qwen3), "qwen3_06b")
+        self.assertEqual(self.kind(self.qwen35), "qwen35_4b")
+        self.assertEqual(self.kind({**self.qwen35, "layers.0.input_layernorm.weight": [1024]}), "qwen35_08b")
+        self.assertEqual(self.kind(self.wan), "wan21_vae")
+
+    def test_near_misses_are_other(self):
+        norm = "model.layers.0.post_attention_layernorm.weight"
+        for name, shapes in {
+            "empty": {},
+            "Qwen3 4B": {**self.qwen3, norm: [2560]},
+            "Qwen3-VL": {**self.qwen3, "model.visual.deepstack_merger_list.0.norm.weight": [4096]},
+            "Qwen3-VL 32B": {**self.qwen3, "visual.deepstack_merger_list.0.norm.weight": [4096]},
+            "Gemma 3": {**self.qwen3, "model.layers.0.post_feedforward_layernorm.weight": [1024]},
+            "Qwen2.5": {**self.qwen3, "model.layers.0.self_attn.k_proj.bias": [256]},
+            "full Qwen3.5": {f"model.language_model.{key}": shape for key, shape in self.qwen35.items()},
+            "Qwen3.5 9B width": {**self.qwen35, "layers.0.input_layernorm.weight": [4096]},
+            "Wan 2.2 VAE": {**self.wan, "conv2.weight": [48, 48, 1, 1, 1], "decoder.upsamples.0.upsamples.0.residual.2.weight": [1024, 1024, 3, 3, 3]},
+            "Wan 2.2 layout": {**self.wan, "decoder.upsamples.0.upsamples.0.residual.2.weight": [1024, 1024, 3, 3, 3]},
+            "2D VAE export": {"decoder.conv_in.weight": [384, 16, 3, 3], "post_quant_conv.weight": [16, 16, 1, 1]},
+            "VAE inside a checkpoint": {f"vae.{key}": shape for key, shape in self.wan.items()},
+        }.items():
+            self.assertEqual(self.kind(shapes), "other", name)
+
+    def test_a_missing_key_is_other_and_never_an_error(self):
+        for shapes in (self.qwen3, self.qwen35, self.wan):
+            for missing in shapes:
+                self.assertEqual(self.kind({key: shape for key, shape in shapes.items() if key != missing}), "other", missing)
+        self.assertEqual(component_kind({key: {} for key in self.qwen3}), "other")
 
 
 class ModelPreviewTests(unittest.TestCase):

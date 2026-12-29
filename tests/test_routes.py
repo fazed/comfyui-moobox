@@ -44,7 +44,7 @@ pack_nodes.file_family = Mock()
 pack_nodes.file_fit = Mock()
 pack_loaders = types.ModuleType("moobox_routes_pack.loaders")
 pack_loaders.model_path = Mock()
-pack_loaders.anima_blocks = Mock()
+pack_loaders.component_files = Mock()
 pack_loaders.unet_path = Mock()
 pack_loaders.header_info = Mock()
 modules = {"moobox_routes_pack": package, "comfy": comfy, "comfy.utils": utils, "comfy.model_management": management, "torch": torch,
@@ -293,18 +293,37 @@ class ModelRouteTests(unittest.TestCase):
         with self.assertRaises(web.HTTPBadRequest):
             asyncio.run(routes.model_preview(types.SimpleNamespace(query={"folder": "checkpoints", "name": "..\\x.png"})))
 
-    def test_family_answers_the_blocks_of_an_anima_model(self):
+    def test_family_answers_the_size_and_connector_of_an_anima_model(self):
         family = lambda **query: json.loads(asyncio.run(routes.model_family(types.SimpleNamespace(query=query))).text)
         pack_loaders.unet_path.side_effect = lambda name: f"/m/unet/{name}"
         pack_loaders.model_path.side_effect = lambda folder, name: f"/m/{folder}/{name}"
-        pack_loaders.anima_blocks.side_effect = {"/m/unet/a.safetensors": 52, "/m/checkpoints/a.safetensors": 28}.get
-        self.assertEqual(family(name="a.safetensors"), {"anima": True, "blocks": 52})
-        self.assertEqual(family(name="a.safetensors", folder="checkpoints"), {"anima": True, "blocks": 28})
-        self.assertEqual(family(name="sdxl.safetensors", folder="checkpoints"), {"anima": False, "blocks": None})
+        info = lambda blocks, connector=None, kind="other": {"blocks": blocks, "connector": connector, "kind": kind, "text_encoder": False, "vae": False}
+        pack_loaders.header_info.side_effect = {"/m/unet/a.safetensors": info(52, "v2"), "/m/checkpoints/a.safetensors": info(28), "/m/unet/b.safetensors": info(40),
+                                                "/m/unet/odd.safetensors": info(30), "/m/unet/encoder.safetensors": info(None, kind="qwen35_4b")}.get
+        self.assertEqual(family(name="a.safetensors"), {"anima": True, "blocks": 52, "family": "Anima", "size": "3.8B", "connector": "v2", "kind": "other"})
+        self.assertEqual(family(name="a.safetensors", folder="checkpoints"), {"anima": True, "blocks": 28, "family": "Anima", "size": "2B", "connector": None, "kind": "other"})
+        self.assertEqual(family(name="b.safetensors")["size"], "2.9B")
+        self.assertEqual(family(name="odd.safetensors"), {"anima": True, "blocks": 30, "family": "Anima", "size": None, "connector": None, "kind": "other"})
+        self.assertEqual(family(name="encoder.safetensors"), {"anima": False, "blocks": None, "family": None, "size": None, "connector": None, "kind": "qwen35_4b"})
+        # An unreadable header is unknown.
+        self.assertEqual(family(name="old.ckpt", folder="checkpoints"), {"anima": False, "blocks": None, "family": None, "size": None, "connector": None, "kind": None})
         pack_loaders.unet_path.side_effect = pack_loaders.model_path.side_effect = ValueError("Not in the model list: x")
         for query in ({"name": "x"}, {"name": "x", "folder": "checkpoints"}):
             with self.assertRaises(web.HTTPBadRequest):
                 family(**query)
+
+    def test_components_answer_for_a_known_family_only(self):
+        answer = {"text_encoder": {"wanted": "qwen3_06b", "label": "Qwen3 0.6B", "files": {"a.safetensors": "qwen3_06b", "c.gguf": None}},
+                  "vae": {"wanted": "wan21_vae", "label": "Qwen Image VAE", "files": {"pixel_space": None}},
+                  "connector_encoder": {"wanted": "qwen35_4b", "label": "Qwen3.5 4B", "files": {"a.safetensors": "qwen3_06b", "c.gguf": None}}}
+        with patch.object(routes, "component_files", Mock(return_value=answer)) as component_files:
+            response = asyncio.run(routes.model_components(types.SimpleNamespace(query={"family": "Anima"})))
+            self.assertEqual((response.status, json.loads(response.text)), (200, answer))
+            for query in ({}, {"family": ""}, {"family": "SDXL"}, {"family": "anima"}):
+                response = asyncio.run(routes.model_components(types.SimpleNamespace(query=query)))
+                self.assertEqual(response.status, 400, query)
+                self.assertTrue(json.loads(response.text)["error"])
+        component_files.assert_called_once_with("Anima")
 
     def test_parts_answer_for_one_listed_checkpoint(self):
         pack_loaders.model_path.side_effect = lambda folder, name: f"/m/{folder}/{name}"

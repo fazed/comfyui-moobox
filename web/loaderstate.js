@@ -94,3 +94,73 @@ export function missingReason(parts) {
 export function libraryFile(items, name) {
   return (items || []).find((item) => item?.file_path && comboName(item, [name]))?.file_path;
 }
+
+// The size label of an Anima model and its tooltip, from the answers of /moobox-model/family and, once it is there, /moobox-model/components; nothing for another model.
+export function sizeBadge(family, parts) {
+  if (!family?.anima) return undefined;
+  const connector = !family.connector ? "No Qwen3.5 4B connector in this file."
+    : family.connector === "v2" ? "Has a Qwen3.5 4B connector. Load Combined (MooBox) can use it with a Qwen3.5 4B encoder."
+    : family.connector === "unsupported" ? "Has a Qwen3.5 4B connector that this ComfyUI version cannot run." : "Has a connector MooBox cannot use.";
+  return { text: family.size ?? "Anima ?", title: [
+    family.size ? `Anima ${family.size}, ${family.blocks} blocks` : `Anima, ${family.blocks} blocks, unknown size`,
+    ...(parts ? [`Text encoder: ${parts.text_encoder.label}`, `VAE: ${parts.vae.label}`] : []),
+    connector,
+  ].join("\n") };
+}
+
+const COMPONENT_FILES = {
+  qwen3_06b: "a text encoder (Qwen3 0.6B)",
+  qwen35_4b: "a text encoder (Qwen3.5 4B)",
+  qwen35_08b: "a text encoder (Qwen3.5 0.8B)",
+  wan21_vae: "a VAE (Qwen Image or Wan 2.1)",
+};
+
+// The note about one field: a file that is known not to fit, or one whose header says nothing. A name the server does not list is ComfyUI's to report.
+function partNotes({ wanted, files }, value, field, words) {
+  const names = Object.keys(files).filter((name) => files[name] === wanted);
+  const kind = files[value];
+  if (kind === wanted) return [];
+  if (kind === null) return [{ text: `Cannot check this ${words.one}.`, tone: "muted" }];
+  const notes = [];
+  if (kind) notes.push({ text: words.misfit(kind), tone: "warn", ...(names.length && { action: { field, names } }) });
+  if (!names.length) notes.push({ text: words.none, tone: "warn" });
+  return notes;
+}
+
+// The note about a connector MooBox can use. The server uses it only with a Qwen3.5 4B file in the field and Qwen3 0.6B as text encoder.
+function connectorNote(parts, encoder, qwen35) {
+  if (qwen35 === undefined) return { text: "Load this model with Load Combined (MooBox) to use its Qwen3.5 4B connector.", tone: "accent" };
+  const { wanted, files } = parts?.connector_encoder ?? { files: {} };
+  const names = Object.keys(files).filter((name) => files[name] === wanted);
+  const action = names.length ? { action: { field: "qwen35_name", names } } : {};
+  if (qwen35 === "none") {
+    if (parts && !names.length) return { text: "This model has a Qwen3.5 4B connector, but there is no Qwen3.5 4B encoder in models/text_encoders. It runs on Qwen3 0.6B.", tone: "accent" };
+    return { text: "This model has a Qwen3.5 4B connector. Choose a Qwen3.5 encoder to use it; now it runs on Qwen3 0.6B.", tone: "accent", ...action };
+  }
+  if (parts && qwen35 !== null && files[qwen35] !== wanted) return { text: "This is not the Qwen3.5 4B encoder the connector needs.", tone: "warn", ...action };
+  if (parts && encoder !== null && parts.text_encoder.files[encoder] !== parts.text_encoder.wanted) {
+    return { text: "The Qwen3.5 4B connector is off: it needs Qwen3 0.6B as text encoder.", tone: "warn" };
+  }
+  return { text: "Qwen3.5 4B connector on. Encode the prompt with Prompt Encode (MooBox).", tone: "accent" };
+}
+
+// What to say under the fields of a loader. `parts` is undefined until the server answered. A field value is undefined for a loader without that field and
+// null when it comes through a link.
+export function modelNotes(family, parts, encoder, vae, qwen35) {
+  if (!family) return [];
+  if (!family.anima) return COMPONENT_FILES[family.kind] ? [{ text: `This file is ${COMPONENT_FILES[family.kind]}, not a diffusion model.`, tone: "bad" }] : [];
+  const notes = [];
+  if (family.connector === "v2") notes.push(connectorNote(parts, encoder, qwen35));
+  else if (family.connector === "unsupported") notes.push({ text: "This ComfyUI version cannot run the Qwen3.5 4B connector of this model. It runs on Qwen3 0.6B.", tone: "accent" });
+  else if (family.connector) notes.push({ text: "This file has a connector MooBox cannot use. It runs on Qwen3 0.6B.", tone: "accent" });
+  if (parts && encoder != null) {
+    const { label } = parts.text_encoder;
+    notes.push(...partNotes(parts.text_encoder, encoder, "clip_name", { one: "text encoder", none: `No ${label} text encoder found in models/text_encoders.`,
+      misfit: (kind) => (kind.startsWith("qwen35") ? `This Qwen3.5 encoder does not work here. Anima needs ${label} in this field.` : `This text encoder does not fit Anima. Anima needs ${label}.`) }));
+  }
+  if (parts && vae != null) {
+    const { label } = parts.vae;
+    notes.push(...partNotes(parts.vae, vae, "vae_name", { one: "VAE", none: `No ${label} found in models/vae.`, misfit: () => `This VAE does not fit Anima. Anima needs the ${label}.` }));
+  }
+  return notes;
+}

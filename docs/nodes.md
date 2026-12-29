@@ -299,6 +299,10 @@ The tag list is loaded the first time you type in such a field, not on page load
   Text Prompt (empty trigger words add nothing) and encoded with ComfyUI's own CLIP Text
   Encode. `negative_mode` *text* encodes `negative_text` (Illustrious/SDXL); *zero out*
   runs Conditioning Zero Out on the positive (Krea 2) and ignores `negative_text`.
+  When Load Combined loaded a Qwen3.5 encoder for the connector of an Anima 3.8B model, the positive is
+  encoded with both text encoders. There is nothing to set for it. The negative text stays on Qwen3 0.6B,
+  *zero out* gives a zeroed Qwen3 0.6B conditioning, and an empty positive uses Qwen3 0.6B only. Weights
+  such as `(word:1.2)` work as with Qwen3 0.6B alone; Qwen3.5 reads the text without them.
   Outputs: `positive`, `negative` and the joined `prompt` text.
 - **Wildcards (MooBox)**: replaces `__key__` in `text` with one value of that key from the
   wildcard packs switched on in MooBox LM (**Wildcards** page; keys match without regard to case,
@@ -336,6 +340,40 @@ The tag list is loaded the first time you type in such a field, not on page load
   Model Sampling AuraFlow is applied with them; for other models both stay hidden and are ignored.
   The server reads the model header itself when the node runs, so API prompts and hidden values
   never patch a model that is not Anima.
+  When the chosen model has a Qwen3.5 4B connector, `qwen35_name` appears (default `none`). Choose a Qwen3.5 4B
+  encoder there and keep Qwen3 0.6B in `clip_name`; then encode the prompt with Prompt Encode (MooBox). `none`
+  switches the connector off. The headers decide when the node runs: for a model without a usable connector, or with
+  another text encoder than Qwen3 0.6B, the model runs without the connector and the log says so; a file in
+  `qwen35_name` that is not a Qwen3.5 4B encoder is an error. See [the limits](#limits-of-the-qwen35-connector).
+- **Size of an Anima model**: the model field of all three loaders shows `2B`, `2.9B` or `3.8B`, or `Anima ?` for another number of blocks.
+  Hover it for the block count, the text encoder and VAE the model needs and whether the file holds a Qwen3.5 4B connector. Other models have no label.
+- **Notes under the fields** of Load Combined and Load Diffusion Model appear only when there is something to say: the model has a connector, or the
+  chosen file is a text encoder or VAE instead of a diffusion model. Load Combined also says when the text encoder or VAE does not fit Anima, and
+  whether the connector is on, off or waiting for a Qwen3.5 encoder. Load Diffusion Model points to Load Combined for a model with a connector.
+  **Use** sets the only fitting file, **Choose…** lists them when there are more; undo takes it back. Afterwards the focus is on the model field. Nothing changes without a click and nothing is
+  blocked: when the node runs, a file that does not fit gives one line in the log. A file whose header cannot be read shows "Cannot check".
+  The notes are not saved with the workflow. Refresh (R) checks the files again.
+
+### Anima sizes: what works
+
+| Size | Blocks | Text encoder | VAE | Qwen3.5 4B connector |
+| --- | --- | --- | --- | --- |
+| 2B | 28 | Qwen3 0.6B | Qwen Image VAE | None known. |
+| 2.9B | 40 | Qwen3 0.6B | Qwen Image VAE | None known. |
+| 3.8B | 52 | Qwen3 0.6B | Qwen Image VAE | In some files. Load Combined with a Qwen3.5 4B encoder and Prompt Encode use it; otherwise the model runs on Qwen3 0.6B. |
+
+The Wan 2.1 VAE has the same structure as the Qwen Image VAE and counts as fitting. "Fits" is about the structure of a file, not its quality. A Qwen3.5
+encoder in the text encoder field (`clip_name`) does not work with any size; the one for the connector goes in `qwen35_name`.
+
+### Limits of the Qwen3.5 connector
+
+- Conditioning Concat and Conditioning Average work on the Qwen3 0.6B part only; do not use them on a positive encoded with both encoders.
+- On a model without the connector, such a positive works as its Qwen3 0.6B part.
+- Other text encode nodes, and detailers with a prompt of their own, get the normal Qwen3 0.6B result from the same CLIP.
+- A connector stored as INT8 or FP8 is not supported; the model then runs on Qwen3 0.6B.
+- Sampling on more than one GPU is not supported.
+- The Qwen3.5 encoder reads the prompt as the other encoders do: weights such as `(tag:1.2)` do not reach it, and `\(` and `\)` become plain brackets.
+- On a ComfyUI version without the code the connector needs, the model runs on Qwen3 0.6B and the node says so.
 
 ## Jobs
 

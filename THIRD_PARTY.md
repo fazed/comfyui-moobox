@@ -1,7 +1,7 @@
 # Third-party notices
 
 MooBox itself is MIT licensed ([LICENSE](LICENSE)). This file lists what is bundled into the files that are committed in this pack.
-The Python side (`manager/`, the nodes) bundles nothing: it uses packages that ComfyUI installs (aiohttp, PyYAML and others).
+The Python side (`manager/`, the nodes) bundles one adapted file, see [Anima connector](#anima-connector); otherwise it uses packages that ComfyUI installs (aiohttp, PyYAML and others).
 
 MooBox LM was inspired by ComfyUI-Lora-Manager by willmiao.
 
@@ -53,6 +53,11 @@ The license texts with their copyright lines are in [LICENSES/icons.txt](LICENSE
 | Tabler Icons | https://tabler.io/icons | Copyright (c) 2020-2026 Paweł Kuna | MIT |
 
 The images under `tests/manager/fixtures/recipes/images/` are generated test data.
+
+## Anima connector
+
+`anima_connector.py` is adapted from [comfyui-anima-3-8B](https://github.com/GumGum10/comfyui-anima-3-8B) by GumGum10, commit `381c13a`.
+Copyright (c) 2026 GumGum10 contributors, MIT (text: [LICENSES/anima-connector.txt](LICENSES/anima-connector.txt)).
 
 ## Data downloaded on request (not bundled)
 

@@ -30,7 +30,9 @@ def load_nodes():
     paths.get_user_directory = Mock(return_value="/user")
     api = types.ModuleType("comfy_api.latest")
     api.io = types.SimpleNamespace(ComfyNode=object, NodeOutput=lambda *result, ui=None: result)
-    stand_ins = {"moobox_wildcards_pack": package, "torch": types.ModuleType("torch"), "comfy": comfy, "comfy.samplers": comfy.samplers, "comfy.utils": comfy.utils,
+    loaders = types.ModuleType("moobox_wildcards_pack.loaders")
+    loaders.anima_expanded = None
+    stand_ins = {"moobox_wildcards_pack": package, "moobox_wildcards_pack.loaders": loaders, "torch": types.ModuleType("torch"), "comfy": comfy, "comfy.samplers": comfy.samplers, "comfy.utils": comfy.utils,
                  "comfy.model_sampling": comfy.model_sampling, "comfy.model_base": comfy.model_base, "comfy.sd": comfy.sd, "comfy.cldm": types.ModuleType("comfy.cldm"), "comfy.cldm.control_types": control,
                  "folder_paths": paths, "nodes": types.ModuleType("nodes"), "comfy_api.latest": api}
     with patch.dict(sys.modules, stand_ins):

@@ -304,6 +304,53 @@ def checkpoint_parts(keys) -> dict[str, bool]:
     return {"text_encoder": any(key.startswith(TEXT_ENCODER_PREFIXES) for key in keys), "vae": any(key.startswith(VAE_PREFIXES) for key in keys)}
 
 
+ANIMA_CONNECTOR = "anima_v2_connector."
+ANIMA_CONNECTOR_METADATA = {"architecture": "anima_3_8b_semantic_connector_v2_bundle", "anima_v2_bundle_format": "1"}
+
+
+def anima_connector(header: dict) -> str | None:
+    """The Qwen3.5 connector inside an Anima model, by its tensors: v2, quantised, unverified (without the metadata of a v2 bundle) or None."""
+    dtypes = set()
+    for key, value in header.items():
+        prefix, found, _ = key.partition(ANIMA_CONNECTOR)
+        if found and (not prefix or prefix.endswith(".")):
+            dtypes.add(value.get("dtype"))
+    if not dtypes:
+        return None
+    metadata = header.get("__metadata__", {})
+    if any(metadata.get(name) != value for name, value in ANIMA_CONNECTOR_METADATA.items()):
+        return "unverified"
+    return "v2" if dtypes <= {"BF16", "F16", "F32"} else "quantised"
+
+
+# Keys of other text encoders that comfy.sd.detect_te_model tests before Qwen3: Gemma, Qwen2.5 and Qwen3-VL.
+NOT_QWEN3_KEYS = ("model.layers.0.post_feedforward_layernorm.weight", "model.layers.0.self_attn.k_proj.bias",
+                  "model.visual.deepstack_merger_list.0.norm.weight", "visual.deepstack_merger_list.0.norm.weight")
+
+
+def first_dimension(header: dict, key: str) -> int | None:
+    shape = header.get(key, {}).get("shape")
+    return shape[0] if shape else None
+
+
+def component_kind(header: dict) -> str:
+    """What a file is as a separate text encoder or VAE: qwen3_06b, qwen35_4b, qwen35_08b, wan21_vae (also the Qwen Image VAE) or other."""
+    if "model.layers.0.self_attn.q_norm.weight" in header and not any(key in header for key in NOT_QWEN3_KEYS):
+        if first_dimension(header, "model.layers.0.post_attention_layernorm.weight") == 1024:
+            return "qwen3_06b"
+    # Qwen3.5 as made for Anima: bare keys and a projection head. The full models have a `model.` prefix and no head.
+    if "layers.0.linear_attn.A_log" in header and "norm.0.weight" in header:
+        return {2560: "qwen35_4b", 1024: "qwen35_08b"}.get(first_dimension(header, "layers.0.input_layernorm.weight"), "other")
+    # The last key is the Wan 2.2 layout.
+    if "decoder.middle.0.residual.0.gamma" in header and first_dimension(header, "conv2.weight") == 16 and "decoder.upsamples.0.upsamples.0.residual.2.weight" not in header:
+        return "wan21_vae"
+    return "other"
+
+
+# The files each model family needs, and the encoder for the connector that some Anima models have: component_kind and the name to show.
+COMPONENTS = {"Anima": {"text_encoder": ("qwen3_06b", "Qwen3 0.6B"), "vae": ("wan21_vae", "Qwen Image VAE"), "connector_encoder": ("qwen35_4b", "Qwen3.5 4B")}}
+
+
 PREVIEW_SUFFIXES = (".preview.jpeg", ".preview.jpg", ".preview.png", ".preview.webp", ".jpeg", ".jpg", ".png", ".webp", ".poster.jpeg")
 
 

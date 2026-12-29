@@ -180,6 +180,14 @@ class GraphTests(unittest.TestCase):
         result = extract(prompt)
         self.assertEqual((result["checkpoint"], result["prompt"]), (("flux.safetensors", "diffusion_models"), "trig, a cat"))
 
+    def test_load_combined_with_a_qwen35_encoder_and_prompt_encode(self):
+        prompt = graph(**{"1": {"class_type": "MooBoxCombinedLoader", "inputs": {"unet_name": "anima.safetensors", "weight_dtype": "default", "clip_name": "qwen3.safetensors", "type": "stable_diffusion",
+                                                                                 "vae_name": "vae.safetensors", "device": "default", "shift": 1.73, "sampling": "flow", "qwen35_name": "q35.safetensors"}},
+                          "5": {"class_type": "MooBoxPromptEncode", "inputs": {"clip": ["4", 0], "text": "a cat", "negative_mode": "text", "negative_text": "lowres"}}})
+        prompt["7"]["inputs"]["negative"] = ["5", 1]
+        result = extract(prompt)
+        self.assertEqual((result["checkpoint"], result["prompt"], result["negative_prompt"]), (("anima.safetensors", "diffusion_models"), "a cat", "lowres"))
+
     def test_moobox_prompt_encode_outputs(self):
         encode = {"clip": ["4", 0], "text": "1girl", "trigger_words": ["13", 0], "negative_mode": "text", "negative_text": "lowres"}
         prompt = graph(**{"5": {"class_type": "MooBoxPromptEncode", "inputs": encode}, "13": {"class_type": "PrimitiveStringMultiline", "inputs": {"value": "trig"}}})

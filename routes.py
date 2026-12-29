@@ -17,8 +17,8 @@ from server import PromptServer
 
 from .image_metadata import export_previews
 from .jobs import install as install_jobs
-from .loaders import anima_blocks, header_info, model_path, unet_path
-from .logic import header_words, order_anima, order_illustrious, preview_file, resolve_lora_name
+from .loaders import component_files, header_info, model_path, unet_path
+from .logic import ANIMA_SIZES, COMPONENTS, header_words, order_anima, order_illustrious, preview_file, resolve_lora_name
 from .manager import preview_of
 from .manager.comfy import install_in_comfy
 from .manager.core.netfetch import MAX_REDIRECTS, check_addresses
@@ -122,17 +122,29 @@ async def model_preview(request: web.Request) -> web.Response:
 
 
 # Without a folder the name is a value of Load Combined, which lists both folders.
-def family_blocks(folder: str | None, name: str) -> int | None:
-    return anima_blocks(unet_path(name) if folder is None else model_path(folder, name))
+def family_info(folder: str | None, name: str) -> dict:
+    info = header_info(unet_path(name) if folder is None else model_path(folder, name)) or {}
+    blocks = info.get("blocks")
+    return {"anima": blocks is not None, "blocks": blocks, "family": None if blocks is None else "Anima", "size": ANIMA_SIZES.get(blocks),
+            "connector": info.get("connector"), "kind": info.get("kind")}
 
 
 @PromptServer.instance.routes.get("/moobox-model/family")
 async def model_family(request: web.Request) -> web.Response:
     try:
-        blocks = await asyncio.to_thread(family_blocks, request.query.get("folder"), request.query.get("name", ""))
+        info = await asyncio.to_thread(family_info, request.query.get("folder"), request.query.get("name", ""))
     except (ValueError, FileNotFoundError) as error:
         raise web.HTTPBadRequest(text=str(error)) from error
-    return web.json_response({"anima": blocks is not None, "blocks": blocks})
+    return web.json_response(info)
+
+
+# The text encoders and VAEs Load Combined lists, by kind, with the kind the family needs; null for a file whose header says nothing.
+@PromptServer.instance.routes.get("/moobox-model/components")
+async def model_components(request: web.Request) -> web.Response:
+    family = request.query.get("family")
+    if family not in COMPONENTS:
+        return web.json_response({"error": "Unknown model family."}, status=400)
+    return web.json_response(await asyncio.to_thread(component_files, family))
 
 
 # Text encoder and VAE of one checkpoint, asked for a saved value that Load Checkpoint no longer lists; null when the header says nothing.

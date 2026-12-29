@@ -18,6 +18,7 @@ from comfy.cldm.control_types import UNION_CONTROLNET_TYPES
 import nodes
 from comfy_api.latest import io
 
+from .loaders import anima_expanded
 from .logic import ANIMA_SIZES, ILLUSTRIOUS_RESOLUTIONS, anima_lora_blocks, anima_lora_fit, anima_lora_size, anima_to_illustrious, chain_stack, filter_words, format_tags, header_words, join_prompt, lora_family, lora_stack_entries, lora_tag, merge_words, order_anima, order_illustrious, read_categories, krea2_shift, read_state, remap_anima_lora, resolve_lora_name, sidecar_words, split_sigmas, stack_entries, stack_rows, stack_words
 from .manager import active_wildcards, sidecar_of, wildcards_revision
 from .manager.core.expand import expand
@@ -460,7 +461,7 @@ class MooBoxPromptEncode(io.ComfyNode):
             node_id="MooBoxPromptEncode",
             display_name="Prompt Encode (MooBox)",
             category="MooBox/Prompt",
-            description="Encodes the text plus trigger words as positive and builds the negative from its own text or by zeroing out the positive.",
+            description="Encodes the text plus trigger words as positive and builds the negative from its own text or by zeroing out the positive. With a Qwen3.5 encoder chosen in Load Combined, the positive uses both text encoders.",
             inputs=[
                 io.Clip.Input("clip"),
                 io.String.Input("text", default="", multiline=True, extra_dict={"widgetType": "MOOBOX_TEXT"}),
@@ -474,9 +475,11 @@ class MooBoxPromptEncode(io.ComfyNode):
     @classmethod
     def execute(cls, clip, text, negative_mode, negative_text, trigger_words=None):
         prompt = join_prompt(text, trigger_words or "")
-        positive = nodes.CLIPTextEncode().encode(clip, prompt)[0]
+        expanded = anima_expanded is not None and anima_expanded.is_expanded_clip(clip)
+        positive = anima_expanded.encode_expanded(clip, prompt) if expanded else nodes.CLIPTextEncode().encode(clip, prompt)[0]
         if negative_mode == "zero out":
-            negative = nodes.ConditioningZeroOut().zero_out(positive)[0]
+            # ConditioningZeroOut keeps what it does not know, so the Qwen3.5 part has to go first.
+            negative = nodes.ConditioningZeroOut().zero_out(anima_expanded.native_conditioning(positive) if expanded else positive)[0]
         else:
             negative = nodes.CLIPTextEncode().encode(clip, negative_text)[0]
         return io.NodeOutput(positive, negative, prompt)

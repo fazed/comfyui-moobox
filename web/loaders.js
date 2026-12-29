@@ -3,7 +3,7 @@ import { api } from "../../scripts/api.js";
 import { managerAvailable, managerFound } from "./bridge.js";
 import { glyph } from "./icons.js";
 import { followButtonSetting, openManagerLink } from "./launcher.js";
-import { comboOptions, entryLabel, folderView, libraryFile, matchNames, missingReason, modelEntry, modelRows, recentRows, rememberModel, searchRows } from "./loaderstate.js";
+import { comboOptions, entryLabel, folderView, libraryFile, matchNames, missingReason, modelEntry, modelNotes, modelRows, recentRows, rememberModel, searchRows, sizeBadge } from "./loaderstate.js";
 import { managerAppUrl } from "./modernui.js";
 import { blurred, hidden, levelOf, parentFolder } from "./state.js";
 import { addWidget, button, closePopover, content, element, json, openPopover, readContent } from "./widgets.js";
@@ -11,7 +11,15 @@ import "./styles.js";
 
 const LOADERS = ["MooBoxCheckpointLoader", "MooBoxDiffusionModelLoader", "MooBoxCombinedLoader"];
 const COMBINED = "MooBoxCombinedLoader";
-const AURA_WIDGETS = ["shift", "sampling"];
+// The fields of Load Combined that show only for some models.
+const isAnima = (family) => family?.anima === true;
+const MODEL_FIELDS = { shift: isAnima, sampling: isAnima, qwen35_name: (family) => family?.connector === "v2" };
+// Per field the notes can set: the model folder and the title of its Choose button.
+const NOTE_FIELDS = {
+  clip_name: { folder: "text_encoders", title: "Choose a fitting text encoder" },
+  vae_name: { folder: "vae", title: "Choose a fitting VAE" },
+  qwen35_name: { folder: "text_encoders", title: "Choose a Qwen3.5 4B encoder" },
+};
 // Per model folder: the library page, the manager's sub type and the words in labels.
 const KINDS = {
   checkpoints: { page: "checkpoints", type: "checkpoint", one: "checkpoint", many: "checkpoints" },
@@ -306,6 +314,17 @@ function openPicker(node, widget, anchor, folder, choose) {
   });
 }
 
+// One undo step. ComfyUI's undo listens to the canvas events; without them a click in a widget is saved only at the next one.
+function setField(node, widget, value) {
+  node.graph?.beforeChange?.();
+  app.canvas.emitBeforeChange();
+  widget.value = value;
+  widget.callback?.(value);
+  node.graph?.afterChange?.();
+  app.canvas.emitAfterChange();
+  node.setDirtyCanvas?.(true, true);
+}
+
 // The combo value as a searchable list with a preview per model; the saved value stays ComfyUI's file name.
 function modelWidget(node, name, [, spec]) {
   const folder = spec.modelFolder;
@@ -323,12 +342,18 @@ function modelWidget(node, name, [, spec]) {
   const chevron = glyph("down");
   chevron.classList.add("mb-model-chevron");
   hoverPreview(pick, thumb);
-  pick.append(thumb, label, where, chevron);
+  const size = element("span", "mb-fit");
+  size.hidden = true;
+  const end = element("span", "mb-model-end");
+  end.append(size, chevron);
+  pick.append(thumb, label, where, end);
   root.append(pick);
   const level = (item) => levelOf(content(kind.page).levels, modelEntry(item, folder).name);
   const mature = (item) => blurred(content(kind.page).policy, level(item).preview);
   // Why a saved checkpoint is not listed, asked once per value; a short note from the details button.
   let reasonFor, reason, notice = "";
+  // The size label and the value it was asked for; another value shows none until its own answer came.
+  let badge, badgeFor;
   const askReason = () => {
     const asked = (reasonFor = value);
     reason = undefined;
@@ -351,19 +376,17 @@ function modelWidget(node, name, [, spec]) {
     where.textContent = notice || (!value ? "" : listed ? entry.where : incomplete ? "Incomplete checkpoint" : absent);
     root.dataset.missing = String(Boolean(value) && !listed);
     pick.title = value && !listed ? `${value}\n${absent}` : value;
-    pick.setAttribute("aria-label", `${kind.one}: ${value || "none"}`);
+    const sized = badgeFor === value ? badge : undefined;
+    size.hidden = !sized;
+    size.textContent = sized?.text ?? "";
+    size.title = sized?.title ?? "";
+    pick.setAttribute("aria-label", `${kind.one}: ${value || "none"}${sized ? `, ${sized.title.split("\n")[0]}` : ""}`);
     thumb.classList.toggle("mb-mature", mature(value));
     if (value) thumb.src = previewUrl(entry.folder, entry.name);
     else { thumb.removeAttribute("src"); thumb.dataset.empty = "true"; }
   };
 
-  const choose = (next) => {
-    node.graph?.beforeChange?.();
-    widget.value = next;
-    widget.callback?.(next);
-    node.graph?.afterChange?.();
-    node.setDirtyCanvas?.(true, true);
-  };
+  const choose = (next) => setField(node, widget, next);
 
   const openList = () => {
     if (pick.getAttribute("aria-expanded") === "true") { closePopover(widget); return; }
@@ -493,37 +516,145 @@ function modelWidget(node, name, [, spec]) {
     return removed?.apply(this, arguments);
   };
   widget.refreshList = render;
+  widget.focusField = () => pick.focus({ preventScroll: true });
+  widget.showBadge = (next) => { badge = next; badgeFor = value; render(); };
   render();
   readContent(kind.page).then((known) => { if (known.policy.blur && !disposed) render(); });
   return { widget };
 }
 
-// The editor shows shift and sampling only for an Anima model; the server decides again when the node runs.
-async function updateAura(node) {
-  const model = node.widgets?.find((item) => item.name === "unet_name")?.value;
-  const check = (node.mooboxAuraCheck = (node.mooboxAuraCheck || 0) + 1);
-  let anima = false;
-  if (model) {
-    try {
-      anima = (await json(`/moobox-model/family?name=${encodeURIComponent(model)}`)).anima === true;
-    } catch {
-      anima = false;
+// The notes about the chosen model, under the fields. Always the last widget and never saved: `serialize` keeps it out of widgets_values, the option out of the prompt.
+function notesWidget(node) {
+  let family, parts, shown = "[]", height = 0;
+  const root = element("div", "mb mb-notes");
+  root.addEventListener("pointerdown", (event) => event.stopPropagation());
+  const list = element("div", "mb-notes-list");
+  list.setAttribute("role", "status");
+  root.append(list);
+  const widget = addWidget(node, "model_notes", root, { serialize: false, hideInPanel: true, margin: 4, getMinHeight: () => height + 8, getMaxHeight: () => height + 8 });
+  widget.serialize = false;
+  widget.hidden = true;
+  // The text wraps with the width of the node. The canvas makes a node that is too small for it taller and never makes one smaller.
+  const observer = new ResizeObserver(() => {
+    if (!list.offsetWidth || list.offsetHeight === height) return;
+    height = list.offsetHeight;
+    node.setDirtyCanvas?.(true, true);
+  });
+  observer.observe(list);
+
+  const field = (name) => node.widgets.find((item) => item.name === name);
+  // A field that gets its value through a link says nothing about the file that is used.
+  const fieldValue = (name) => (node.inputs?.some((input) => input.widget?.name === name && input.link != null) ? null : field(name)?.value);
+  // The note goes away with its focused button, so the focus moves to the model field.
+  const use = (name, value) => {
+    setField(node, field(name), value);
+    node.widgets.find((item) => item.focusField).focusField();
+  };
+
+  const openChoices = (anchor, { field: name, names }) => {
+    if (anchor.getAttribute("aria-expanded") === "true") { closePopover(widget); return; }
+    const box = element("div", "mb-popup mb-popover mb-model-menu");
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-label", anchor.title);
+    const choices = element("div", "mb-model-list");
+    choices.append(...names.map((item) => {
+      const entry = entryLabel(item, NOTE_FIELDS[name].folder);
+      const choice = button("", item, () => { closePopover(widget); use(name, item); }, "ghost");
+      choice.classList.add("mb-result", "mb-notes-choice");
+      choice.append(element("span", "mb-result-name", entry.title), element("span", "mb-result-folder", entry.where));
+      return choice;
+    }));
+    box.append(choices);
+    openPopover(anchor, box, widget);
+    choices.children[0].focus({ preventScroll: true });
+  };
+
+  const noteElement = ({ text, tone, action }) => {
+    const note = element("div", "mb-note");
+    note.dataset.tone = tone;
+    note.append(element("span", "", text));
+    if (action?.names.length === 1) {
+      const [name] = action.names;
+      const only = button("", `Use ${name}`, () => use(action.field, name));
+      only.append(element("span", "mb-name", `Use ${entryLabel(name, "").title}`));
+      note.append(only);
+    } else if (action) {
+      const several = button("Choose…", NOTE_FIELDS[action.field].title, () => openChoices(several, action));
+      several.setAttribute("aria-haspopup", "dialog");
+      several.setAttribute("aria-expanded", "false");
+      note.append(several);
     }
-  }
-  if (check !== node.mooboxAuraCheck || !node.graph) return;
-  showAura(node, anima);
+    return note;
+  };
+
+  widget.refreshNotes = () => {
+    const notes = modelNotes(family, parts, fieldValue("clip_name"), fieldValue("vae_name"), fieldValue("qwen35_name"));
+    if (JSON.stringify(notes) === shown) return;
+    shown = JSON.stringify(notes);
+    closePopover(widget);
+    list.replaceChildren(...notes.map(noteElement));
+    widget.hidden = !notes.length;
+    if (!notes.length) height = 0;
+    node.setDirtyCanvas?.(true, true);
+  };
+  // Until the new answer came, the same family keeps the parts it had.
+  widget.showNotes = (nextFamily, nextParts) => {
+    parts = nextParts ?? (nextFamily?.family === family?.family ? parts : undefined);
+    family = nextFamily;
+    widget.refreshNotes();
+  };
+  widget.closeMenus = () => closePopover(widget);
+  const removed = widget.onRemove;
+  widget.onRemove = function () {
+    observer.disconnect();
+    widget.closeMenus();
+    return removed?.apply(this, arguments);
+  };
 }
 
-function showAura(node, visible) {
-  let changed = false;
+// The text encoders and VAEs of a model family with what they are, asked once per page and again after Refresh.
+const components = new Map();
+
+function familyComponents(family) {
+  if (!components.has(family)) {
+    components.set(family, json(`/moobox-model/components?family=${encodeURIComponent(family)}`).catch(() => { components.delete(family); }));
+  }
+  return components.get(family);
+}
+
+// Everything that follows the chosen model: its size label, the notes and, in Load Combined, the fields of MODEL_FIELDS (the server decides again when the node runs).
+// Loading a workflow and picking a model report the same change more than once in one go, so the question waits until that is done.
+function modelChanged(node) {
+  node.mooboxModelRequest?.abort();
+  const { signal } = (node.mooboxModelRequest = new AbortController());
+  queueMicrotask(async () => {
+    if (signal.aborted || !node.graph) return;
+    const model = node.widgets.find((item) => item.showBadge);
+    const notes = node.widgets.find((item) => item.showNotes);
+    const folder = model.name === "ckpt_name" ? "&folder=checkpoints" : "";
+    const family = model.value ? await json(`/moobox-model/family?name=${encodeURIComponent(model.value)}${folder}`, { signal }).catch(() => undefined) : undefined;
+    if (signal.aborted) return;
+    const show = (parts) => { model.showBadge(sizeBadge(family, parts)); notes?.showNotes(family, parts); };
+    if (node.comfyClass === COMBINED) showFields(node, family);
+    show();
+    if (!family?.family) return;
+    const parts = await familyComponents(family.family);
+    if (parts && !signal.aborted) show(parts);
+  });
+}
+
+function showFields(node, family) {
+  let changed = false, added = false;
   for (const widget of node.widgets || []) {
-    if (!AURA_WIDGETS.includes(widget.name) || widget.hidden === !visible) continue;
+    const visible = MODEL_FIELDS[widget.name]?.(family);
+    if (visible === undefined || widget.hidden === !visible) continue;
     widget.hidden = !visible;
     changed = true;
+    added ||= visible;
   }
   if (!changed) return;
   // Showing the fields may need more room; a saved size that already fits stays as it is.
-  if (visible) node.setSize([node.size[0], Math.max(node.size[1], node.computeSize()[1])]);
+  if (added) node.setSize([node.size[0], Math.max(node.size[1], node.computeSize()[1])]);
   node.setDirtyCanvas?.(true, true);
 }
 
@@ -540,6 +671,7 @@ app.registerExtension({
   },
   // Refresh (R) updates ComfyUI's own combos only; the model lists of these loaders follow here.
   refreshComboInNodes(defs) {
+    components.clear();
     const graphs = [app.rootGraph, ...(app.rootGraph?.subgraphs?.values?.() || [])];
     for (const graph of graphs) forEachLoader(graph, (node) => {
       for (const widget of node.widgets || []) {
@@ -548,6 +680,7 @@ app.registerExtension({
         widget.options.values = options;
         widget.refreshList();
       }
+      modelChanged(node);
     });
   },
   beforeRegisterNodeDef(type, data) {
@@ -556,23 +689,34 @@ app.registerExtension({
     type.prototype.onNodeCreated = function () {
       created?.apply(this, arguments);
       this.setSize([Math.max(this.size[0], 320), this.size[1]]);
-      if (data.name !== COMBINED) return;
-      showAura(this, false);
-      const model = this.widgets?.find((item) => item.name === "unet_name");
-      if (model) {
-        const changed = model.callback;
-        model.callback = (...args) => { changed?.(...args); updateAura(this); };
+      if (data.name === COMBINED) showFields(this);
+      if (data.name !== "MooBoxCheckpointLoader") notesWidget(this);
+      const follow = (widget, action) => {
+        const changed = widget.callback;
+        widget.callback = (...args) => { changed?.(...args); action(); };
+      };
+      const notes = this.widgets.find((item) => item.showNotes);
+      for (const widget of this.widgets) {
+        if (widget.showBadge) follow(widget, () => modelChanged(this));
+        else if (NOTE_FIELDS[widget.name]) follow(widget, notes.refreshNotes);
       }
-      updateAura(this);
     };
-    const configured = type.prototype.onConfigure;
-    type.prototype.onConfigure = function () {
-      configured?.apply(this, arguments);
-      if (data.name === COMBINED) updateAura(this);
+    for (const hook of ["onAdded", "onConfigure"]) {
+      const previous = type.prototype[hook];
+      type.prototype[hook] = function () {
+        previous?.apply(this, arguments);
+        modelChanged(this);
+      };
+    }
+    const connected = type.prototype.onConnectionsChange;
+    type.prototype.onConnectionsChange = function () {
+      connected?.apply(this, arguments);
+      this.widgets?.find((item) => item.showNotes)?.refreshNotes();
     };
     const removed = type.prototype.onRemoved;
     type.prototype.onRemoved = function () {
       removed?.apply(this, arguments);
+      this.mooboxModelRequest?.abort();
       for (const widget of this.widgets || []) widget.closeMenus?.();
     };
   },

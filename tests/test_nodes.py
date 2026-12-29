@@ -52,7 +52,12 @@ model_sampling.CONST = type("CONST", (), {})
 comfy.model_sampling = model_sampling
 control_types = types.ModuleType("comfy.cldm.control_types")
 control_types.UNION_CONTROLNET_TYPES = {"openpose": 0, "canny/lineart/anime_lineart/mlsd": 3, "tile": 6}
-with patch.dict(sys.modules, {"moobox_test_pack": package, "nodes": native, "folder_paths": paths, "comfy_api.latest": api, "comfy": comfy, "comfy.samplers": samplers, "comfy.utils": utils, "comfy.sd": sd, "comfy.model_base": model_base, "comfy.model_sampling": model_sampling, "comfy.cldm": types.ModuleType("comfy.cldm"), "comfy.cldm.control_types": control_types}):
+expanded = types.ModuleType("moobox_test_pack.anima_expanded")
+expanded.is_expanded_clip = lambda clip: clip == "double clip"
+expanded.encode_expanded = Mock(side_effect=lambda clip, text: [[f"expanded:{text}", {"t5xxl_ids": "ids", "model_conds": {"moobox_qwen35": "states"}}]])
+expanded.native_conditioning = Mock(side_effect=lambda conditioning: [["native:" + conditioning[0][0], {"t5xxl_ids": "ids"}]])
+expanded.release = Mock()
+with patch.dict(sys.modules, {"moobox_test_pack": package, "moobox_test_pack.anima_expanded": expanded, "nodes": native, "folder_paths": paths, "comfy_api.latest": api, "comfy": comfy, "comfy.samplers": samplers, "comfy.utils": utils, "comfy.sd": sd, "comfy.model_base": model_base, "comfy.model_sampling": model_sampling, "comfy.cldm": types.ModuleType("comfy.cldm"), "comfy.cldm.control_types": control_types}):
     spec = importlib.util.spec_from_file_location("moobox_test_pack.nodes", root / "nodes.py")
     pack = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pack)
@@ -504,6 +509,25 @@ class PromptEncodeTests(unittest.TestCase):
         self.assertEqual(output.result, ([["cond:a woman", {}]], [["zero:cond:a woman", {}]], "a woman"))
         native.CLIPTextEncode.return_value.encode.assert_called_once_with("clip", "a woman")
         native.ConditioningZeroOut.return_value.zero_out.assert_called_once_with([["cond:a woman", {}]])
+
+    def test_the_clip_with_both_encoders_expands_the_positive_only(self):
+        expanded.encode_expanded.reset_mock()
+        positive, negative, prompt = pack.MooBoxPromptEncode.execute("double clip", "a woman", "text", "lowres", trigger_words="trig").result
+        expanded.encode_expanded.assert_called_once_with("double clip", "a woman, trig")
+        self.assertEqual((positive[0][0], negative, prompt), ("expanded:a woman, trig", [["cond:lowres", {}]], "a woman, trig"))
+        native.CLIPTextEncode.return_value.encode.assert_called_once_with("double clip", "lowres")
+
+    def test_zero_out_of_an_expanded_positive_zeroes_its_native_part(self):
+        positive, negative, _ = pack.MooBoxPromptEncode.execute("double clip", "a woman", "zero out", "lowres").result
+        self.assertIn("model_conds", positive[0][1])
+        native.ConditioningZeroOut.return_value.zero_out.assert_called_once_with([["native:expanded:a woman", {"t5xxl_ids": "ids"}]])
+        self.assertEqual(negative, [["zero:native:expanded:a woman", {}]])
+        native.CLIPTextEncode.return_value.encode.assert_not_called()
+
+    def test_without_the_code_for_the_connector_every_clip_is_a_normal_one(self):
+        with patch.object(pack, "anima_expanded", None):
+            output = pack.MooBoxPromptEncode.execute("double clip", "a woman", "text", "lowres")
+        self.assertEqual(output.result, ([["cond:a woman", {}]], [["cond:lowres", {}]], "a woman"))
 
     def test_empty_trigger_words_leave_no_trailing_comma(self):
         for words in (None, "", "  "):

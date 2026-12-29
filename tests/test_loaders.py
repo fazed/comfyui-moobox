@@ -37,13 +37,19 @@ comfy.utils = utils
 comfy.sd = sd
 torch = types.ModuleType("torch")
 torch.float8_e4m3fn, torch.float8_e5m2 = "float8_e4m3fn", "float8_e5m2"
-with patch.dict(sys.modules, {"moobox_loaders_pack": package, "nodes": native, "folder_paths": paths, "comfy_api.latest": api, "comfy": comfy, "comfy.utils": utils, "comfy.sd": sd, "torch": torch}):
+torch.device = lambda name: f"device {name}"
+expanded = types.ModuleType("moobox_loaders_pack.anima_expanded")
+STAND_INS = {"moobox_loaders_pack": package, "moobox_loaders_pack.anima_expanded": expanded, "nodes": native, "folder_paths": paths, "comfy_api.latest": api, "comfy": comfy, "comfy.utils": utils, "comfy.sd": sd, "torch": torch}
+with patch.dict(sys.modules, STAND_INS):
     spec = importlib.util.spec_from_file_location("moobox_loaders_pack.loaders", root / "loaders.py")
     loaders = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(loaders)
+real_header_info = loaders.header_info
 
 ADAPTER = "model.diffusion_model.llm_adapter.blocks.0.cross_attn.q_proj.weight"
 BLOCK = "model.diffusion_model.blocks.0.mlp.layer1.weight"
+BUNDLE = {"net.anima_v2_connector.query_tokens": {"dtype": "BF16", "shape": [64, 4], "data_offsets": [0, 0]}, "net.blocks.0.mlp.layer1.weight": {},
+          "net.llm_adapter.blocks.0.cross_attn.q_proj.weight": {}, "__metadata__": {"architecture": "anima_3_8b_semantic_connector_v2_bundle", "anima_v2_bundle_format": "1"}}
 
 
 def tearDownModule():
@@ -51,7 +57,11 @@ def tearDownModule():
 
 
 def write_model(name, keys):
-    header = json.dumps({key: {"dtype": "BF16", "shape": [4, 4], "data_offsets": [0, 0]} for key in keys}).encode()
+    write_header(name, {key: {"dtype": "BF16", "shape": [4, 4], "data_offsets": [0, 0]} for key in keys})
+
+
+def write_header(name, tensors):
+    header = json.dumps(tensors).encode()
     with open(os.path.join(models, name), "wb") as file:
         file.write(len(header).to_bytes(8, "little") + header)
 
@@ -110,12 +120,12 @@ class ModelFilesTests(unittest.TestCase):
             write_model(name, keys)
         # gone.safetensors is listed but deleted before its header is read: unknown, never an error.
         list_folders(diffusion_models=["u.safetensors"], checkpoints=[*files, "broken.safetensors", "old.ckpt", "gone.safetensors"])
-        self.assertEqual({name: (info["text_encoder"], info["vae"]) for name in files if (info := loaders.checkpoint_info(name))}, {
+        self.assertEqual({name: (info["text_encoder"], info["vae"]) for name in files if (info := loaders.listed_info("checkpoints", name))}, {
             "sdxl.safetensors": (True, True), "sd15.safetensors": (True, True), "bundled.safetensors": (True, True),
             "te_only.safetensors": (True, False), "vae_only.safetensors": (False, True),
             "net.safetensors": (False, False), "bare.safetensors": (False, False), "sam3.safetensors": (True, False),
         })
-        self.assertIsNone(loaders.checkpoint_info("gone.safetensors"))
+        self.assertIsNone(loaders.listed_info("checkpoints", "gone.safetensors"))
         # Load Checkpoint: complete and unknown files; Load Combined: the checkpoints without a text encoder, after the diffusion models.
         self.assertEqual(loaders.checkpoint_options(), ["sdxl.safetensors", "sd15.safetensors", "bundled.safetensors", "broken.safetensors", "old.ckpt", "gone.safetensors"])
         self.assertEqual(loaders.unet_options(), ["u.safetensors", "checkpoints:vae_only.safetensors", "checkpoints:net.safetensors", "checkpoints:bare.safetensors"])
@@ -134,6 +144,49 @@ class ModelFilesTests(unittest.TestCase):
         self.assertIsNone(loaders.header_info(os.path.join(models, "old.ckpt")))
         self.assertIsNone(loaders.header_info(os.path.join(models, "broken.safetensors")))
         self.header.assert_called_once()
+
+    def test_connector_and_kind_come_from_the_same_single_read(self):
+        write_header("bundle.safetensors", BUNDLE)
+        path = os.path.join(models, "bundle.safetensors")
+        for _ in range(2):
+            self.assertEqual(loaders.header_info(path), {"blocks": 1, "connector": "v2", "kind": "other", "text_encoder": False, "vae": False})
+            self.assertEqual(loaders.anima_blocks(path), 1)
+        self.assertEqual(self.header.call_count, 1)
+
+    def test_a_v2_connector_is_unsupported_without_the_code_that_runs_it(self):
+        write_header("bundle.safetensors", BUNDLE)
+        write_header("plain.safetensors", {"net.blocks.0.mlp.layer1.weight": {}})
+        with patch.object(loaders, "anima_expanded", None):
+            self.assertEqual([loaders.header_info(os.path.join(models, name))["connector"] for name in ("bundle.safetensors", "plain.safetensors")], ["unsupported", None])
+
+    def test_a_header_with_entries_that_are_no_tensors_is_unknown(self):
+        for entries in ({"model.layers.0.self_attn.q_norm.weight": 1}, {"__metadata__": None}):
+            write_header("odd.safetensors", entries)
+            loaders._headers.clear()
+            self.assertIsNone(loaders.header_info(os.path.join(models, "odd.safetensors")))
+
+    def test_component_files_hold_the_kind_of_every_name_load_combined_lists(self):
+        write_header("qwen3.safetensors", {"model.layers.0.post_attention_layernorm.weight": {"shape": [1024]}, "model.layers.0.self_attn.q_norm.weight": {"shape": [128]}})
+        write_header("qwen_vae.safetensors", {"decoder.middle.0.residual.0.gamma": {"shape": [384, 1, 1, 1]}, "conv2.weight": {"shape": [16, 16, 1, 1, 1]}})
+        list_folders(text_encoders=["qwen3.safetensors", "cosmos.safetensors", "broken.safetensors", "old.ckpt"], vae=["qwen_vae.safetensors"])
+
+        def full_path(folder, name):
+            if name not in paths.get_filename_list(folder):
+                raise FileNotFoundError(name)
+            return os.path.join(models, name)
+
+        native.VAELoader = types.SimpleNamespace(vae_list=lambda loader: [*paths.get_filename_list("vae"), "taef1", "pixel_space"])
+        with patch.object(paths, "get_full_path_or_raise", Mock(side_effect=full_path)):
+            for _ in range(2):
+                self.assertEqual(loaders.component_files("Anima"), {
+                    "text_encoder": {"wanted": "qwen3_06b", "label": "Qwen3 0.6B",
+                                     "files": {"qwen3.safetensors": "qwen3_06b", "cosmos.safetensors": "other", "broken.safetensors": None, "old.ckpt": None}},
+                    "vae": {"wanted": "wan21_vae", "label": "Qwen Image VAE", "files": {"qwen_vae.safetensors": "wan21_vae", "taef1": None, "pixel_space": None}},
+                    "connector_encoder": {"wanted": "qwen35_4b", "label": "Qwen3.5 4B",
+                                          "files": {"qwen3.safetensors": "qwen3_06b", "cosmos.safetensors": "other", "broken.safetensors": None, "old.ckpt": None}},
+                })
+        # The three readable files and the broken one, each opened once over both calls.
+        self.assertEqual(self.header.call_count, 4)
 
     def test_combined_names_resolve_in_both_folders(self):
         list_folders(diffusion_models=["cosmos.safetensors", "checkpoints:odd.safetensors"], checkpoints=["anima.safetensors", "odd.safetensors"])
@@ -224,6 +277,129 @@ class ExecuteTests(unittest.TestCase):
             loaders.MooBoxCombinedLoader.execute("anima.safetensors", "default", "qwen.safetensors", "stable_diffusion", "vae.safetensors")
         self.aura.assert_called_once_with("unet", 1.73, "flow")
 
+    def test_combined_logs_one_line_for_files_that_are_known_not_to_fit_anima(self):
+        kinds = {"qwen.safetensors": "qwen3_06b", "q35.safetensors": "qwen35_4b", "qwen_vae.safetensors": "wan21_vae", "sdxl.safetensors": "other"}
+
+        def run(clip_name, vae_name, anima=True):
+            info = Mock(side_effect=lambda folder, name: {"kind": kinds[name]} if name in kinds else None)
+            with patch.object(loaders, "anima_model", Mock(return_value=anima)), patch.object(loaders, "listed_info", info), patch.object(loaders.logging, "warning") as warning:
+                output = loaders.MooBoxCombinedLoader.execute("u.safetensors", "default", clip_name, "stable_diffusion", vae_name)
+            self.assertEqual(output.result, ("patched" if anima else "unet", "clip", "vae"))
+            return [call.args[0] % call.args[1:] for call in warning.call_args_list]
+
+        self.assertEqual(run("q35.safetensors", "sdxl.safetensors"),
+                         ["MooBox Load Combined: does not fit Anima: q35.safetensors (needs Qwen3 0.6B), sdxl.safetensors (needs Qwen Image VAE)"])
+        self.assertEqual(run("qwen.safetensors", "sdxl.safetensors"), ["MooBox Load Combined: does not fit Anima: sdxl.safetensors (needs Qwen Image VAE)"])
+        self.assertEqual(run("qwen.safetensors", "qwen_vae.safetensors"), [])
+        self.assertEqual(run("unknown.gguf", "pixel_space"), [])
+        self.assertEqual(run("q35.safetensors", "sdxl.safetensors", anima=False), [])
+
+
+class ConnectorTests(unittest.TestCase):
+    MODELS = {"bundle.safetensors": "v2", "plain.safetensors": None, "merged.safetensors": "unverified", "int8.safetensors": "quantised"}
+    ENCODERS = {"qwen3.safetensors": "qwen3_06b", "q35.safetensors": "qwen35_4b", "q08.safetensors": "qwen35_08b", "t5.safetensors": "other"}
+
+    def setUp(self):
+        ExecuteTests.setUp(self)
+        list_folders(diffusion_models=[*self.MODELS, "model.gguf"], checkpoints=["bundle.safetensors"], text_encoders=[*self.ENCODERS, "broken.safetensors"])
+        infos = {**{name: {"blocks": 52, "connector": connector, "kind": "other"} for name, connector in self.MODELS.items()},
+                 **{name: {"blocks": None, "connector": None, "kind": kind} for name, kind in self.ENCODERS.items()}}
+        self.header_info = Mock(side_effect=lambda path: infos.get(os.path.basename(path)))
+        self.add, self.load = Mock(return_value="connected"), Mock(return_value="double clip")
+        for name, mock in (("header_info", self.header_info), ("anima_expanded", types.SimpleNamespace(add_connector=self.add, load_expanded_clip=self.load))):
+            patcher = patch.object(loaders, name, mock)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def run_node(self, unet_name="bundle.safetensors", clip_name="qwen3.safetensors", *more, **options):
+        """The outputs and the log lines, without those about the VAE."""
+        with patch.object(loaders.logging, "warning") as warning:
+            output = loaders.MooBoxCombinedLoader.execute(unet_name, "default", clip_name, "stable_diffusion", "pixel_space", *more, **options)
+        return output.result, [call.args[0] % call.args[1:] for call in warning.call_args_list]
+
+    def assertNative(self, result, clip_name="qwen3.safetensors"):
+        self.assertEqual(result, ("patched", "clip", "vae"))
+        native.CLIPLoader.return_value.load_clip.assert_called_with(clip_name, "stable_diffusion", "default")
+        self.add.assert_not_called()
+        self.load.assert_not_called()
+
+    def test_without_the_field_or_with_none_the_native_path_runs(self):
+        for more in ((), ("default", 1.73, "flow"), ("default", 1.73, "flow", "none")):
+            result, lines = self.run_node("bundle.safetensors", "qwen3.safetensors", *more)
+            self.assertNative(result)
+            self.assertEqual(lines, [])
+        self.assertNotIn("q35.safetensors", [os.path.basename(call.args[0]) for call in self.header_info.call_args_list])
+
+    def test_a_model_without_a_usable_connector_ignores_the_encoder(self):
+        for name in ("plain.safetensors", "merged.safetensors", "int8.safetensors"):
+            result, lines = self.run_node(name, qwen35_name="q35.safetensors")
+            self.assertNative(result)
+            self.assertEqual(lines, ["MooBox Load Combined: q35.safetensors is not used, the model has no Qwen3.5 connector that can run here"], name)
+        result, lines = self.run_node("model.gguf", qwen35_name="t5.safetensors")
+        self.assertEqual((result, len(lines)), (("unet", "clip", "vae"), 1))
+        self.assertFalse({"q35.safetensors", "t5.safetensors"} & {os.path.basename(call.args[0]) for call in self.header_info.call_args_list})
+
+    def test_without_the_code_that_runs_it_the_connector_is_not_used(self):
+        write_header("bundle.safetensors", BUNDLE)
+        self.addCleanup(os.remove, os.path.join(models, "bundle.safetensors"))
+        loaders._headers.clear()
+        infos = self.header_info.side_effect
+        self.header_info.side_effect = lambda path: real_header_info(path) if path.endswith("bundle.safetensors") else infos(path)
+        with patch.object(loaders, "anima_expanded", None), patch.object(utils, "safetensors_header", read_header, create=True):
+            result, lines = self.run_node(qwen35_name="q35.safetensors")
+        self.assertNative(result)
+        self.assertEqual(lines, ["MooBox Load Combined: q35.safetensors is not used, the model has no Qwen3.5 connector that can run here"])
+
+    def test_the_pack_loads_when_the_code_for_the_connector_is_missing(self):
+        # anima_expanded.py itself runs here, on a comfy without the modules it imports.
+        with patch.dict(sys.modules, STAND_INS), patch.object(loaders.logging, "warning") as warning:
+            del sys.modules["moobox_loaders_pack.anima_expanded"]
+            spec = importlib.util.spec_from_file_location("moobox_loaders_pack.old_comfy_loaders", root / "loaders.py")
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        self.assertIsNone(module.anima_expanded)
+        warning.assert_called_once()
+        self.assertTrue(warning.call_args.args[0].startswith("MooBox: the Qwen3.5 connector is off"))
+        self.assertIsInstance(warning.call_args.args[1], ImportError)
+
+    def test_a_file_that_is_no_qwen35_4b_encoder_is_an_error_before_anything_loads(self):
+        for name in ("q08.safetensors", "t5.safetensors", "qwen3.safetensors", "broken.safetensors"):
+            with self.assertRaisesRegex(ValueError, f"^{name} is not a Qwen3.5 4B encoder"):
+                self.run_node(qwen35_name=name)
+        native.UNETLoader.return_value.load_unet.assert_not_called()
+
+    def test_the_connector_needs_qwen3_06b_as_text_encoder(self):
+        result, lines = self.run_node(clip_name="broken.safetensors", qwen35_name="q35.safetensors")
+        self.assertNative(result, "broken.safetensors")
+        off = "MooBox Load Combined: the Qwen3.5 connector is not used, it needs Qwen3 0.6B as text encoder instead of "
+        self.assertEqual(lines, [off + "broken.safetensors"])
+        result, lines = self.run_node(clip_name="t5.safetensors", qwen35_name="q35.safetensors")
+        self.assertNative(result, "t5.safetensors")
+        self.assertEqual(lines, [off + "t5.safetensors", "MooBox Load Combined: does not fit Anima: t5.safetensors (needs Qwen3 0.6B)"])
+
+    def test_the_connector_and_both_encoders_are_loaded(self):
+        encoders = [os.path.join(models, name) for name in ("qwen3.safetensors", "q35.safetensors")]
+        result, lines = self.run_node(shift=2.5, qwen35_name="q35.safetensors")
+        self.assertEqual((result, lines), (("connected", "double clip", "vae"), []))
+        self.aura.assert_called_once_with("unet", 2.5, "flow")
+        self.add.assert_called_once_with("patched", os.path.join(models, "bundle.safetensors"))
+        self.load.assert_called_once_with(*encoders, {})
+        native.CLIPLoader.return_value.load_clip.assert_not_called()
+        self.run_node(device="cpu", qwen35_name="q35.safetensors")
+        self.load.assert_called_with(*encoders, {"load_device": "device cpu", "offload_device": "device cpu"})
+
+    def test_a_checkpoint_entry_gives_its_own_file_to_the_connector(self):
+        sd.load_diffusion_model.return_value = "ckpt unet"
+        with patch.object(paths, "get_full_path_or_raise", Mock(side_effect=lambda folder, name: os.path.join(models, folder, name))):
+            result, _ = self.run_node("checkpoints:bundle.safetensors", qwen35_name="q35.safetensors")
+        self.assertEqual(result, ("connected", "double clip", "vae"))
+        self.add.assert_called_once_with("patched", os.path.join(models, "checkpoints", "bundle.safetensors"))
+
+    def test_only_listed_text_encoders_resolve(self):
+        for name in ("..\\secret.safetensors", "gone.safetensors"):
+            with self.assertRaises(ValueError, msg=name):
+                loaders.text_encoder_path(name)
+
 
 class SchemaTests(unittest.TestCase):
     # Loads loaders.py against the real ComfyUI API: the model fields stay COMBO inputs, so ComfyUI validates them as usual.
@@ -244,7 +420,7 @@ class SchemaTests(unittest.TestCase):
             info[schema.node_id] = {item.id: item for item in schema.inputs}
             self.assertEqual(schema.category, "MooBox/Loaders")
         combined = info["MooBoxCombinedLoader"]
-        self.assertEqual(list(combined), ["unet_name", "weight_dtype", "clip_name", "type", "vae_name", "device", "shift", "sampling"])
+        self.assertEqual(list(combined), ["unet_name", "weight_dtype", "clip_name", "type", "vae_name", "device", "shift", "sampling", "qwen35_name"])
         for node_id, field in (("MooBoxCheckpointLoader", "ckpt_name"), ("MooBoxDiffusionModelLoader", "unet_name"), ("MooBoxCombinedLoader", "unet_name")):
             item = info[node_id][field]
             self.assertEqual(item.get_io_type(), "COMBO", node_id)
@@ -253,6 +429,8 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual({name for name, item in combined.items() if item.advanced}, {"weight_dtype", "type", "device", "sampling"})
         self.assertTrue(info["MooBoxDiffusionModelLoader"]["weight_dtype"].advanced)
         self.assertEqual((combined["shift"].default, combined["sampling"].default, combined["sampling"].options), (1.73, "flow", ["flow", "img_to_img_velocity"]))
+        qwen35 = combined["qwen35_name"]
+        self.assertEqual((qwen35.default, qwen35.options[0], qwen35.options[1:], qwen35.optional), ("none", "none", combined["clip_name"].options, True))
 
 
 if __name__ == "__main__":

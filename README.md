@@ -150,7 +150,7 @@ See [Anima sizes](docs/nodes.md#anima-sizes).
 | --- | --- | --- |
 | [**Load Checkpoint (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Load-Checkpoint) | `MooBoxCheckpointLoader` | Load Checkpoint with a searchable preview list. |
 | [**Load Diffusion Model (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Load-Diffusion-Model) | `MooBoxDiffusionModelLoader` | Load Diffusion Model with a searchable preview list. |
-| [**Load Combined (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Load-Combined) | `MooBoxCombinedLoader` | Diffusion model, text encoder and VAE in one node. |
+| [**Load Combined (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Load-Combined) | `MooBoxCombinedLoader` | Diffusion model, text encoder and VAE in one node. For an Anima 3.8B model with a Qwen3.5 connector you can also choose its Qwen3.5 encoder. |
 <!-- /generated:nodes -->
 
 ## For advanced users
@@ -218,8 +218,10 @@ routes and web app; add `--fake-source <file.json>` to answer model-source reque
 ## Credits and licence
 
 MooBox is free to use under the MIT licence ([LICENSE](LICENSE)). [THIRD_PARTY.md](THIRD_PARTY.md) lists the parts by others that
-come with the MooBox LM pages, such as the fonts and icons, and their licences.
+come with MooBox, such as the fonts and icons, and their licences.
 
 MooBox LM was inspired by ComfyUI-Lora-Manager by willmiao.
 
 The Two-Stage Sampler is based on Auryg's Krea 2 Two-Stage Sampler.
+
+The Qwen3.5 connector for Anima 3.8B is based on GumGum10's comfyui-anima-3-8B.
