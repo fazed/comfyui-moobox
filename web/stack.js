@@ -1,12 +1,13 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
+import { fitLabels, followModel } from "./animafit.js";
 import { managerAvailable, managerFound } from "./bridge.js";
 import { glyph } from "./icons.js";
 import { followButtonSetting } from "./launcher.js";
 import { managerAppUrl } from "./modernui.js";
 import { EMPTY_STACK, isMissing, libraryStatus, readStack, snapshotOf, stackRows, strengthText, wordsOff } from "./stackstate.js";
 import { loraLabel } from "./state.js";
-import { addWidget, button, closePopover, element, openPopover } from "./widgets.js";
+import { addWidget, button, captureWheel, closePopover, element, keepFocus, openPopover } from "./widgets.js";
 import "./styles.js";
 
 const NODE = "MooBoxLoraStackLoader";
@@ -35,8 +36,9 @@ async function noteUsed(id) {
 function stackWidget(node, name) {
   let state = readStack(EMPTY_STACK), status = UNKNOWN, manager = managerFound(), probed = manager, disposed = false, request;
   const root = element("div", "mb mb-stack");
-  root.addEventListener("pointerdown", (event) => event.stopPropagation());
-  root.addEventListener("wheel", (event) => event.stopPropagation());
+  captureWheel(root);
+  const fits = fitLabels(node, () => state.loras.map((entry) => entry.name));
+  root.addEventListener("pointerenter", fits.refresh);
   const head = element("div", "mb-stack-head");
   const list = element("div", "mb-list mb-stack-list");
   const note = element("div", "mb-status");
@@ -136,7 +138,8 @@ function stackWidget(node, name) {
     return box;
   };
 
-  const render = () => {
+  const render = () => keepFocus(root, build);
+  const build = () => {
     const identity = element("div", "mb-identity");
     const title = element("span", "mb-name", state.name || "No Preset Stack");
     title.title = state.name;
@@ -148,7 +151,8 @@ function stackWidget(node, name) {
     head.replaceChildren(identity);
     if (manager) head.append(tools());
     else if (probed) head.append(element("span", "mb-muted mb-stack-off-note", "MooBox LM is off; the saved copy is used."));
-    list.replaceChildren(...state.loras.map((entry) => {
+    const sizes = fits.tags(state.loras.map((entry) => entry.name));
+    list.replaceChildren(...state.loras.map((entry, index) => {
       const active = entry.active !== false;
       const card = element("div", "mb-card mb-stack-row");
       card.dataset.active = String(active);
@@ -156,8 +160,10 @@ function stackWidget(node, name) {
       const label = element("div", "mb-identity");
       const nameEl = element("span", "mb-name", lora);
       nameEl.title = entry.name;
-      label.append(nameEl);
-      if (folder) label.append(element("span", "mb-muted", folder));
+      const details = element("div", "mb-lora-details");
+      details.append(sizes[index]);
+      if (folder) details.append(element("span", "mb-muted mb-lora-folder", folder));
+      label.append(nameEl, details);
       const strength = element("span", "mb-stack-strength", strengthText(entry));
       strength.title = "Model / CLIP strength";
       card.append(label, strength);
@@ -189,10 +195,12 @@ function stackWidget(node, name) {
   });
   widget.serializeValue = () => JSON.stringify(state);
   widget.checkLibrary = check;
+  widget.fits = fits;
   const removed = widget.onRemove;
   widget.onRemove = function () {
     disposed = true;
     request?.abort();
+    fits.stop();
     closePopover(widget);
     return removed?.apply(this, arguments);
   };
@@ -217,6 +225,7 @@ app.registerExtension({
   },
   beforeRegisterNodeDef(type, data) {
     if (data.name !== NODE) return;
+    followModel(type, "stack");
     const created = type.prototype.onNodeCreated;
     type.prototype.onNodeCreated = function () {
       created?.apply(this, arguments);

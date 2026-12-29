@@ -87,7 +87,10 @@ These come from bugs we already had. Check them before you start and again befor
 - Debounce with a single timer that you clear on input and on removal. A debounce is not polling, but it still needs that cleanup.
 - Move repeating animations to CSS (`@keyframes`) so the browser pauses them when the tab is hidden.
 
+- Rebuilding a widget's content must keep the focus inside it. Symptom: after a click in the LoRA list the wheel zoomed the canvas instead of scrolling, until the pointer left the node and came back. Cause: Nodes 2.0 gives the wheel to an element with `data-capture-wheel` only while the focus is inside it, and `replaceChildren` removed the focused button, which drops the focus to the page. Use `captureWheel` and `keepFocus` from `web/widgets.js` and give controls a `data-focus` that stays the same. Test: click a switch for real, dispatch a `WheelEvent` on a card and check that `app.canvas.ds.scale` did not change.
+
 **Graph and subgraphs**
+- Node ids and a link's `origin_id` can be numbers or strings (`"-10"` for the inputs of a subgraph after *Convert to Subgraph*); compare them as one type.
 - Do not trust `group.recomputeInsideNodes()` or `node.boundingRect` for a subgraph that was never opened: sizes are not computed yet and the first group claims every node. Compute membership from `pos` and `size` (`nodesInside` in `web/groupstate.js`).
 - Nodes can sit in a subgraph (ids like `12:34`) and a subgraph definition can be shared by several instances. Handle both whenever you read or write the saved workflow, and say so in the README when switching something affects every copy.
 - A bypassed or muted node removes its links from the prompt. A node that falls back to saved text when its input is missing will then send stale values. Decide what it should output in that case.
@@ -104,6 +107,7 @@ These come from bugs we already had. Check them before you start and again befor
 **Behaviour at the edges**
 - Do side effects such as advancing a seed only after ComfyUI accepted the prompt. A rejected prompt (HTTP 400) must change nothing.
 - Think about every route into a node: the editor, the API without the frontend, bypassed or muted nodes, pasted and cloned nodes, undo and redo, workflows saved by an older version.
+- The size of an Anima model or LoRA follows from its main blocks (28, 40 or 52); never count or renumber the blocks of `llm_adapter`, which also have `blocks.N` in their names. The server decides how a LoRA fits (`logic.py`, `/moobox-lora/fit`); the editor finds the model and shows the answer (`web/animastate.js`, `web/animafit.js`).
 - Do not reject user input that the downstream node can use; only refuse what would break it.
 - A file in `models/checkpoints` may hold only the diffusion model (most Anima files); Load Checkpoint then outputs CLIP and VAE as `None` and the next node
   fails with "clip input is invalid: None". The MooBox loaders therefore list checkpoints by what their header holds (`checkpoint_options`, `unet_options` in `loaders.py`, tested in `test_loaders.py`).

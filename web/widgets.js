@@ -1,5 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
+import { fitLabels, followModel } from "./animafit.js";
+import { orderByFit } from "./animastate.js";
 import { release } from "./autocomplete.js";
 import { managerAvailable, managerFound, registerLoraHandler } from "./bridge.js";
 import { glyph } from "./icons.js";
@@ -41,6 +43,7 @@ function toggle(active, title, action) {
   input.type = "checkbox";
   input.checked = active;
   input.setAttribute("aria-label", title);
+  input.dataset.focus = title;
   input.addEventListener("change", () => action(input.checked));
   label.title = title;
   label.append(input, element("span", "mb-switch-track"));
@@ -94,10 +97,8 @@ function number(value, title, action) {
 }
 
 function change(node, widget, value) {
-  const focus = document.activeElement?.dataset?.focus;
   node.graph?.beforeChange?.();
   widget.value = JSON.stringify(value);
-  if (focus) [...widget.element.querySelectorAll("[data-focus]")].find((input) => input.dataset.focus === focus)?.focus({ preventScroll: true });
   node.graph?.afterChange?.();
   node.graph?.setDirtyCanvas(true, true);
 }
@@ -226,8 +227,8 @@ export function addWidget(node, name, root, options) {
   return widget;
 }
 
-function makeWidget(node, name, root, initial, render) {
-  let state = initial;
+// In Nodes 2.0 the wheel scrolls a widget only while the focus is inside it; everywhere else it zooms the canvas.
+export function captureWheel(root) {
   root.dataset.captureWheel = "true";
   root.tabIndex = -1;
   root.addEventListener("pointerenter", () => {
@@ -235,6 +236,24 @@ function makeWidget(node, name, root, initial, render) {
   });
   root.addEventListener("pointerdown", (event) => event.stopPropagation());
   root.addEventListener("wheel", (event) => event.stopPropagation());
+}
+
+// Rebuilding removes the focused control and drops the focus to the page. This puts it back on the control with the same data-focus, else on the root.
+// A changed field has already lost the focus when it reports its change, so the pointer over the widget counts as well.
+export function keepFocus(root, rebuild) {
+  const active = document.activeElement;
+  const focus = active?.dataset?.focus;
+  const inside = root.contains(active) || (active === document.body && root.matches(":hover"));
+  rebuild();
+  if (!inside || root.contains(document.activeElement)) return;
+  if (focus) [...root.querySelectorAll("[data-focus]")].find((control) => control.dataset.focus === focus)?.focus({ preventScroll: true });
+  // A control that is disabled now does not take it.
+  if (!root.contains(document.activeElement)) root.focus({ preventScroll: true });
+}
+
+function makeWidget(node, name, root, initial, render) {
+  let state = initial;
+  captureWheel(root);
   const widget = addWidget(node, name, root, {
     getValue: () => JSON.stringify(state),
     setValue: (value) => {
@@ -263,7 +282,7 @@ function previewUrl(name) {
   return api.apiURL(`/moobox-lora/preview?name=${encodeURIComponent(name)}`);
 }
 
-function resultChoice(name, badge, action) {
+function resultChoice(name, badge, fit, action) {
   const choice = button("", `Add ${name}`, action, "ghost");
   choice.classList.add("mb-result");
   const { title, folder } = loraLabel(name);
@@ -273,7 +292,7 @@ function resultChoice(name, badge, action) {
   thumb.addEventListener("error", () => { thumb.style.visibility = "hidden"; });
   thumb.classList.toggle("mb-mature", loraBlur(name));
   thumb.src = previewUrl(name);
-  choice.append(thumb, element("span", "mb-result-name", title), element("span", "mb-result-folder", folder || "LoRA library"));
+  choice.append(thumb, element("span", "mb-result-name", title), element("span", "mb-result-folder", folder || "LoRA library"), fit);
   if (badge) choice.append(element("span", "mb-badge mb-result-add", badge));
   return choice;
 }
@@ -931,6 +950,8 @@ function loaderWidget(node, name, triggers = false) {
   let selected = 0;
   let dragFrom = -1;
   const expanded = new Set();
+  const fits = fitLabels(node, () => (widget ? JSON.parse(widget.value).map((entry) => entry.name) : []));
+  root.addEventListener("pointerenter", fits.refresh);
 
   const select = async (name) => {
     if (selecting) return;
@@ -1061,7 +1082,8 @@ function loaderWidget(node, name, triggers = false) {
     return cloud;
   };
 
-  const render = (entries) => {
+  const render = (entries) => keepFocus(root, () => build(entries));
+  const build = (entries) => {
     const scroll = list.scrollTop;
     const defaultActive = node.widgets?.find((item) => item.name === "default_active")?.value ?? false;
     const hideWords = app.ui.settings.getSettingValue(HIDE_WORDS_SETTING);
@@ -1069,8 +1091,8 @@ function loaderWidget(node, name, triggers = false) {
     rendering = true;
     list.replaceChildren();
     rendering = false;
-    const enabled =entries.filter((entry) => entry.active !== false).length;
-    listHeading.replaceChildren(element("span", "mb-label", "Added LoRAs"), element("span", "mb-badge", `${enabled}/${entries.length} on`));
+    const enabled = entries.filter((entry) => entry.active !== false).length;
+    listHeading.replaceChildren(element("span", "mb-label", "Added LoRAs"), element("span", "mb-badge", `${enabled}/${entries.length} on`), fits.pill);
     if (entries.length) listHeading.append(button(enabled === entries.length ? "Disable all" : "Enable all", "Toggle all LoRAs", () => {
       change(node, widget, JSON.parse(widget.value).map((entry) => ({ ...entry, active: enabled !== entries.length })));
     }, "ghost"));
@@ -1081,6 +1103,7 @@ function loaderWidget(node, name, triggers = false) {
         : "Search above and choose a result to add your first LoRA."));
       list.append(empty);
     }
+    const sizes = fits.tags(entries.map((entry) => entry.name));
     entries.forEach((entry, index) => {
       const card = element("div", "mb-card mb-lora");
       const update = (patch) => {
@@ -1140,7 +1163,9 @@ function loaderWidget(node, name, triggers = false) {
       const label = element("span", "mb-name", title);
       label.title = entry.name;
       const identity = element("div", "mb-identity");
-      identity.append(label);
+      const details = element("div", "mb-lora-details");
+      details.append(sizes[index]);
+      identity.append(label, details);
       const hover = triggers ? element("img", "mb-thumb mb-lora-thumb") : label;
       hover.addEventListener("pointerenter", () => showPreview(hover, entry.name));
       hover.addEventListener("pointerleave", hidePreview);
@@ -1150,7 +1175,7 @@ function loaderWidget(node, name, triggers = false) {
         hover.addEventListener("error", () => { hover.style.visibility = "hidden"; });
         hover.classList.toggle("mb-mature", loraBlur(entry.name));
         hover.src = previewUrl(entry.name);
-        if (folder) identity.append(element("span", "mb-muted mb-lora-folder", folder));
+        if (folder) details.append(element("span", "mb-muted mb-lora-folder", folder));
       }
 
       const settings = button("", `${open ? "Hide" : "Show"} link and CLIP settings for ${entry.name}`, () => {
@@ -1158,12 +1183,14 @@ function loaderWidget(node, name, triggers = false) {
         render(JSON.parse(widget.value));
       }, "ghost");
       settings.classList.add("mb-icon");
+      settings.dataset.focus = `settings ${entry.name}`;
       settings.append(glyph("settings"));
       settings.setAttribute("aria-expanded", String(open));
       settings.classList.toggle("mb-attention", !linked);
       const wordsShown = !(entry.wordsHidden ?? hideWords);
       const wordsToggle = button("", `${wordsShown ? "Hide" : "Show"} trigger words of ${entry.name}`, () => update({ wordsHidden: wordsShown }), "ghost");
       wordsToggle.classList.add("mb-icon");
+      wordsToggle.dataset.focus = `words ${entry.name}`;
       wordsToggle.append(glyph(wordsShown ? "eye" : "eyeoff"));
       wordsToggle.setAttribute("aria-pressed", String(!wordsShown));
       const remove = button("", `Remove ${entry.name}`, () => change(node, widget, JSON.parse(widget.value).filter((item) => item.name !== entry.name)), "ghost");
@@ -1210,6 +1237,7 @@ function loaderWidget(node, name, triggers = false) {
         render(JSON.parse(widget.value));
       }, "ghost");
       fold.classList.add("mb-icon", "mb-output-fold");
+      fold.dataset.focus = "output";
       fold.append(glyph(collapsed ? "down" : "up"));
       fold.setAttribute("aria-expanded", String(!collapsed));
       const head = element("div", "mb-section-head");
@@ -1224,6 +1252,7 @@ function loaderWidget(node, name, triggers = false) {
   };
   const result = makeWidget(node, name, root, [], render);
   widget = result.widget;
+  widget.fits = fits;
   if (triggers) {
     triggerLoaders.add(widget);
     widget.rerender = () => render(JSON.parse(widget.value));
@@ -1237,7 +1266,7 @@ function loaderWidget(node, name, triggers = false) {
   });
   // The thumbnails of the cards blur once the manager's levels are known.
   readContent("loras").then((known) => { if (known.policy.blur && !disposed) render(JSON.parse(widget.value)); });
-  search.addEventListener("focus", () => readContent("loras", true));
+  search.addEventListener("focus", () => { readContent("loras", true); fits.refresh(); });
   const runSearch = async () => {
     controller?.abort();
     controller = new AbortController();
@@ -1254,16 +1283,25 @@ function loaderWidget(node, name, triggers = false) {
       let offset = 0;
       let more;
       const known = readContent("loras");
+      const ranked = fits.blocks ? `&model_blocks=${fits.blocks}` : "";
+      let labelled = Promise.resolve();
       do {
         const data = await json(native
-          ? `/moobox-lora/search?q=${encodeURIComponent(query)}${family === "Any" ? "" : `&family=${encodeURIComponent(family)}`}${offset ? `&offset=${offset}` : ""}`
+          ? `/moobox-lora/search?q=${encodeURIComponent(query)}${family === "Any" ? "" : `&family=${encodeURIComponent(family)}`}${ranked}${offset ? `&offset=${offset}` : ""}`
           : `/lm/loras/relative-paths?search=${encodeURIComponent(query)}&limit=50`, { signal: request.signal });
         const { policy, levels } = await known;
         if (disposed || request.signal.aborted || query !== search.value.trim()) return;
         const names = data.names || data.relative_paths || [];
+        // MooBox LM does not know the model, so its page is ordered here.
+        const sizes = !native && ranked ? await fits.ask(names, request.signal).catch(() => ({})) : undefined;
+        if (request.signal.aborted) return;
+        const page = (sizes ? orderByFit(names, sizes) : names).filter((name) => !hidden(policy, levelOf(levels, name).nsfw)).map((name) => ({ name, tag: fits.tag() }));
+        const label = (answer) => page.forEach(({ name, tag }) => fits.fill(tag, answer[name]));
+        if (sizes) label(sizes);
+        // One page at a time, behind the results; they stay without labels when it fails.
+        else if (page.length) labelled = labelled.then(() => fits.ask(page.map(({ name }) => name), request.signal)).then(label, () => {});
         // Later pages append without touching the highlighted result.
-        results.append(...names.filter((name) => !hidden(policy, levelOf(levels, name).nsfw))
-          .map((name) => resultChoice(name, JSON.parse(widget.value).some((entry) => entry.name === name) ? "Added" : "", () => select(name))));
+        results.append(...page.map(({ name, tag }) => resultChoice(name, JSON.parse(widget.value).some((entry) => entry.name === name) ? "Added" : "", tag, () => select(name))));
         if (!offset) results.children[0]?.classList.add("mb-selected");
         offset += names.length;
         more = native && names.length > 0 && offset < data.total;
@@ -1302,7 +1340,7 @@ function loaderWidget(node, name, triggers = false) {
   };
   const removed = widget.onRemove;
   widget.onRemove = function () {
-    disposed = true; triggerLoaders.delete(widget); clearTimeout(timer); controller?.abort(); hidePreview(); widget.closePopover();
+    disposed = true; triggerLoaders.delete(widget); clearTimeout(timer); controller?.abort(); fits.stop(); hidePreview(); widget.closePopover();
     if (wordInput) release(wordInput);
     return removed?.apply(this, arguments);
   };
@@ -1337,7 +1375,8 @@ function triggerWidget(node, name) {
   const root = element("div", "mb mb-triggers");
   let widget;
   let previousList;
-  const render = (state) => {
+  const render = (state) => keepFocus(root, () => build(state));
+  const build = (state) => {
     const scroll = previousList?.scrollTop ?? 0;
     root.replaceChildren();
     const visible = state.groups.filter((group) => group.present !== false);
@@ -1470,6 +1509,7 @@ app.registerExtension({
       }
     };
     if (data.name !== TRIGGERS) {
+      followModel(type, "loras");
       const created = type.prototype.onNodeCreated;
       type.prototype.onNodeCreated = function () {
         created?.apply(this, arguments);

@@ -93,7 +93,7 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 
 ## 2. LoRA loader with the manager
 
-- [ ] A new LoRA Loader has no loader setting, also not under the advanced inputs; **family** is the only extra setting and has no socket.
+- [ ] A new LoRA Loader has no loader setting, also not under the advanced inputs; **family** is the only extra setting and has no socket; **auto_remap** (on) is under the advanced inputs.
 - [ ] Convert a workflow saved before the loader setting was removed (`python migrate_workflow.py <file>`) and open the `-moobox` copy: the card list is intact,
       **family** shows the saved family (not a former loader value such as `ComfyUI` or `MooBox`) and the workflow queues. Open the unconverted original once and note what
       ComfyUI does with the old value in **family**.
@@ -102,6 +102,12 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
       should show them a moment later without a reload).
 - [ ] Add a LoRA with Quick Pick, run the workflow: it runs, and the LoRA's usage count goes up in the web app (Statistics, the model's "Times used").
 - [ ] With the manager off (`MOOBOX_MANAGER=0`) the loader works and those parts are hidden.
+- [ ] Anima sizes: with a 3.8B model connected the heading shows **Anima 3.8B** and a 2B LoRA **2B → 3.8B**; **auto_remap** off makes it **2B ≠ 3.8B**. Pick a 2B model
+      and move the pointer over the node: the labels follow. Also with the model loader and the LoRA node in separate subgraphs, and in Load LoRA Stack.
+- [ ] The search lists the LoRAs of the size of the model first, with the same labels, also with the manager on and family **Any**.
+- [ ] Run once with `auto_remap` on and once off with a 2B LoRA on a 3.8B model: the pictures differ and the file on disk is unchanged.
+- [ ] Nodes 2.0: click a switch, change a strength or reorder by the dotted handle, then scroll over the list without moving off the node: the list scrolls and the
+      canvas does not zoom.
 
 ## 3. Send to ComfyUI (bridge)
 

@@ -99,6 +99,10 @@ You find all nodes under **MooBox** when you add a node in ComfyUI. Every node h
 MooBox also adds eight schedulers to the scheduler list of ComfyUI's samplers (when they are not there yet): `bong_tangent`, `beta57`,
 `beta_1_1`, `ays`, `ays+`, `ays_30`, `ays_30+` and `gits`. They show up in every sampler node, MooBox's own included.
 
+The LoRA nodes show for which size of Anima (2B, 2.9B or 3.8B) a LoRA was made and how it fits the connected model. With the advanced
+option `auto_remap` (on by default) a LoRA of another size is renumbered for that model while it loads; the file is never changed.
+See [Anima sizes](docs/nodes.md#anima-sizes).
+
 <!-- generated:nodes -->
 **MooBox/LoRA**
 

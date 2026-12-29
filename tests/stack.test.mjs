@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import { managerAppUrl } from '../web/modernui.js';
+import * as animastate from '../web/animastate.js';
+import * as previewstate from '../web/previewstate.js';
 import * as stackstate from '../web/stackstate.js';
 import * as state from '../web/state.js';
 
@@ -28,6 +30,7 @@ class Element extends EventTarget {
   focus() { this.document.activeElement = this; }
   contains(target) { return this === target || this.children.some((child) => child.contains(target)); }
   querySelectorAll() { return []; }
+  matches() { return false; }
 }
 
 const find = (root, predicate) => {
@@ -52,7 +55,8 @@ const detail = (revision, extra = {}) => ({ stack: { id: SNAPSHOT.id, name: 'Por
 const answer = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
 
 // `fetchApi(path, options)` answers every request; `manager` is the answer of the manager probe.
-async function harness(fetchApi, manager = false) {
+// `fit` answers the requests for the size labels, which `requests` leaves out.
+async function harness(fetchApi, manager = false, fit) {
   const requests = [];
   const listeners = new Set();
   const document = {
@@ -69,14 +73,16 @@ async function harness(fetchApi, manager = false) {
   let found = manager === true;
   const bridge = { managerAvailable: () => Promise.resolve(manager).then((value) => (found = value)), managerFound: () => found, registerLoraHandler() {} };
   const extensions = {};
-  const api = { fetchApi: (path, options) => { requests.push({ path, signal: options?.signal, ...(options?.method ? { method: options.method, headers: options.headers } : {}) }); return fetchApi(path, options); }, apiURL: (path) => path };
+  const api = { fetchApi: (path, options) => { if (path === '/moobox-lora/fit') return Promise.resolve(fit ? fit(JSON.parse(options.body)) : { ok: false }); requests.push({ path, signal: options?.signal, ...(options?.method ? { method: options.method, headers: options.headers } : {}) }); return fetchApi(path, options); }, apiURL: (path) => path };
   const common = {
-    '../../scripts/app.js': { app: { registerExtension: (value) => { extensions[value.name] = value; } } },
+    '../../scripts/app.js': { app: { registerExtension: (value) => { extensions[value.name] = value; }, nodeOutputs: {} } },
     '../../scripts/api.js': { api },
     './bridge.js': bridge,
     './icons.js': { glyph: () => new Element() },
     './launcher.js': { followButtonSetting: (link) => { link.followsSetting = true; } },
     './state.js': state,
+    './animastate.js': animastate,
+    './previewstate.js': previewstate,
     './styles.js': {},
     './textfield.js': { closeEditor() {}, textField: (area) => area },
   };
@@ -89,6 +95,7 @@ async function harness(fetchApi, manager = false) {
     await module.evaluate();
     return module;
   };
+  common['./animafit.js'] = await load('animafit.js', common);
   const widgets = await load('widgets.js', { ...common, './autocomplete.js': { release() {} }, './stackstate.js': stackstate });
   await load('stack.js', { ...common, './widgets.js': widgets, './modernui.js': { managerAppUrl }, './stackstate.js': stackstate });
   const extension = extensions['MooBox.LoraStack'];
@@ -277,4 +284,19 @@ test('stack state helpers', () => {
   assert.equal(stackstate.strengthText({ strength: 1 }), '1');
   assert.equal(stackstate.strengthText({ strength: 0.8, clipStrength: 0.5 }), '0.8 / 0.5');
   assert.deepEqual(stackstate.stackRows([{ id: 'x', name: 'One', count: 1, missing: 0 }]), [{ id: 'x', name: 'One', missing: 0, detail: '1 LoRA' }]);
+});
+
+test('the rows show the Anima size of their LoRA and the list takes the wheel', async () => {
+  const asked = [];
+  const { widget, configure } = await harness(async () => answer({}), false, (body) => {
+    asked.push(body);
+    return answer({ loras: { 'styles/film.safetensors': { family: 'Anima', size: '2B', exact: true, fit: null, applied: null, used: null }, 'gone.safetensors': { family: 'SDXL', size: null, fit: null } } });
+  });
+  configure(SNAPSHOT);
+  for (let turn = 0; turn < 5; turn++) await tick();
+  const rows = find(widget.element, (el) => el.className === 'mb-list mb-stack-list').children;
+  assert.deepEqual(rows.map((row) => find(row, (el) => el.className === 'mb-fit')).map((el) => (el.hidden ? '' : el.textContent)), ['2B', '']);
+  assert.deepEqual(asked, [{ names: ['gone.safetensors', 'styles/film.safetensors'], model_blocks: null, auto_remap: true }]);
+  assert.equal(widget.element.dataset.captureWheel, 'true');
+  widget.onRemove();
 });

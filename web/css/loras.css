@@ -11,13 +11,24 @@
 .mb-thumb { grid-column: 1; grid-row: 1 / 3; width: 40px; height: 40px; object-fit: cover; border-radius: var(--mb-r-s); background: var(--mb-field); }
 .mb-result-name { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
 .mb-result-folder { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mb-muted); font-size: 11px; }
-.mb-result-add { grid-column: 3; grid-row: 1 / 3; align-self: center; }
+.mb-result-add, .mb-result > .mb-fit { grid-column: 3; grid-row: 1 / 3; align-self: center; justify-self: end; }
+.mb-result:has(> .mb-fit:not([hidden])) > .mb-result-add { grid-row: 1; }
+.mb-result:has(> .mb-result-add) > .mb-fit { grid-row: 2; }
 .mb-results:empty, .mb-status:empty { display: none; }
 .mb-status { flex-shrink: 0; margin-top: -2px; color: var(--mb-muted); font-size: 11px; }
 .mb-loras .mb-list { padding-top: 5px; padding-bottom: 5px; }
 
 .mb-lora { position: relative; padding: 4px 8px; margin-bottom: 4px; }
 .mb-lora .mb-name { cursor: default; }
+.mb-lora-details { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mb-lora-details:not(:has(> :not([hidden]))) { display: none; }
+.mb-lora .mb-identity { gap: 0; }
+/* The Anima size of a LoRA and how it goes on the connected model. */
+.mb-fit { flex-shrink: 0; padding: 0 5px; border-radius: var(--mb-r-s); color: var(--mb-muted); background: var(--mb-track); font-size: 10px; font-weight: 600; line-height: 14px; white-space: nowrap; }
+.mb-fit[hidden], .mb-model-size[hidden] { display: none; }
+.mb-fit[data-tone="accent"] { color: var(--mb-accent); background: color-mix(in srgb, var(--mb-accent) 14%, transparent); }
+.mb-fit[data-tone="warn"] { color: color-mix(in srgb, var(--mb-warn) 45%, var(--mb-text)); background: color-mix(in srgb, var(--mb-warn) 24%, transparent); }
+.mb-fit[data-tone="bad"] { color: var(--mb-bad); background: color-mix(in srgb, var(--mb-bad) 14%, transparent); }
 .mb-order { display: flex; flex-direction: column; gap: 1px; flex-shrink: 0; }
 .mb-order > .mb-btn { min-height: 13px; height: 13px; padding: 0 3px; }
 .mb-order svg { width: 12px; height: 12px; }

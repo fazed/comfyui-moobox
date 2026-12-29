@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import * as animastate from '../web/animastate.js';
+import * as previewstate from '../web/previewstate.js';
 import * as stackstate from '../web/stackstate.js';
 import * as state from '../web/state.js';
 
@@ -26,6 +28,7 @@ class Element extends EventTarget {
   click() { this.dispatchEvent(new Event('click')); }
   focus() { this.document.activeElement = this; }
   scrollIntoView() {}
+  matches(selector) { return selector === ':hover' && this.hovered === true; }
   contains(target) { return this === target || this.children.some((child) => child.contains(target)); }
   querySelectorAll() { return this.children.flatMap((child) => [...(child.dataset.focus ? [child] : []), ...child.querySelectorAll()]); }
   get valueAsNumber() { return Number(this.value); }
@@ -45,7 +48,8 @@ const contentRead = (path, options) => path === '/lm/settings' || (path === '/lm
 const withoutContent = (paths) => paths.filter((path, index) => path !== '/lm/settings' && !(path === '/lm/loras/folder-index' && paths[index - 1] === '/lm/settings'));
 
 // `manager` is the answer of the manager probe: true, false, or a promise of either.
-async function harness(fetchApi, manager = false) {
+// `fit` answers the requests for the size labels; without it they fail, which leaves every other check without labels.
+async function harness(fetchApi, manager = false, { fit, nodeOutputs = {} } = {}) {
   let extension;
   const loraHandlers = new Map();
   const released = [];
@@ -69,18 +73,21 @@ async function harness(fetchApi, manager = false) {
     for (const [name, value] of Object.entries(exports)) this.setExport(name, value);
   }, { context });
   const source = await readFile(new URL('../web/widgets.js', import.meta.url), 'utf8');
+  const request = (path, options) => (path !== '/moobox-lora/fit' ? fetchApi(path, options) : fit ? fit(JSON.parse(options.body), options) : Promise.resolve({ ok: false }));
   const module = new vm.SourceTextModule(source, {
     context,
     initializeImportMeta: (meta) => { meta.url = new URL('../web/widgets.js', import.meta.url).href; },
   });
   const mocks = {
-    '../../scripts/app.js': { app: { registerExtension: (value) => { extension = value; }, ui: { settings: { getSettingValue: () => hideWords.value } } } },
-    '../../scripts/api.js': { api: { fetchApi, apiURL: (path) => path } },
+    '../../scripts/app.js': { app: { registerExtension: (value) => { extension = value; }, nodeOutputs, ui: { settings: { getSettingValue: () => hideWords.value } } } },
+    '../../scripts/api.js': { api: { fetchApi: request, apiURL: (path) => path } },
     './bridge.js': {
       managerAvailable: () => probe,
       managerFound: () => found,
       registerLoraHandler: (comfyClass, handler) => loraHandlers.set(comfyClass, handler),
     },
+    './animastate.js': animastate,
+    './previewstate.js': previewstate,
     './autocomplete.js': { release: (el) => released.push(el) },
     './icons.js': { glyph: () => new Element() },
     './launcher.js': { followButtonSetting: (link, before) => { link.followsSetting = before; } },
@@ -89,7 +96,11 @@ async function harness(fetchApi, manager = false) {
     './styles.js': {},
     './textfield.js': { closeEditor() {}, textField: (area) => area },
   };
-  await module.link((specifier) => synthetic(mocks[specifier]));
+  const link = (specifier) => synthetic(mocks[specifier]);
+  const fits = new vm.SourceTextModule(await readFile(new URL('../web/animafit.js', import.meta.url), 'utf8'), { context });
+  await fits.link(link);
+  await fits.evaluate();
+  await module.link((specifier) => (specifier === './animafit.js' ? fits : link(specifier)));
   await module.evaluate();
   const node = {
     mode: 0,
@@ -1247,8 +1258,8 @@ test('LoRA Loader + Triggers never writes to connected Trigger Words nodes', asy
   widget.value = JSON.stringify(STACK);
   labelled(widget.element, 'Toggle word neon of neon.safetensors').click();
   type.prototype.onExecuted.call(node, { file_words: [] });
+  type.prototype.onConnectionsChange.call(node, 1, 0, true);
   assert.equal(writes, 0);
-  assert.equal(type.prototype.onConnectionsChange, undefined);
   widget.onRemove();
 });
 
@@ -1430,4 +1441,175 @@ test('trigger words of a LoRA card follow the hide setting until its eye button 
   assert.equal(JSON.parse(widget.value)[0].wordsHidden, false);
   assert.ok(labelled(root, 'Toggle word one of alpha'));
   widget.onRemove();
+});
+
+const FIT = { family: 'Anima', size: '2B', exact: true, fit: 'remap', applied: 28, used: 28 };
+const every = (root, className) => [...(root.className === className ? [root] : []), ...root.children.flatMap((child) => every(child, className))];
+const tags = (widget) => every(widget.element, 'mb-fit').map((el) => (el.hidden ? '' : el.textContent));
+const answered = (body) => ({ ok: true, json: async () => body });
+
+// A loader whose model input comes from a Load Combined node with `model.name`; `asked` collects the bodies of the label requests.
+async function connected({ type = 'MooBoxLoraTriggers', fetchApi, manager, fit, nodeOutputs, name = 'big.safetensors' } = {}) {
+  const asked = [], paths = [], signals = [];
+  const made = await harness(async (path, options) => {
+    paths.push(path);
+    if (path.startsWith('/moobox-model/family')) return answered(path.includes('big') ? { anima: true, blocks: 52 } : path.includes('sdxl') ? { anima: false, blocks: null } : { anima: true, blocks: 28 });
+    return fetchApi(path);
+  }, manager, { nodeOutputs, fit: async (body, options) => {
+    asked.push(body);
+    signals.push(options.signal);
+    return fit ? fit(body) : answered({ loras: Object.fromEntries(body.names.map((item) => [item, body.auto_remap ? FIT : { ...FIT, fit: 'mismatch' }])) });
+  } });
+  const { node, extension } = made;
+  const model = { name: 'unet_name', value: name };
+  const origin = { id: 1, mode: 0, graph: node.graph, inputs: [], widgets: [model] };
+  Object.assign(node, { id: 2, inputs: [{ name: 'model', type: 'MODEL', link: 5 }], setDirtyCanvas() {} });
+  Object.assign(node.graph, { isRootGraph: true, getLink: (id) => (id === 5 ? { origin_id: 1, origin_slot: 0 } : undefined), getNodeById: (id) => (id === 1 ? origin : null) });
+  const nodeType = { prototype: {} };
+  extension.beforeRegisterNodeDef(nodeType, { name: type });
+  const { widget } = extension.getCustomWidgets()[type === 'MooBoxLoraLoader' ? 'MOOBOX_LORAS' : 'MOOBOX_LORATRIGGERS'](node, 'loras');
+  const remap = { name: 'auto_remap', value: true };
+  node.widgets.push(remap);
+  nodeType.prototype.onNodeCreated.call(node);
+  const pill = () => { const el = find(widget.element, (item) => item.className === 'mb-badge mb-model-size'); return el.hidden ? '' : `${el.textContent} | ${el.title}`; };
+  return { ...made, widget, type: nodeType.prototype, model, remap, asked, paths, signals, pill };
+}
+const LORA = (name) => ({ name, active: true, strength: 1, clipStrength: 1, words: ['w'] });
+
+test('the cards show the size labels and the size of the connected model, with one request per change', async () => {
+  for (const type of ['MooBoxLoraLoader', 'MooBoxLoraTriggers']) {
+    const { widget, model, remap, asked, paths, pill } = await connected({ type });
+    await settle();
+    assert.deepEqual([asked.length, pill()], [0, 'Anima 3.8B | Size of the connected model: big.safetensors'], 'no request without LoRAs');
+    widget.value = JSON.stringify([LORA('b'), LORA('a')]);
+    await settle();
+    const card = find(widget.element, (el) => el.className === 'mb-card mb-lora');
+    assert.deepEqual(tags(widget), ['2B → 3.8B', '2B → 3.8B']);
+    assert.deepEqual(asked, [{ names: ['a', 'b'], model_blocks: 52, auto_remap: true }]);
+    // Another order, a strength or the pointer entering asks nothing.
+    labelled(widget.element, 'Move b down').click();
+    widget.element.dispatchEvent(new Event('pointerenter'));
+    await settle();
+    assert.equal(asked.length, 1);
+    remap.value = false;
+    remap.callback(false);
+    await settle();
+    assert.deepEqual([asked.length, asked[1].auto_remap, tags(widget)[0]], [2, false, '2B ≠ 3.8B']);
+    const same = find(widget.element, (el) => el.className === 'mb-card mb-lora');
+    model.value = 'small.safetensors';
+    widget.element.dispatchEvent(new Event('pointerenter'));
+    await settle();
+    assert.deepEqual([asked.length, asked[2].model_blocks, pill().slice(0, 8)], [3, 28, 'Anima 2B']);
+    assert.equal(find(widget.element, (el) => el.className === 'mb-card mb-lora'), same, 'labels change in place');
+    assert.notEqual(card, undefined);
+    assert.equal(paths.filter((path) => path.startsWith('/moobox-model/')).length, 2, 'one request per model name');
+    widget.onRemove();
+  }
+});
+
+test('a failing label request and a model that is not Anima leave the cards without labels', async () => {
+  const failing = await connected({ fit: () => ({ ok: false, status: 404 }) });
+  failing.widget.value = JSON.stringify([LORA('a')]);
+  await settle();
+  assert.deepEqual(tags(failing.widget), ['']);
+  failing.widget.onRemove();
+  // The last run does not stand in for a model that was found and is not Anima.
+  const other = await connected({ name: 'sdxl.safetensors', nodeOutputs: { 2: { anima: [{ blocks: 52, loras: [] }] } } });
+  other.widget.value = JSON.stringify([LORA('a')]);
+  other.type.onConfigure.call(other.node);
+  await settle();
+  assert.deepEqual([other.pill(), other.asked.at(-1).model_blocks], ['', null]);
+  other.widget.onRemove();
+});
+
+test('without a model in the graph the last run tells the size, also after undo, until another model is connected', async () => {
+  const { node, widget, type, asked, pill } = await connected({ nodeOutputs: { 2: { anima: [{ blocks: 40, loras: [] }] } } });
+  node.inputs[0].link = null;
+  widget.value = JSON.stringify([LORA('a')]);
+  type.onConfigure.call(node);
+  await settle();
+  assert.deepEqual([pill(), asked.at(-1).model_blocks], ['Anima 2.9B | Size of the connected model: from the last run', 40]);
+  type.onExecuted.call(node, { anima: [{ blocks: 28, loras: [] }] });
+  await settle();
+  assert.equal(pill().slice(0, 8), 'Anima 2B');
+  type.onConnectionsChange.call(node, 1, 0, false);
+  await settle();
+  assert.deepEqual([pill(), asked.at(-1).model_blocks], ['', null]);
+  node.inputs[0].link = 5;
+  type.onExecuted.call(node, { anima: [{ blocks: 28, loras: [] }] });
+  await settle();
+  assert.equal(pill().slice(0, 10), 'Anima 3.8B');
+  widget.onRemove();
+});
+
+test('removing the node aborts the label request and later events ask nothing', async () => {
+  let release;
+  const { node, widget, type, asked, signals } = await connected({ fit: () => new Promise((resolve) => { release = resolve; }) });
+  widget.value = JSON.stringify([LORA('a')]);
+  await settle();
+  widget.onRemove();
+  assert.equal(signals[0].aborted, true);
+  release(answered({ loras: { a: FIT } }));
+  widget.element.dispatchEvent(new Event('pointerenter'));
+  type.onExecuted.call(node, { anima: [{ blocks: 28, loras: [] }] });
+  await settle();
+  assert.deepEqual([asked.length, tags(widget)], [1, ['']]);
+});
+
+test('the search passes the model size and labels its results; a page of MooBox LM is ordered by fit', async () => {
+  const kinds = { 'none.safetensors': null, 'cut.safetensors': 'partial', 'map.safetensors': 'remap', 'fit.safetensors': 'same' };
+  const names = Object.keys(kinds);
+  const fit = (body) => answered({ loras: Object.fromEntries(body.names.map((name) => [name, { ...FIT, size: kinds[name] && '2B', fit: kinds[name], applied: 20 }])) });
+  const native = await connected({ fit, fetchApi: async () => answered({ names, total: names.length }) });
+  await settle();
+  await inlineSearch(native.widget, 'x');
+  await settle();
+  assert.ok(native.paths.includes('/moobox-lora/search?q=x&model_blocks=52'));
+  const shown = (widget) => find(widget.element, (el) => el.className === 'mb-results').children.map((choice) => [choice.attributes['aria-label'], tags({ element: choice })[0]]);
+  assert.deepEqual(shown(native.widget), [['Add none.safetensors', ''], ['Add cut.safetensors', '2B → 3.8B · 20/28'], ['Add map.safetensors', '2B → 3.8B'], ['Add fit.safetensors', '2B']]);
+  native.widget.onRemove();
+  const managed = await connected({ fit, manager: true, fetchApi: async (path) => (path.startsWith('/lm/loras/relative-paths') ? answered({ relative_paths: names }) : { ok: false }) });
+  await settle();
+  await inlineSearch(managed.widget, 'x');
+  await settle();
+  assert.deepEqual(shown(managed.widget).map(([name]) => name), ['Add fit.safetensors', 'Add map.safetensors', 'Add cut.safetensors', 'Add none.safetensors']);
+  managed.widget.onRemove();
+});
+
+test('a re-render keeps the focus in the widget, on the same control when it is still there', async () => {
+  const { node, document, extension } = await harness();
+  const { widget } = extension.getCustomWidgets().MOOBOX_LORATRIGGERS(node, 'loras');
+  const root = widget.element;
+  widget.value = JSON.stringify([LORA('a'), LORA('b')]);
+  const use = (name, act = (el) => el.click()) => { const el = labelled(root, name); el.focus(); act(el); return el; };
+  const old = use('Enable a', (el) => { el.checked = false; el.dispatchEvent(new Event('change')); });
+  assert.equal(document.activeElement, labelled(root, 'Enable a'));
+  assert.notEqual(document.activeElement, old);
+  use('Hide trigger words of a');
+  assert.equal(document.activeElement, labelled(root, 'Show trigger words of a'));
+  use('Show link and CLIP settings for a');
+  assert.equal(document.activeElement, labelled(root, 'Hide link and CLIP settings for a'));
+  use('Hide the output');
+  assert.equal(document.activeElement, labelled(root, 'Show the output'));
+  use('Remove a');
+  assert.equal(document.activeElement, root);
+  // A changed field reports its change after the focus left it.
+  document.activeElement = document.body;
+  widget.value = JSON.stringify([LORA('b')]);
+  assert.equal(document.activeElement, document.body);
+  root.hovered = true;
+  widget.value = JSON.stringify([LORA('b')]);
+  assert.equal(document.activeElement, root);
+  // The focus of something else on the page is left alone.
+  const elsewhere = document.createElement('input');
+  elsewhere.focus();
+  widget.value = JSON.stringify([LORA('b')]);
+  assert.equal(document.activeElement, elsewhere);
+  widget.onRemove();
+  const words = extension.getCustomWidgets().MOOBOX_TRIGGERS(node, 'selection').widget;
+  words.value = JSON.stringify(state.reconcileWords({ groups: [] }, 'one, two'));
+  labelled(words.element, 'Toggle word one').focus();
+  labelled(words.element, 'Toggle word one').click();
+  assert.equal(document.activeElement, labelled(words.element, 'Toggle word one'));
+  words.onRemove();
 });

@@ -52,6 +52,8 @@ overview and the table of inputs and outputs.
   all of them, as before. A Preset Stack can so hold a character LoRA for Anima and one for Illustrious,
   each with its own strength and word choices: connect the same `LORA_STACK` to a loader with family
   *Anima* on the base model and to one with *SDXL* on the refiner. The node's own list is never filtered.
+  The filter recognises Anima LoRAs of every size and format, so a loader set to another family leaves out
+  Anima LoRAs that it applied before because their family could not be read.
 - **Load LoRA Stack (MooBox)**: loads a Preset Stack of MooBox LM. **Choose** lists the stacks of the
   library and copies the picked one into the node; the node runs from that copy (the `stack` value: id,
   name, revision and the LoRAs with strengths, on/off and their trigger word choices), never from the manager, so it also works with
@@ -377,6 +379,33 @@ searches the names of the local list as before. The suggestions while you type a
 With a catalog the **Popular** tab also has a **Group** list next to the filter. It limits the tags to one group of the catalog, such as
 clothing or poses ("All clothing"), or to one part of it ("Headwear"); each choice shows its number of tags. A group works with and without
 filter text, and is greyed out on **Most used**. Without a catalog or with MooBox LM switched off the list is not shown.
+
+## Anima sizes
+
+Anima models come in three sizes: 2B (28 blocks), 2.9B (40) and 3.8B (52). The larger ones have extra blocks between the original
+ones, so a LoRA made for one size lands on the wrong blocks of another unless its blocks are renumbered.
+
+- **`auto_remap`** is an advanced option of LoRA Loader, LoRA Loader + Triggers and Load LoRA Stack, on by default. It renumbers an Anima
+  LoRA of another size for the connected model while it loads, including the LoRAs of an incoming `lora_stack`. Files are never changed.
+  LoRAs of the same size, other families and other models load as before. **Existing workflows** with a 2B LoRA on a larger Anima model
+  therefore give a different picture now; switch `auto_remap` off to get the old one.
+- **The label on a LoRA**, in the list, in the search results and in Load LoRA Stack, tells how it goes on the connected model:
+
+  | Label | Meaning |
+  | --- | --- |
+  | `2B` | Made for this size, or no Anima model is found and only the size of the LoRA is known. |
+  | `2B → 3.8B` | Renumbered for the connected model. |
+  | `2.9B → 2B · 28/40` | Renumbered, but only 28 of its 40 blocks have a place on this model; the others are left out. |
+  | `2B ≠ 3.8B` | Applied to the wrong blocks, because `auto_remap` is off or the model has another size than these three. |
+  | `2B?` | The size is a guess: the LoRA uses only a few blocks. |
+
+  LoRAs of other families have no label.
+- **The model** is shown next to **Added LoRAs**, for example `Anima 3.8B`. The node follows its `model` input back to the model loader,
+  also through other nodes and in and out of subgraphs. It looks when the workflow loads, when the connection changes and when the pointer
+  enters the node. If it finds no loader, or a subgraph is used with different models, it shows the model of the last run.
+- **The search** lists the LoRAs that fit the connected model first: same size, renumbered, partly used, then the rest.
+- **Known limit:** the renumbering follows how the 2.9B and 3.8B models were built from the smaller ones. A 2.9B LoRA on a 3.8B model whose
+  extra blocks were not made from 2.9B (for example Delta Mix 2.5D 3.8B) is renumbered in the same way but may work less well.
 
 ## LoRA loader details
 

@@ -11,7 +11,7 @@ import folder_paths
 import nodes
 from comfy_api.latest import io
 
-from .logic import checkpoint_parts, is_anima, listed_name
+from .logic import anima_model_blocks, checkpoint_parts, listed_name
 
 MODEL_FOLDERS = ("checkpoints", "diffusion_models")
 
@@ -50,7 +50,7 @@ _headers: dict[str, tuple[tuple[int, int], dict | None]] = {}
 
 
 def header_info(path: str) -> dict | None:
-    """Anima and the checkpoint parts as the safetensors header names them; None for other files and unreadable headers."""
+    """The block count of an Anima model and the checkpoint parts as the safetensors header names them; None for other files and unreadable headers."""
     if not path.lower().endswith(".safetensors"):
         return None
     stat = os.stat(path)
@@ -62,14 +62,18 @@ def header_info(path: str) -> dict | None:
             tensors = json.loads(header) if header else None
         except (OSError, struct.error, ValueError):
             tensors = None
-        info = {"anima": is_anima(tensors), **checkpoint_parts(tensors)} if isinstance(tensors, dict) else None
+        info = {"blocks": anima_model_blocks(tensors), **checkpoint_parts(tensors)} if isinstance(tensors, dict) else None
         cached = _headers[path] = (key, info)
     return cached[1]
 
 
+def anima_blocks(path: str) -> int | None:
+    info = header_info(path)
+    return info and info["blocks"]
+
+
 def anima_model(name: str) -> bool:
-    info = header_info(unet_path(name))
-    return info is not None and info["anima"]
+    return anima_blocks(unet_path(name)) is not None
 
 
 def checkpoint_info(name: str) -> dict | None:

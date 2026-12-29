@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from logic import anima_to_illustrious, chain_stack, lora_stack_entries, stack_entries, stack_rows, stack_words, filter_groups, filter_words, format_tags, is_anima, join_prompt, listed_name, preview_file, order_anima, order_illustrious, krea2_shift, read_categories, resolve_lora_name, lora_tag, merge_words, header_words, sidecar_words, split_sigmas, split_words
+from logic import anima_model_blocks, anima_to_illustrious, chain_stack, lora_stack_entries, stack_entries, stack_rows, stack_words, filter_groups, filter_words, format_tags, join_prompt, listed_name, preview_file, order_anima, order_illustrious, krea2_shift, read_categories, resolve_lora_name, lora_tag, merge_words, header_words, sidecar_words, split_sigmas, split_words
 from migrate_workflow import convert_workflow
 
 
@@ -409,7 +409,12 @@ class AnimaTests(unittest.TestCase):
 
     def test_anima_under_every_key_prefix(self):
         for prefix in ("", "model.diffusion_model.", "net."):
-            self.assertTrue(is_anima({prefix + self.block: {}, prefix + self.adapter: {}, "__metadata__": {}}), prefix)
+            self.assertEqual(anima_model_blocks({prefix + self.block: {}, prefix + self.adapter: {}, "__metadata__": {}}), 1, prefix)
+
+    def test_blocks_are_counted_without_the_adapter_and_a_bundled_text_encoder(self):
+        keys = [f"model.diffusion_model.blocks.{index}.mlp.layer1.weight" for index in range(40)]
+        keys += [f"model.diffusion_model.llm_adapter.blocks.{index}.cross_attn.q_proj.weight" for index in range(60)] + ["text_encoders.visual.blocks.70.mlp.weight"]
+        self.assertEqual(anima_model_blocks(keys), 40)
 
     def test_not_anima(self):
         for keys in (
@@ -420,7 +425,7 @@ class AnimaTests(unittest.TestCase):
             ["xllm_adapter.blocks.0.cross_attn.q_proj.weight", "x" + self.block],  # prefix without a dot
             ["lora_unet_blocks_0_self_attn_q_proj.lora_down.weight"],  # an Anima LoRA
         ):
-            self.assertFalse(is_anima(keys), keys)
+            self.assertIsNone(anima_model_blocks(keys), keys)
 
 
 class ModelPreviewTests(unittest.TestCase):

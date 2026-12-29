@@ -41,9 +41,11 @@ pack_nodes.TAGS_FILE = os.path.join(folder, "moobox", "tags.csv")
 pack_nodes.resolve_lora = Mock(side_effect=lambda name: f"/loras/{name}")
 pack_nodes.tag_categories = Mock(return_value={"wlop": 1, "hatsune_miku": 4})
 pack_nodes.file_family = Mock()
+pack_nodes.file_fit = Mock()
 pack_loaders = types.ModuleType("moobox_routes_pack.loaders")
 pack_loaders.model_path = Mock()
-pack_loaders.anima_model = Mock()
+pack_loaders.anima_blocks = Mock()
+pack_loaders.unet_path = Mock()
 pack_loaders.header_info = Mock()
 modules = {"moobox_routes_pack": package, "comfy": comfy, "comfy.utils": utils, "comfy.model_management": management, "torch": torch,
            "folder_paths": paths, "server": server,
@@ -203,6 +205,38 @@ class FamilySearchTests(unittest.TestCase):
         routes.file_family.assert_called_once_with("anima_style.safetensors")
 
 
+class FitRouteTests(unittest.TestCase):
+    names = ["a_partial.safetensors", "b_sdxl.safetensors", "c_remap.safetensors", "d_same.safetensors", "sub/e_same.safetensors"]
+
+    def setUp(self):
+        self.file_fit = Mock(side_effect=lambda name, model_blocks, auto_remap=True: {"fit": None if "sdxl" in name else name.split("_")[1].split(".")[0]})
+        for item in (patch.object(paths, "get_filename_list", Mock(return_value=self.names), create=True), patch.object(routes, "file_fit", self.file_fit)):
+            item.start()
+            self.addCleanup(item.stop)
+
+    def fit(self, body):
+        response = asyncio.run(routes.fit(OrderRequest(body)))
+        return response.status, json.loads(response.body)
+
+    def test_search_puts_what_fits_first_only_when_asked(self):
+        search = lambda **query: json.loads(asyncio.run(routes.search(types.SimpleNamespace(query=query))).text)["names"]
+        self.assertEqual(search(q=""), self.names)
+        self.assertEqual(search(q="", model_blocks="x"), self.names)
+        self.file_fit.assert_not_called()
+        self.assertEqual(search(q="", model_blocks="52"), [self.names[index] for index in (3, 4, 2, 0, 1)])
+
+    def test_answers_by_the_name_that_was_asked_and_skips_unknown_ones(self):
+        status, body = self.fit({"names": ["e_same", "c_remap.safetensors", "gone", "../c_remap"], "model_blocks": 52, "auto_remap": False})
+        self.assertEqual((status, body), (200, {"loras": {"e_same": {"fit": "same"}, "c_remap.safetensors": {"fit": "remap"}}}))
+        self.assertEqual([call.args for call in self.file_fit.call_args_list], [("sub/e_same.safetensors", 52, False), ("c_remap.safetensors", 52, False)])
+        self.fit({"names": ["c_remap"], "model_blocks": None})
+        self.assertEqual(self.file_fit.call_args.args, ("c_remap.safetensors", None, True))
+
+    def test_refuses_a_malformed_body(self):
+        for body in ([], {}, {"names": "a"}, {"names": [1]}, {"names": [], "model_blocks": "52"}):
+            self.assertEqual(self.fit(body)[0], 400, body)
+
+
 class SearchPagingTests(unittest.TestCase):
     def setUp(self):
         self.names = [f"style_{index:03}.safetensors" for index in range(120)] + ["other.safetensors"]
@@ -240,7 +274,7 @@ class ModelRouteTests(unittest.TestCase):
         self.folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.folder)
         pack_loaders.model_path.reset_mock(side_effect=True)
-        pack_loaders.anima_model.reset_mock(side_effect=True)
+        pack_loaders.unet_path.reset_mock(side_effect=True)
 
     def test_preview_serves_the_sidecar_image_of_a_listed_model(self):
         model = os.path.join(self.folder, "sub", "a.safetensors")
@@ -259,18 +293,22 @@ class ModelRouteTests(unittest.TestCase):
         with self.assertRaises(web.HTTPBadRequest):
             asyncio.run(routes.model_preview(types.SimpleNamespace(query={"folder": "checkpoints", "name": "..\\x.png"})))
 
-    def test_family_answers_whether_the_model_is_anima(self):
-        pack_loaders.anima_model.return_value = True
-        response = asyncio.run(routes.model_family(types.SimpleNamespace(query={"name": "anima.safetensors"})))
-        self.assertEqual(json.loads(response.text), {"anima": True})
-        pack_loaders.anima_model.assert_called_once_with("anima.safetensors")
-        pack_loaders.anima_model.side_effect = ValueError("Not in the model list: x")
-        with self.assertRaises(web.HTTPBadRequest):
-            asyncio.run(routes.model_family(types.SimpleNamespace(query={"name": "x"})))
+    def test_family_answers_the_blocks_of_an_anima_model(self):
+        family = lambda **query: json.loads(asyncio.run(routes.model_family(types.SimpleNamespace(query=query))).text)
+        pack_loaders.unet_path.side_effect = lambda name: f"/m/unet/{name}"
+        pack_loaders.model_path.side_effect = lambda folder, name: f"/m/{folder}/{name}"
+        pack_loaders.anima_blocks.side_effect = {"/m/unet/a.safetensors": 52, "/m/checkpoints/a.safetensors": 28}.get
+        self.assertEqual(family(name="a.safetensors"), {"anima": True, "blocks": 52})
+        self.assertEqual(family(name="a.safetensors", folder="checkpoints"), {"anima": True, "blocks": 28})
+        self.assertEqual(family(name="sdxl.safetensors", folder="checkpoints"), {"anima": False, "blocks": None})
+        pack_loaders.unet_path.side_effect = pack_loaders.model_path.side_effect = ValueError("Not in the model list: x")
+        for query in ({"name": "x"}, {"name": "x", "folder": "checkpoints"}):
+            with self.assertRaises(web.HTTPBadRequest):
+                family(**query)
 
     def test_parts_answer_for_one_listed_checkpoint(self):
         pack_loaders.model_path.side_effect = lambda folder, name: f"/m/{folder}/{name}"
-        pack_loaders.header_info.side_effect = {"/m/checkpoints/anima.safetensors": {"anima": True, "text_encoder": False, "vae": True}}.get
+        pack_loaders.header_info.side_effect = {"/m/checkpoints/anima.safetensors": {"blocks": 28, "text_encoder": False, "vae": True}}.get
         parts = lambda name: json.loads(asyncio.run(routes.model_parts(types.SimpleNamespace(query={"name": name}))).text)
         self.assertEqual(parts("anima.safetensors"), {"text_encoder": False, "vae": True})
         self.assertIsNone(parts("old.ckpt"))

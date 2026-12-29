@@ -22,7 +22,7 @@ def load_nodes():
     package = types.ModuleType("moobox_wildcards_pack")
     package.__path__ = [str(root)]
     comfy = types.ModuleType("comfy")
-    for name in ("samplers", "utils", "model_sampling"):
+    for name in ("samplers", "utils", "model_sampling", "model_base", "sd"):
         setattr(comfy, name, types.ModuleType(f"comfy.{name}"))
     control = types.ModuleType("comfy.cldm.control_types")
     control.UNION_CONTROLNET_TYPES = {}
@@ -31,7 +31,7 @@ def load_nodes():
     api = types.ModuleType("comfy_api.latest")
     api.io = types.SimpleNamespace(ComfyNode=object, NodeOutput=lambda *result, ui=None: result)
     stand_ins = {"moobox_wildcards_pack": package, "torch": types.ModuleType("torch"), "comfy": comfy, "comfy.samplers": comfy.samplers, "comfy.utils": comfy.utils,
-                 "comfy.model_sampling": comfy.model_sampling, "comfy.cldm": types.ModuleType("comfy.cldm"), "comfy.cldm.control_types": control,
+                 "comfy.model_sampling": comfy.model_sampling, "comfy.model_base": comfy.model_base, "comfy.sd": comfy.sd, "comfy.cldm": types.ModuleType("comfy.cldm"), "comfy.cldm.control_types": control,
                  "folder_paths": paths, "nodes": types.ModuleType("nodes"), "comfy_api.latest": api}
     with patch.dict(sys.modules, stand_ins):
         spec = importlib.util.spec_from_file_location("moobox_wildcards_pack.nodes", root / "nodes.py")

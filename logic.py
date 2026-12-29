@@ -198,17 +198,25 @@ def anima_to_illustrious(text: str, categories: dict[str, int], quality_first: b
 LORA_FAMILY_KEYS = (
     ("Krea 2", re.compile(r"diffusion_model\.blocks\.\d+\.attn\.wq\.lora_A\.weight$"), 6144),
     ("MOSS", re.compile(r"lora_unet_layers_\d+_proj_q\.lora_down\.weight$"), 3072),
-    ("Anima", re.compile(r"lora_unet_blocks_\d+_(self|cross)_attn_q_proj\.lora_down\.weight$"), 2048),
+    ("Anima", re.compile(r"(diffusion_model\.|lora_unet_)blocks[._]\d+[._](self|cross)_attn[._]q_proj\.(lora_A\.weight|lora_down\.weight|hada_w1_b|lokr_w1|lokr_w1_b)$"), 2048),
 )
 SD_UNET_PARTS = ("lora_unet_input_blocks", "lora_unet_middle_block", "lora_unet_output_blocks", "lora_unet_down_blocks", "lora_unet_up_blocks", "lora_unet_mid_block")
 
 
+def input_width(header: dict, key: str) -> int:
+    """The input width of the layer this LoRA tensor belongs to, 0 when unknown; LoKr splits it over its two factors."""
+    value = header.get(key)
+    shape = value.get("shape") if isinstance(value, dict) else None
+    if not isinstance(shape, list) or len(shape) < 2:
+        return 0
+    layer, lokr, _ = key.partition(".lokr_w1")
+    return shape[1] * (input_width(header, layer + ".lokr_w2") or input_width(header, layer + ".lokr_w2_b")) if lokr else shape[1]
+
+
 def lora_family(header: dict) -> str:
     for family, pattern, width in LORA_FAMILY_KEYS:
-        for key, value in header.items():
-            shape = value.get("shape") if isinstance(value, dict) else None
-            if pattern.search(key) and isinstance(shape, list) and len(shape) > 1 and shape[1] == width:
-                return family
+        if any(pattern.search(key) and input_width(header, key) == width for key in header):
+            return family
     if any(part in key for key in header for part in SD_UNET_PARTS):
         return "SDXL"
     return "Unknown"
@@ -217,15 +225,73 @@ def lora_family(header: dict) -> str:
 ANIMA_ADAPTER = "llm_adapter.blocks.0.cross_attn.q_proj.weight"
 
 
-def is_anima(keys) -> bool:
-    """Anima as comfy.model_detection reads it: a Cosmos Predict2 block plus the LLM adapter, under one key prefix such as `model.diffusion_model.` or `net.`."""
+def anima_model_blocks(keys) -> int | None:
+    """The number of main blocks of an Anima model, None for other models. Anima as comfy.model_detection reads it:
+    a Cosmos Predict2 block plus the LLM adapter, under one key prefix such as `model.diffusion_model.` or `net.`."""
     keys = set(keys)
     for key in keys:
         if key.endswith(ANIMA_ADAPTER):
             prefix = key[:-len(ANIMA_ADAPTER)]
             if (not prefix or prefix.endswith(".")) and prefix + "blocks.0.mlp.layer1.weight" in keys:
-                return True
-    return False
+                block = re.compile(re.escape(prefix) + r"blocks\.(\d+)\.")
+                return 1 + max(int(match[1]) for match in map(block.match, keys) if match)
+    return None
+
+
+# Anima's sizes by their number of main blocks. Each bigger model was made by inserting new blocks between those of the smaller one.
+ANIMA_SIZES = {28: "2B", 40: "2.9B", 52: "3.8B"}
+# The place of each block of a size in the next bigger size.
+ANIMA_NEXT_SIZE = {
+    28: (0, 1, 3, 4, 6, 7, 9, 10, 12, 13, 15, 16, 18, 19, 20, 22, 23, 25, 26, 28, 29, 31, 32, 34, 35, 37, 38, 39),
+    40: (0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 16, 17, 18, 20, 21, 22, 24, 25, 26, 28, 29, 30, 32, 33, 34, 36, 37, 38, 40, 41, 42, 44, 45, 46, 48, 49, 50, 51),
+}
+# The main blocks of an Anima LoRA; those of the LLM adapter are numbered on their own and never move.
+ANIMA_LORA_BLOCK = re.compile(r"((?:diffusion_model\.|lora_unet_)blocks[._])(\d+)(?=[._])")
+
+
+def anima_lora_blocks(keys) -> set[int]:
+    return {int(match[2]) for match in map(ANIMA_LORA_BLOCK.match, keys) if match}
+
+
+def anima_lora_size(blocks: set[int]) -> int | None:
+    """The smallest size, in blocks, that has every block the LoRA uses; None when even the biggest does not."""
+    return next((size for size in ANIMA_SIZES if size > max(blocks)), None)
+
+
+def anima_block_map(source: int, target: int) -> dict[int, int]:
+    """The block numbers of one Anima size in another; to a smaller size, the blocks it does not have are missing."""
+    if source > target:
+        return {new: old for old, new in anima_block_map(target, source).items()}
+    places = range(source)
+    for size, following in ANIMA_NEXT_SIZE.items():
+        if source <= size < target:
+            places = [following[place] for place in places]
+    return dict(enumerate(places))
+
+
+def anima_lora_fit(blocks: set[int], model_blocks: int, auto_remap: bool) -> dict:
+    """How a LoRA that uses `blocks` goes on an Anima model: same, remap, partial (some of its blocks have no place there) or mismatch (applied without
+    remapping), with the number of its blocks that land on the model."""
+    size = anima_lora_size(blocks)
+    if size == model_blocks or not auto_remap or size is None or model_blocks not in ANIMA_SIZES:
+        fit, applied = "same" if size == model_blocks else "mismatch", sum(block < model_blocks for block in blocks)
+    else:
+        applied = len(blocks & anima_block_map(size, model_blocks).keys())
+        fit = "remap" if applied == len(blocks) else "partial"
+    return {"fit": fit, "applied": applied, "used": len(blocks)}
+
+
+def remap_anima_lora(lora: dict, source: int, target: int) -> dict:
+    """The LoRA with its main blocks renumbered from one Anima size to another, without the blocks the target does not have."""
+    places = anima_block_map(source, target)
+    remapped = {}
+    for key, value in lora.items():
+        match = ANIMA_LORA_BLOCK.match(key)
+        if match is None:
+            remapped[key] = value
+        elif int(match[2]) in places:
+            remapped[f"{match[1]}{places[int(match[2])]}{key[match.end():]}"] = value
+    return remapped
 
 
 # The key prefixes comfy/supported_models*.py read a bundled text encoder and VAE from (SD1.5, SDXL, SAM3, newer models).

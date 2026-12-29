@@ -17,14 +17,14 @@ from server import PromptServer
 
 from .image_metadata import export_previews
 from .jobs import install as install_jobs
-from .loaders import anima_model, header_info, model_path
-from .logic import header_words, order_anima, order_illustrious, preview_file
+from .loaders import anima_blocks, header_info, model_path, unet_path
+from .logic import header_words, order_anima, order_illustrious, preview_file, resolve_lora_name
 from .manager import preview_of
 from .manager.comfy import install_in_comfy
 from .manager.core.netfetch import MAX_REDIRECTS, check_addresses
 from .manager.core.sidecar import DetailError
 from .manager.http.guard import guard_write
-from .nodes import TAGS_FILE, file_family, resolve_lora, tag_categories
+from .nodes import TAGS_FILE, file_family, file_fit, resolve_lora, tag_categories
 
 install_jobs(PromptServer.instance)
 install_in_comfy()
@@ -47,9 +47,16 @@ def embedded_words(name: str) -> list[str]:
     return header_words(comfy.utils.safetensors_header(path))
 
 
-def search_names(query: list[str], family: str) -> list[str]:
+FIT_ORDER = {"same": 0, "remap": 1, "partial": 2}
+
+
+def search_names(query: list[str], family: str, model_blocks: int | None) -> list[str]:
     names = [name for name in folder_paths.get_filename_list("loras") if all(word in name.casefold() for word in query)]
-    return names if family == "Any" else [name for name in names if file_family(name) == family]
+    if family != "Any":
+        names = [name for name in names if file_family(name) == family]
+    if model_blocks is not None:
+        names.sort(key=lambda name: FIT_ORDER.get(file_fit(name, model_blocks)["fit"], 3))
+    return names
 
 
 @PromptServer.instance.routes.get("/moobox-lora/search")
@@ -57,8 +64,30 @@ async def search(request: web.Request) -> web.Response:
     query = request.query.get("q", "").casefold().split()
     offset = request.query.get("offset", "")
     offset = int(offset) if offset.isdecimal() else 0
-    matching = await asyncio.to_thread(search_names, query, request.query.get("family", "Any"))
+    blocks = request.query.get("model_blocks", "")
+    matching = await asyncio.to_thread(search_names, query, request.query.get("family", "Any"), int(blocks) if blocks.isdecimal() else None)
     return web.json_response({"names": matching[offset:offset + 50], "total": len(matching)})
+
+
+def lora_fits(names: list, model_blocks: int | None, auto_remap: bool) -> dict[str, dict]:
+    files = folder_paths.get_filename_list("loras")
+    fits = {}
+    for name in names:
+        try:
+            fits[name] = file_fit(resolve_lora_name(name, files), model_blocks, auto_remap)
+        except ValueError:
+            continue
+    return fits
+
+
+# How LoRAs go on an Anima model of model_blocks blocks. Names are matched as the loaders match them; those they would not find are left out.
+@PromptServer.instance.routes.post("/moobox-lora/fit")
+async def fit(request: web.Request) -> web.Response:
+    body = await request.json()
+    names = body.get("names") if isinstance(body, dict) else None
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names) or not isinstance(body.get("model_blocks"), int | None):
+        return web.json_response({"error": "Send names and model_blocks."}, status=400)
+    return web.json_response({"loras": await asyncio.to_thread(lora_fits, names, body.get("model_blocks"), body.get("auto_remap", True) is True)})
 
 
 @PromptServer.instance.routes.get("/moobox-lora/words")
@@ -92,13 +121,18 @@ async def model_preview(request: web.Request) -> web.Response:
     return web.FileResponse(path, headers={"Cache-Control": "max-age=300"})
 
 
+# Without a folder the name is a value of Load Combined, which lists both folders.
+def family_blocks(folder: str | None, name: str) -> int | None:
+    return anima_blocks(unet_path(name) if folder is None else model_path(folder, name))
+
+
 @PromptServer.instance.routes.get("/moobox-model/family")
 async def model_family(request: web.Request) -> web.Response:
     try:
-        anima = await asyncio.to_thread(anima_model, request.query.get("name", ""))
+        blocks = await asyncio.to_thread(family_blocks, request.query.get("folder"), request.query.get("name", ""))
     except (ValueError, FileNotFoundError) as error:
         raise web.HTTPBadRequest(text=str(error)) from error
-    return web.json_response({"anima": anima})
+    return web.json_response({"anima": blocks is not None, "blocks": blocks})
 
 
 # Text encoder and VAE of one checkpoint, asked for a saved value that Load Checkpoint no longer lists; null when the header says nothing.

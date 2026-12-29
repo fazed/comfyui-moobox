@@ -83,6 +83,7 @@ class ModelFilesTests(unittest.TestCase):
     def test_anima_is_read_from_the_header_and_cached_until_the_file_changes(self):
         self.assertTrue(loaders.anima_model("anima.safetensors"))
         self.assertTrue(loaders.anima_model("anima.safetensors"))
+        self.assertEqual(loaders.anima_blocks(os.path.join(models, "anima.safetensors")), 1)
         self.assertEqual(self.header.call_count, 1)
         write_model("anima.safetensors", [BLOCK, "pad.weight", "more.weight"])
         self.assertFalse(loaders.anima_model("anima.safetensors"))
@@ -92,6 +93,7 @@ class ModelFilesTests(unittest.TestCase):
         self.assertFalse(loaders.anima_model("cosmos.safetensors"))
         self.assertFalse(loaders.anima_model("broken.safetensors"))
         self.assertFalse(loaders.anima_model("old.ckpt"))
+        self.assertIsNone(loaders.anima_blocks(os.path.join(models, "old.ckpt")))
 
     def test_parts_of_each_prefix_family_and_model_only_files(self):
         files = {

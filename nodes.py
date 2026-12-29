@@ -1,21 +1,24 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import random
 import struct
 
 import torch
 
+import comfy.model_base
 import comfy.model_sampling
 import comfy.samplers
+import comfy.sd
 import comfy.utils
 import folder_paths
 from comfy.cldm.control_types import UNION_CONTROLNET_TYPES
 import nodes
 from comfy_api.latest import io
 
-from .logic import ILLUSTRIOUS_RESOLUTIONS, anima_to_illustrious, chain_stack, filter_words, format_tags, header_words, join_prompt, lora_family, lora_stack_entries, lora_tag, merge_words, order_anima, order_illustrious, read_categories, krea2_shift, read_state, resolve_lora_name, sidecar_words, split_sigmas, stack_entries, stack_rows, stack_words
+from .logic import ANIMA_SIZES, ILLUSTRIOUS_RESOLUTIONS, anima_lora_blocks, anima_lora_fit, anima_lora_size, anima_to_illustrious, chain_stack, filter_words, format_tags, header_words, join_prompt, lora_family, lora_stack_entries, lora_tag, merge_words, order_anima, order_illustrious, read_categories, krea2_shift, read_state, remap_anima_lora, resolve_lora_name, sidecar_words, split_sigmas, stack_entries, stack_rows, stack_words
 from .manager import active_wildcards, sidecar_of, wildcards_revision
 from .manager.core.expand import expand
 
@@ -57,13 +60,14 @@ def file_words(path: str) -> list[str]:
 
 
 # Header classifications by path, valid while size and mtime are unchanged; memory only.
-_families: dict[str, tuple[tuple[int, int], str]] = {}
+_families: dict[str, tuple[tuple[int, int], tuple[str, set[int]]]] = {}
 
 
-def file_family(name: str) -> str:
+def lora_info(name: str) -> tuple[str, set[int]]:
+    """The model family of a LoRA file and, for an Anima LoRA, the main blocks it uses."""
     path = folder_paths.get_full_path("loras", name)
     if path is None or not path.lower().endswith(".safetensors"):
-        return "Unknown"
+        return "Unknown", set()
     stat = os.stat(path)
     key = (stat.st_size, stat.st_mtime_ns)
     cached = _families.get(path)
@@ -74,8 +78,21 @@ def file_family(name: str) -> str:
         except (OSError, struct.error, ValueError):
             tensors = {}
         tensors.pop("__metadata__", None)
-        cached = _families[path] = (key, lora_family(tensors))
+        family = lora_family(tensors)
+        cached = _families[path] = (key, (family, anima_lora_blocks(tensors) if family == "Anima" else set()))
     return cached[1]
+
+
+def file_family(name: str) -> str:
+    return lora_info(name)[0]
+
+
+def file_fit(name: str, model_blocks: int | None, auto_remap: bool = True) -> dict:
+    """Family and Anima size of a LoRA file and how it goes on an Anima model of `model_blocks` blocks (anima_lora_fit); None where that does not apply."""
+    family, blocks = lora_info(name)
+    size = anima_lora_size(blocks) if family == "Anima" else None
+    info = {"family": family, "size": ANIMA_SIZES.get(size), "exact": None if size is None else max(blocks) + 1 == size, "fit": None, "applied": None, "used": None}
+    return {**info, **anima_lora_fit(blocks, model_blocks, auto_remap)} if family == "Anima" and model_blocks is not None else info
 
 
 def family_rows(lora_stack, family: str):
@@ -97,10 +114,25 @@ def missing_loras(entries: list[dict]) -> str | bool:
     return "; ".join(problems) or True
 
 
-def load_loras(model, clip, entries: list[dict]):
-    """Apply the active entries with the native loader; returns the model, the clip, the loaded tags and each applied entry with its trigger words.
-    Without a model and a clip nothing is loaded, but names are still checked and words still read."""
+def anima_blocks(model) -> int | None:
+    """The number of main blocks of a loaded Anima model, None without a model or for another one."""
+    return model.model.diffusion_model.num_blocks if model is not None and isinstance(model.model, comfy.model_base.Anima) else None
+
+
+def load_remapped(model, clip, name: str, strength: float, clip_strength: float, model_blocks: int):
+    """nodes.LoraLoader.load_lora for an Anima LoRA of another size than the model."""
+    lora, metadata = comfy.utils.load_torch_file(folder_paths.get_full_path_or_raise("loras", name), safe_load=True, return_metadata=True)
+    lora = remap_anima_lora(lora, anima_lora_size(anima_lora_blocks(lora)), model_blocks)
+    return comfy.sd.load_lora_for_models(model, clip, lora, strength, clip_strength, lora_metadata=metadata)
+
+
+def load_loras(model, clip, entries: list[dict], auto_remap: bool):
+    """Apply the active entries with the native loader, or renumbered when they are Anima LoRAs of another size than the model.
+    Returns the model, the clip, the loaded tags, each applied entry with its trigger words and a report for the editor: the block count of an Anima model
+    and how each LoRA went on it. Without a model and a clip nothing is loaded, but names are still checked and words still read."""
     native = nodes.LoraLoader()
+    model_blocks = anima_blocks(model)
+    report = {"blocks": model_blocks, "loras": []}
     loaded = []
     words = []
     files = folder_paths.get_filename_list("loras")
@@ -110,16 +142,25 @@ def load_loras(model, clip, entries: list[dict]):
         name = resolve_lora_name(entry["name"], files)
         strength = float(entry.get("strength", 1))
         clip_strength = float(entry.get("clipStrength", strength))
-        if model is not None or clip is not None:
+        fit = {"fit": None}
+        if model_blocks is not None and (strength or clip_strength):
+            fit = file_fit(name, model_blocks, auto_remap)
+            report["loras"].append({"name": entry["name"], **fit})
+        if fit["fit"] in ("remap", "partial"):
+            dropped = fit["used"] - fit["applied"]
+            logging.info("MooBox: remapped %s from Anima %s to %s%s", name, fit["size"], ANIMA_SIZES[model_blocks], f", blocks dropped: {dropped}" if dropped else "")
+            model, clip = load_remapped(model, clip, name, strength, clip_strength, model_blocks)
+        elif model is not None or clip is not None:
             model, clip = native.load_lora(model, clip, name, strength, clip_strength)
         loaded.append(lora_tag(name, strength, clip_strength))
         words.append((entry, entry.get("words") or file_words(folder_paths.get_full_path_or_raise("loras", name))))
-    return model, clip, " ".join(loaded), words
+    return model, clip, " ".join(loaded), words, report
 
 
 FAMILY_TOOLTIP = "Only show LoRAs of this model family in the search, read from the file header. SDXL also covers Illustrious, NoobAI, Pony and SD 1.5. Unknown lists files that match no family. In the list of this node it only filters the search; added LoRAs are kept. Of a connected lora_stack only the LoRAs of this family are applied, so one stack can hold the LoRAs of two models."
 FAMILIES = ["Any", "SDXL", "Anima", "Krea 2", "MOSS", "Unknown"]
 LORA_STACK_TOOLTIP = "LoRAs of a stack node, such as Load LoRA Stack without model and clip. They are applied here before the list of this node; their trigger words follow the word choices of the stack."
+AUTO_REMAP_TOOLTIP = "Anima comes in three sizes: 2B, 2.9B and 3.8B. On: a LoRA made for another size than the connected Anima model is renumbered while loading, so each part lands on the block it was trained for. Off: it is applied as it is, mostly to the wrong blocks. Only concerns Anima LoRAs on an Anima model of another size. The files are not changed."
 
 
 class MooBoxLoraLoader(io.ComfyNode):
@@ -135,6 +176,7 @@ class MooBoxLoraLoader(io.ComfyNode):
                 io.Clip.Input("clip", optional=True),
                 io.Combo.Input("family", options=FAMILIES, default="Any", optional=True, socketless=True, tooltip=FAMILY_TOOLTIP),
                 io.Custom("LORA_STACK").Input("lora_stack", optional=True, tooltip=LORA_STACK_TOOLTIP),
+                io.Boolean.Input("auto_remap", default=True, optional=True, advanced=True, tooltip=AUTO_REMAP_TOOLTIP),
             ],
             outputs=[io.Model.Output("MODEL"), io.Clip.Output("CLIP"), io.String.Output("trigger_words"), io.String.Output("loaded_loras")],
         )
@@ -144,11 +186,11 @@ class MooBoxLoraLoader(io.ComfyNode):
         return missing_loras(read_state(loras))
 
     @classmethod
-    def execute(cls, model, loras, clip=None, family="Any", lora_stack=None):
+    def execute(cls, model, loras, clip=None, family="Any", lora_stack=None, auto_remap=True):
         stacked = lora_stack_entries(family_rows(lora_stack, family))
-        model, clip, loaded, words = load_loras(model, clip, stacked + read_state(loras))
+        model, clip, loaded, words, report = load_loras(model, clip, stacked + read_state(loras), auto_remap)
         message = merge_words([stack_words(entry, found) if index < len(stacked) else found for index, (entry, found) in enumerate(words)])
-        return io.NodeOutput(model, clip, message, loaded, ui={"trigger_words": [message]})
+        return io.NodeOutput(model, clip, message, loaded, ui={"trigger_words": [message], "anima": [report]})
 
 
 class MooBoxLoraTriggers(io.ComfyNode):
@@ -166,6 +208,7 @@ class MooBoxLoraTriggers(io.ComfyNode):
                 io.Combo.Input("family", options=FAMILIES, default="Any", optional=True, socketless=True, tooltip=FAMILY_TOOLTIP),
                 io.Boolean.Input("default_active", default=False, optional=True, tooltip="Initial state of new word groups. Existing selections are kept."),
                 io.Custom("LORA_STACK").Input("lora_stack", optional=True, tooltip=LORA_STACK_TOOLTIP),
+                io.Boolean.Input("auto_remap", default=True, optional=True, advanced=True, tooltip=AUTO_REMAP_TOOLTIP),
             ],
             outputs=[io.Model.Output("MODEL"), io.Clip.Output("CLIP"), io.String.Output("trigger_words"), io.String.Output("loaded_loras")],
         )
@@ -175,14 +218,14 @@ class MooBoxLoraTriggers(io.ComfyNode):
         return missing_loras(read_state(loras))
 
     @classmethod
-    def execute(cls, model, loras, clip=None, family="Any", default_active=False, lora_stack=None):
+    def execute(cls, model, loras, clip=None, family="Any", default_active=False, lora_stack=None, auto_remap=True):
         stacked = lora_stack_entries(family_rows(lora_stack, family))
-        model, clip, loaded, words = load_loras(model, clip, stacked + read_state(loras))
+        model, clip, loaded, words, report = load_loras(model, clip, stacked + read_state(loras), auto_remap)
         # LoRAs of the incoming stack use the stack's selection, where groups it does not know start on.
         parts = [filter_words(merge_words([found]), entry.get("selection") or {"groups": []}, default_active or index < len(stacked)) for index, (entry, found) in enumerate(words)]
         # The editor stores words read from the file on entries that came without any, so their pills show up.
         read = [[entry["name"], found] for entry, found in words[len(stacked):] if found and not entry.get("words")]
-        return io.NodeOutput(model, clip, ", ".join(part for part in parts if part), loaded, ui={"file_words": read})
+        return io.NodeOutput(model, clip, ", ".join(part for part in parts if part), loaded, ui={"file_words": read, "anima": [report]})
 
 
 EMPTY_STACK = '{"id":"","name":"","revision":0,"loras":[]}'
@@ -202,6 +245,7 @@ class MooBoxLoraStackLoader(io.ComfyNode):
                 io.Clip.Input("clip", optional=True),
                 io.String.Input("stack", default=EMPTY_STACK, socketless=True, extra_dict={"widgetType": "MOOBOX_LORASTACK"}),
                 lora_stack.Input("lora_stack", optional=True, tooltip="LoRAs of earlier stack nodes; passed on first in LORA_STACK, not applied here."),
+                io.Boolean.Input("auto_remap", default=True, optional=True, advanced=True, tooltip=AUTO_REMAP_TOOLTIP),
             ],
             outputs=[io.Model.Output("MODEL"), io.Clip.Output("CLIP"), lora_stack.Output("LORA_STACK"), io.String.Output("trigger_words"), io.String.Output("loaded_loras")],
         )
@@ -211,11 +255,11 @@ class MooBoxLoraStackLoader(io.ComfyNode):
         return missing_loras(stack_entries(stack))
 
     @classmethod
-    def execute(cls, stack, model=None, clip=None, lora_stack=None):
+    def execute(cls, stack, model=None, clip=None, lora_stack=None, auto_remap=True):
         files = folder_paths.get_filename_list("loras")
         entries = [{**entry, "name": resolve_lora_name(entry["name"], files)} for entry in stack_entries(stack) if entry.get("active", True)]
-        model, clip, loaded, words = load_loras(model, clip, entries)
-        return io.NodeOutput(model, clip, chain_stack(lora_stack, stack_rows(entries)), merge_words([stack_words(entry, found) for entry, found in words]), loaded)
+        model, clip, loaded, words, report = load_loras(model, clip, entries, auto_remap)
+        return io.NodeOutput(model, clip, chain_stack(lora_stack, stack_rows(entries)), merge_words([stack_words(entry, found) for entry, found in words]), loaded, ui={"anima": [report]})
 
 
 class MooBoxTriggerWords(io.ComfyNode):
