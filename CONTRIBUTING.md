@@ -109,6 +109,8 @@ These come from bugs we already had. Check them before you start and again befor
 - A saved LoRA or model name can hold the folder of another system. Match it on the server with `resolve_lora_name` or `resolve_model_name` (`logic.py`), never rewrite it, and compare it in the editor through
   the file the server found (`file` in `web/animafit.js` and in the answer of `/moobox-model/family`); comparing the saved names lists the same LoRA twice.
   A combo field needs `validate_inputs` with that field by name, or ComfyUI refuses the value before the node runs; with `**kwargs` ComfyUI skips its checks of every other field too.
+  MooBox must also draw that combo itself (`widgetType` in `extra_dict`): ComfyUI's frontend lists a plain combo whose value is not in its list under "Missing models".
+  Such a field stands between ComfyUI's own: give it their row (height 24, `margin` 0) and set its look per view in CSS from the parent (`.dom-widget >` is the classic view), as `.mb-component` in `web/css/loaders.css`.
   `listedName` in `web/loaderstate.js` repeats the model rule for the notes of Load Combined; change both together.
 - `LORA_STACK` is MooBox-internal: rows are `(name, model strength, clip strength, selection)` (`logic.stack_rows`), where `selection` is the entry's trigger
   word choices in the loader's shape or `None` for all words. It lives in memory only; other packs' nodes, which unpack three values, cannot read it.

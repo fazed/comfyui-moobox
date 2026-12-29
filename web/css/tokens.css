@@ -14,6 +14,11 @@
   --mb-ok: light-dark(#14633f, #72c8a0);
   --mb-warn: #e9c46a;
   --mb-bad: light-dark(#b42336, #ed929e);
+  /* ComfyUI's own fields in the classic view; LiteGraph draws the line and label a little lighter than the palette. */
+  --mb-classic-field: var(--comfy-input-bg, #222);
+  --mb-classic-line: color-mix(in srgb, var(--border-color, #4e4e4e) 88%, #fff);
+  --mb-classic-label: color-mix(in srgb, var(--descrip-text, #8a8a8a) 92%, #fff);
+  --mb-classic-text: var(--input-text, #ddd);
   --mb-track: color-mix(in srgb, var(--mb-text) 14%, transparent);
   --mb-r-s: 6px;
   --mb-r-m: 8px;

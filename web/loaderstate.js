@@ -119,7 +119,7 @@ const COMPONENT_FILES = {
   wan21_vae: "a VAE (Qwen Image or Wan 2.1)",
 };
 
-// The note about one field: a file that is known not to fit, or one whose header says nothing. A name the server does not list is ComfyUI's to report.
+// The note about one field: a file that is known not to fit, or one whose header says nothing. A name the server does not list is the field's to report.
 function partNotes({ wanted, files }, value, field, words) {
   const names = Object.keys(files).filter((name) => files[name] === wanted);
   const kind = files[value];

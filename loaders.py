@@ -243,14 +243,15 @@ class MooBoxCombinedLoader(io.ComfyNode):
             inputs=[
                 io.Combo.Input("unet_name", options=unet_options(), extra_dict={"widgetType": "MOOBOX_MODEL", "modelFolder": "diffusion_models"}),
                 io.Combo.Input("weight_dtype", options=nodes.UNETLoader.INPUT_TYPES()["required"]["weight_dtype"][0], advanced=True),
-                io.Combo.Input("clip_name", options=folder_paths.get_filename_list("text_encoders")),
+                io.Combo.Input("clip_name", options=folder_paths.get_filename_list("text_encoders"), extra_dict={"widgetType": "MOOBOX_COMPONENT", "modelFolder": "text_encoders"}),
                 io.Combo.Input("type", options=nodes.CLIPLoader.INPUT_TYPES()["required"]["type"][0], advanced=True),
-                io.Combo.Input("vae_name", options=nodes.VAELoader.vae_list(nodes.VAELoader)),
+                io.Combo.Input("vae_name", options=nodes.VAELoader.vae_list(nodes.VAELoader), extra_dict={"widgetType": "MOOBOX_COMPONENT", "modelFolder": "vae"}),
                 io.Combo.Input("device", options=["default", "cpu"], optional=True, advanced=True),
                 io.Float.Input("shift", default=1.73, min=0.0, max=100.0, step=0.01, optional=True, tooltip="Model Sampling AuraFlow shift. Only shown and used for Anima models."),
                 io.Combo.Input("sampling", options=["flow", "img_to_img_velocity"], default="flow", optional=True, advanced=True, tooltip="Model Sampling AuraFlow sampling. Only shown and used for Anima models."),
                 io.Combo.Input("qwen35_name", options=["none", *folder_paths.get_filename_list("text_encoders")], default="none", optional=True,
-                               tooltip="For an Anima 3.8B model with a Qwen3.5 4B connector: the Qwen3.5 4B encoder that the connector uses next to the text encoder. Only shown and used for such a model."),
+                               tooltip="For an Anima 3.8B model with a Qwen3.5 4B connector: the Qwen3.5 4B encoder that the connector uses next to the text encoder. Only shown and used for such a model.",
+                               extra_dict={"widgetType": "MOOBOX_COMPONENT", "modelFolder": "text_encoders"}),
             ],
             outputs=[io.Model.Output("MODEL"), io.Clip.Output("CLIP"), io.Vae.Output("VAE")],
         )

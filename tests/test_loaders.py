@@ -497,6 +497,9 @@ class SchemaTests(unittest.TestCase):
             self.assertEqual(item.get_io_type(), "COMBO", node_id)
             self.assertEqual(item.as_dict()["widgetType"], "MOOBOX_MODEL")
         self.assertEqual(info["MooBoxCheckpointLoader"]["ckpt_name"].as_dict()["modelFolder"], "checkpoints")
+        for field, folder in (("clip_name", "text_encoders"), ("vae_name", "vae"), ("qwen35_name", "text_encoders")):
+            spec = combined[field].as_dict()
+            self.assertEqual((combined[field].get_io_type(), spec["widgetType"], spec["modelFolder"]), ("COMBO", "MOOBOX_COMPONENT", folder), field)
         self.assertEqual({name for name, item in combined.items() if item.advanced}, {"weight_dtype", "type", "device", "sampling"})
         self.assertTrue(info["MooBoxDiffusionModelLoader"]["weight_dtype"].advanced)
         self.assertEqual((combined["shift"].default, combined["sampling"].default, combined["sampling"].options), (1.73, "flow", ["flow", "img_to_img_velocity"]))

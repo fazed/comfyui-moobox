@@ -3,7 +3,7 @@ import { api } from "../../scripts/api.js";
 import { managerAvailable, managerFound } from "./bridge.js";
 import { glyph } from "./icons.js";
 import { followButtonSetting, openManagerLink } from "./launcher.js";
-import { comboOptions, entryLabel, folderView, libraryFile, matchNames, missingReason, modelEntry, modelNotes, modelRows, recentRows, rememberModel, sizeBadge } from "./loaderstate.js";
+import { comboOptions, entryLabel, folderView, libraryFile, listedName, matchNames, missingReason, modelEntry, modelNotes, modelRows, recentRows, rememberModel, sizeBadge } from "./loaderstate.js";
 import { managerAppUrl } from "./modernui.js";
 import { blurred, hidden, levelOf, parentFolder, searchRows } from "./state.js";
 import { addWidget, button, closePopover, content, element, json, keepFocus, keepTab, openPopover, readContent } from "./widgets.js";
@@ -14,11 +14,11 @@ const COMBINED = "MooBoxCombinedLoader";
 // The fields of Load Combined that show only for some models.
 const isAnima = (family) => family?.anima === true;
 const MODEL_FIELDS = { shift: isAnima, sampling: isAnima, qwen35_name: (family) => family?.connector === "v2" };
-// Per field the notes can set: the model folder and the title of its Choose button.
+// The text encoder and VAE fields of Load Combined, which the notes can set: the model folder, the title of the notes' Choose button and the words in labels.
 const NOTE_FIELDS = {
-  clip_name: { folder: "text_encoders", title: "Choose a fitting text encoder" },
-  vae_name: { folder: "vae", title: "Choose a fitting VAE" },
-  qwen35_name: { folder: "text_encoders", title: "Choose a Qwen3.5 4B encoder" },
+  clip_name: { folder: "text_encoders", title: "Choose a fitting text encoder", label: "Text encoder", many: "text encoders" },
+  vae_name: { folder: "vae", title: "Choose a fitting VAE", label: "VAE", many: "VAEs" },
+  qwen35_name: { folder: "text_encoders", title: "Choose a Qwen3.5 4B encoder", label: "Qwen3.5 encoder", many: "Qwen3.5 encoders" },
 };
 // Per model folder: the library page, the manager's sub type and the words in labels.
 const KINDS = {
@@ -349,27 +349,117 @@ function setField(node, widget, value) {
   node.setDirtyCanvas?.(true, true);
 }
 
+// The button of a field; a click opens its list or closes it again.
+function pickButton(className, openList) {
+  const pick = element("button", `mb-btn ${className}`);
+  pick.type = "button";
+  pick.setAttribute("aria-haspopup", "listbox");
+  pick.setAttribute("aria-expanded", "false");
+  pick.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (pick.getAttribute("aria-expanded") === "true") closePopover();
+    else openList();
+  });
+  return pick;
+}
+
+function chevron() {
+  const icon = glyph("down");
+  icon.classList.add("mb-model-chevron");
+  return icon;
+}
+
+// The searchable list under a field. `names` and `current` are read again at every fill; without `thumb` the rows have no picture.
+function openNameList(widget, pick, { title, many, names, current, label, thumb, choose }) {
+  const box = element("div", "mb-popup mb-popover mb-model-menu");
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-label", title);
+  const search = element("input", "mb-input mb-search");
+  search.type = "search";
+  search.autocomplete = "off";
+  search.placeholder = `Search ${many}…`;
+  search.setAttribute("aria-label", `Search ${many}`);
+  const list = element("div", "mb-model-list");
+  list.setAttribute("role", "listbox");
+  box.append(search, list);
+  let choices = [], highlighted = 0;
+  const highlight = (index) => {
+    choices[highlighted].classList.remove("mb-selected");
+    choices[highlighted].setAttribute("aria-selected", "false");
+    highlighted = index;
+    choices[index].classList.add("mb-selected");
+    choices[index].setAttribute("aria-selected", "true");
+  };
+  const fill = () => {
+    const chosen = current();
+    const matches = matchNames(names(), search.value);
+    highlighted = Math.max(0, matches.indexOf(chosen));
+    choices = matches.map((item, index) => {
+      const entry = label(item);
+      const choice = button("", item, () => { closePopover(widget); choose(item); pick.focus(); }, "ghost");
+      choice.classList.add("mb-result");
+      choice.setAttribute("role", "option");
+      choice.setAttribute("aria-selected", String(index === highlighted));
+      choice.classList.toggle("mb-selected", index === highlighted);
+      if (thumb) {
+        const picture = thumb(item);
+        // After an arrow key hid the picture, the next move over the same row shows it again.
+        hoverPreview(choice, picture, "pointermove");
+        choice.append(picture);
+      } else {
+        choice.classList.add("mb-component-choice");
+      }
+      choice.addEventListener("pointermove", () => highlight(index));
+      choice.append(element("span", "mb-result-name", entry.title), element("span", "mb-result-folder", entry.where));
+      if (item === chosen) choice.append(element("span", "mb-badge mb-result-add", "Current"));
+      return choice;
+    });
+    // A row that is removed under the pointer gets no pointerleave.
+    hideLargePreview();
+    list.replaceChildren(...choices);
+    if (!choices.length) list.append(element("div", "mb-empty", `No matching ${many}`));
+    choices[highlighted]?.scrollIntoView({ block: "nearest" });
+  };
+  search.addEventListener("input", fill);
+  search.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!choices.length) return;
+      hideLargePreview();
+      highlight((highlighted + (event.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length);
+      choices[highlighted].scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter" && choices[highlighted]) {
+      event.preventDefault();
+      choices[highlighted].click();
+    }
+  });
+  const shown = { open: true, fill };
+  openPopover(pick, box, widget, () => { shown.open = false; hideLargePreview(); });
+  const rect = pick.getBoundingClientRect();
+  const width = Math.min(Math.max(rect.width, 320), window.innerWidth - 16);
+  box.style.width = `${width}px`;
+  box.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
+  fill();
+  search.focus({ preventScroll: true });
+  return shown;
+}
+
 // The combo value as a searchable list with a preview per model; the saved value stays ComfyUI's file name.
 function modelWidget(node, name, [, spec]) {
   const folder = spec.modelFolder;
   const kind = KINDS[folder];
-  let value = spec.default ?? spec.options?.[0] ?? "", disposed = false, highlighted = 0;
+  let value = spec.default ?? spec.options?.[0] ?? "", disposed = false;
   const root = element("div", "mb mb-model mb-joined");
   root.addEventListener("pointerdown", (event) => event.stopPropagation());
-  const pick = element("button", "mb-btn mb-model-pick");
-  pick.type = "button";
-  pick.setAttribute("aria-haspopup", "listbox");
-  pick.setAttribute("aria-expanded", "false");
+  const pick = pickButton("mb-model-pick", () => openList());
   const thumb = thumbnail("");
   const label = element("span", "mb-result-name");
   const where = element("span", "mb-result-folder");
-  const chevron = glyph("down");
-  chevron.classList.add("mb-model-chevron");
   hoverPreview(pick, thumb);
   const size = element("span", "mb-fit");
   size.hidden = true;
   const end = element("span", "mb-model-end");
-  end.append(size, chevron);
+  end.append(size, chevron());
   pick.append(thumb, label, where, end);
   root.append(pick);
   const level = (item) => levelOf(content(kind.page).levels, modelEntry(item, folder).name);
@@ -418,80 +508,22 @@ function modelWidget(node, name, [, spec]) {
   const choose = (next) => setField(node, widget, next);
 
   const openList = () => {
-    if (pick.getAttribute("aria-expanded") === "true") { closePopover(widget); return; }
-    const box = element("div", "mb-popup mb-popover mb-model-menu");
-    box.setAttribute("role", "dialog");
-    box.setAttribute("aria-label", `Choose a ${kind.one}`);
-    const search = element("input", "mb-input mb-search");
-    search.type = "search";
-    search.autocomplete = "off";
-    search.placeholder = `Search ${kind.many}…`;
-    search.setAttribute("aria-label", `Search ${kind.many}`);
-    const list = element("div", "mb-model-list");
-    list.setAttribute("role", "listbox");
-    box.append(search, list);
-    let choices = [], open = true;
-    const highlight = (index) => {
-      choices[highlighted].classList.remove("mb-selected");
-      choices[highlighted].setAttribute("aria-selected", "false");
-      highlighted = index;
-      choices[index].classList.add("mb-selected");
-      choices[index].setAttribute("aria-selected", "true");
-    };
-    // With show_only_sfw hidden models leave the list; the chosen value always stays.
-    const fill = () => {
-      const { policy } = content(kind.page);
-      const chosen = listedValue();
-      const matches = matchNames(widget.options.values || [], search.value).filter((item) => item === chosen || !hidden(policy, level(item).nsfw));
-      highlighted = Math.max(0, matches.indexOf(chosen));
-      choices = matches.map((item, index) => {
-        const entry = entryLabel(item, folder);
-        const choice = button("", item, () => { closePopover(widget); choose(item); pick.focus(); }, "ghost");
-        choice.classList.add("mb-result");
-        choice.setAttribute("role", "option");
-        choice.setAttribute("aria-selected", String(index === highlighted));
-        choice.classList.toggle("mb-selected", index === highlighted);
-        const thumb = thumbnail(previewUrl(entry.folder, entry.name), mature(item));
-        // After an arrow key hid the picture, the next move over the same row shows it again.
-        hoverPreview(choice, thumb, "pointermove");
-        choice.addEventListener("pointermove", () => highlight(index));
-        choice.append(thumb, element("span", "mb-result-name", entry.title), element("span", "mb-result-folder", entry.where));
-        if (item === chosen) choice.append(element("span", "mb-badge mb-result-add", "Current"));
-        return choice;
-      });
-      // A row that is removed under the pointer gets no pointerleave.
-      hideLargePreview();
-      list.replaceChildren(...choices);
-      if (!choices.length) list.append(element("div", "mb-empty", `No matching ${kind.many}`));
-      choices[highlighted]?.scrollIntoView({ block: "nearest" });
-    };
-    search.addEventListener("input", fill);
-    search.addEventListener("keydown", (event) => {
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        event.preventDefault();
-        if (!choices.length) return;
-        hideLargePreview();
-        highlight((highlighted + (event.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length);
-        choices[highlighted].scrollIntoView({ block: "nearest" });
-      } else if (event.key === "Enter" && choices[highlighted]) {
-        event.preventDefault();
-        choices[highlighted].click();
-      }
+    const list = openNameList(widget, pick, {
+      title: `Choose a ${kind.one}`, many: kind.many, current: listedValue, choose,
+      // With show_only_sfw hidden models leave the list; the chosen value always stays.
+      names: () => widget.options.values.filter((item) => item === listedValue() || !hidden(content(kind.page).policy, level(item).nsfw)),
+      label: (item) => entryLabel(item, folder),
+      thumb: (item) => {
+        const entry = modelEntry(item, folder);
+        return thumbnail(previewUrl(entry.folder, entry.name), mature(item));
+      },
     });
-    openPopover(pick, box, widget, () => { open = false; hideLargePreview(); });
-    const rect = pick.getBoundingClientRect();
-    const width = Math.min(Math.max(rect.width, 320), window.innerWidth - 16);
-    box.style.width = `${width}px`;
-    box.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
-    fill();
-    search.focus({ preventScroll: true });
     readContent(kind.page, true).then(() => {
-      if (!open) return;
-      fill();
+      if (!list.open) return;
+      list.fill();
       render();
     });
   };
-  pick.addEventListener("click", (event) => { event.stopPropagation(); openList(); });
 
   const widget = addWidget(node, name, root, {
     getValue: () => value,
@@ -562,6 +594,57 @@ function modelWidget(node, name, [, spec]) {
   widget.showAnswer = (nextBadge, nextFile) => { badge = nextBadge; file = nextFile; answerFor = value; render(); };
   render();
   readContent(kind.page).then((known) => { if (known.policy.blur && !disposed) render(); });
+  return { widget };
+}
+
+// A text encoder or VAE field in the look of ComfyUI's own combo (loaders.css). The list is that of the model field without pictures.
+function componentWidget(node, name, [, spec]) {
+  const folder = spec.modelFolder;
+  const { label, many } = NOTE_FIELDS[name];
+  let value = spec.default ?? spec.options?.[0] ?? "";
+  const root = element("div", "mb mb-component");
+  root.addEventListener("pointerdown", (event) => event.stopPropagation());
+  const pick = pickButton("mb-component-pick", () => openNameList(widget, pick, {
+    title: label, many, names: () => widget.options.values, current: listedValue, label: nameLabel, choose: (next) => setField(node, widget, next),
+  }));
+  const caption = element("span", "mb-component-label");
+  if (spec.tooltip) caption.title = spec.tooltip;
+  const title = element("span", "mb-component-value");
+  pick.append(caption, element("span", "mb-component-absent", "Not found"), title, chevron());
+  root.append(pick);
+  const listedValue = () => listedName(value, widget.options.values);
+  const nameLabel = (item) => (!item || item === "none" ? { title: "None", where: "" } : entryLabel(item, folder));
+
+  const render = () => {
+    const listed = listedValue();
+    const missing = Boolean(value) && !widget.options.values.includes(listed);
+    caption.textContent = widget.label || name;
+    title.textContent = nameLabel(value).title;
+    root.dataset.missing = String(missing);
+    pick.title = missing ? `${value}\nNot found in ${folder}` : listed === value ? value : `${value}\nFound here as ${listed}`;
+    pick.setAttribute("aria-label", `${label}: ${value || "none"}`);
+  };
+
+  const widget = addWidget(node, name, root, {
+    getValue: () => value,
+    setValue: (next) => { value = next; render(); },
+    values: spec.options || [],
+    serialize: true,
+    hideInPanel: true,
+    // The row of ComfyUI's own combo in both views.
+    margin: 0,
+    getMinHeight: () => 24,
+    getMaxHeight: () => 24,
+  });
+  widget.serializeValue = () => value;
+  widget.closeMenus = () => closePopover(widget);
+  const removed = widget.onRemove;
+  widget.onRemove = function () {
+    widget.closeMenus();
+    return removed?.apply(this, arguments);
+  };
+  widget.refreshList = render;
+  render();
   return { widget };
 }
 
@@ -726,7 +809,7 @@ app.registerExtension({
     api.addEventListener("reconnected", send);
   },
   getCustomWidgets() {
-    return { MOOBOX_MODEL: modelWidget };
+    return { MOOBOX_MODEL: modelWidget, MOOBOX_COMPONENT: componentWidget };
   },
   // Refresh (R) updates ComfyUI's own combos only; the model lists of these loaders follow here.
   refreshComboInNodes(defs) {
@@ -757,7 +840,12 @@ app.registerExtension({
       const notes = this.widgets.find((item) => item.showNotes);
       for (const widget of this.widgets) {
         if (widget.showAnswer) follow(widget, () => modelChanged(this));
-        else if (NOTE_FIELDS[widget.name]) follow(widget, notes.refreshNotes);
+        else if (NOTE_FIELDS[widget.name]) {
+          // Renaming a field sets its label and then calls the callback with the same value.
+          follow(widget, () => { widget.refreshList(); notes.refreshNotes(); });
+          // ComfyUI sets the first label after making the widget, without a callback.
+          widget.refreshList();
+        }
       }
     };
     for (const hook of ["onAdded", "onConfigure"]) {

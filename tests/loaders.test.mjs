@@ -199,7 +199,7 @@ test('a VAE that does not fit offers the files that do', () => {
 
 test('an unreadable header is unknown, never wrong', () => {
   assert.deepEqual(notes(anima(), 'x.gguf', 'pixel_space'), [{ text: 'Cannot check this text encoder.', tone: 'muted' }, { text: 'Cannot check this VAE.', tone: 'muted' }]);
-  // A saved name that is gone is reported by ComfyUI itself.
+  // The field itself reports a saved name that is gone.
   assert.deepEqual(notes(anima(), 'gone.safetensors', 'gone.safetensors'), []);
 });
 
@@ -297,15 +297,25 @@ async function loaders(families, { manager = false, recent = [] } = {}) {
   await module.evaluate();
   pack.extension = extension;
   pack.closePopover = closePopover;
-  const { MOOBOX_MODEL } = extension.getCustomWidgets();
+  const { MOOBOX_MODEL, MOOBOX_COMPONENT } = extension.getCustomWidgets();
+  const encoders = [...Object.keys(PARTS.text_encoder.files), 'sub/q4b.safetensors'];
+  const COMPONENTS = {
+    clip_name: { modelFolder: 'text_encoders', options: encoders },
+    vae_name: { modelFolder: 'vae', options: Object.keys(PARTS.vae.files) },
+    qwen35_name: { modelFolder: 'text_encoders', options: ['none', ...encoders], default: 'none', tooltip: 'For a connector' },
+  };
   const FIELDS = { MooBoxCheckpointLoader: ['ckpt_name'], MooBoxDiffusionModelLoader: ['unet_name', 'weight_dtype'], MooBoxCombinedLoader: ['unet_name', 'weight_dtype', 'clip_name', 'type', 'vae_name', 'device', 'shift', 'sampling', 'qwen35_name'] };
-  pack.add = (comfyClass, values) => {
+  pack.add = (comfyClass, values, labels = {}) => {
     class Node {}
     Object.assign(Node.prototype, {
       onNodeCreated() {
         const [model, ...others] = FIELDS[comfyClass];
         MOOBOX_MODEL(this, model, ['COMBO', { modelFolder: model === 'ckpt_name' ? 'checkpoints' : 'diffusion_models', options: Object.keys(families) }]);
-        this.widgets.push(...others.map((name) => ({ name, value: name === 'qwen35_name' ? 'none' : '' })));
+        for (const name of others) {
+          if (COMPONENTS[name]) MOOBOX_COMPONENT(this, name, ['COMBO', COMPONENTS[name]]);
+          else this.widgets.push({ name, value: '' });
+          this.widgets.at(-1).label = labels[name];
+        }
       },
       setSize(size) { this.size = size; }, computeSize: () => [320, 100], setDirtyCanvas() {},
     });
@@ -319,7 +329,7 @@ async function loaders(families, { manager = false, recent = [] } = {}) {
     node.onConfigure();
     return node;
   };
-  pack.refresh = () => extension.refreshComboInNodes({});
+  pack.refresh = (defs = {}) => extension.refreshComboInNodes(defs);
   pack.remove = (node) => { node.onRemoved(); for (const widget of node.widgets) widget.onRemove?.(); node.graph = null; };
   pack.set = (node, name, value) => { const widget = node.widgets.find((item) => item.name === name); widget.value = value; if (!widget.element) widget.callback?.(value); };
   pack.notes = (node) => node.widgets.at(-1);
@@ -542,6 +552,119 @@ test('removing a loader stops its request, observer and popover', async () => {
   pack.remove(pack.add('MooBoxDiffusionModelLoader', { unet_name: 'big.safetensors' }));
   await settle();
   assert.equal(pack.requests.length, asked);
+});
+
+const COMPONENT_FIELDS = ['clip_name', 'vae_name', 'qwen35_name'];
+const pickOf = (node, name) => find(field(node, name).element, (item) => item.tagName === 'button')[0];
+const partOf = (node, name, part) => find(pickOf(node, name), (item) => item.className === `mb-component-${part}`)[0].textContent;
+const lineOf = (node, name) => [partOf(node, name, 'label'), partOf(node, name, 'value')];
+const openField = (pack, node, name) => { pickOf(node, name).dispatch('click', { stopPropagation() {} }); return pack.popovers[0].box; };
+const rowsOf = (box) => find(box, (item) => item.attributes.role === 'option');
+
+async function combined(values = {}) {
+  const pack = await loaders(MODELS);
+  const node = pack.add('MooBoxCombinedLoader', { unet_name: 'big.safetensors', clip_name: 'a.safetensors', vae_name: 'v1.safetensors', ...values });
+  await settle();
+  return { pack, node };
+}
+
+test('the text encoder and VAE fields show their input name and the title of their file', async () => {
+  const { pack, node } = await combined({ vae_name: 'sub/v2.safetensors' });
+  assert.deepEqual(COMPONENT_FIELDS.map((name) => lineOf(node, name)), [['clip_name', 'a'], ['vae_name', 'v2'], ['qwen35_name', 'None']]);
+  assert.deepEqual(COMPONENT_FIELDS.map((name) => field(node, name).serializeValue()), ['a.safetensors', 'sub/v2.safetensors', 'none']);
+  for (const name of COMPONENT_FIELDS) {
+    const { options, element } = field(node, name);
+    assert.deepEqual([options.getMinHeight(), options.getMaxHeight(), options.margin, element.dataset.missing], [24, 24, 0, 'false']);
+    assert.equal(find(element, (item) => item.tagName === 'button').length, 1, 'no Details or Browse button');
+  }
+  const pick = pickOf(node, 'clip_name');
+  assert.deepEqual([pick.title, pick.attributes['aria-label'], pick.attributes['aria-haspopup'], pick.attributes['aria-expanded']], ['a.safetensors', 'Text encoder: a.safetensors', 'listbox', 'false']);
+  assert.equal(pickOf(node, 'qwen35_name').children[0].title, 'For a connector');
+  assert.deepEqual(node.widgets.filter((item) => item.showAnswer || item.focusField).map((item) => item.name), ['unet_name']);
+  assert.deepEqual(pack.requests.filter((path) => !path.startsWith('/moobox-model/')), []);
+});
+
+test('the label of a text encoder or VAE field is the label of its widget', async () => {
+  const pack = await loaders(MODELS);
+  // As ComfyUI does it: the label is there only after the widget was made.
+  const node = pack.add('MooBoxCombinedLoader', { vae_name: 'v1.safetensors' }, { clip_name: 'Encoder' });
+  assert.deepEqual(['clip_name', 'vae_name'].map((name) => partOf(node, name, 'label')), ['Encoder', 'vae_name']);
+  // Rename Widget in ComfyUI: the label, then the callback with the unchanged value. An empty name takes the label away.
+  const widget = field(node, 'vae_name');
+  const rename = (label) => { widget.label = label; widget.callback(widget.value); };
+  rename('My VAE');
+  assert.deepEqual(lineOf(node, 'vae_name'), ['My VAE', 'v1']);
+  assert.equal(pickOf(node, 'vae_name').attributes['aria-label'], 'VAE: v1.safetensors');
+  rename(undefined);
+  assert.deepEqual([partOf(node, 'vae_name', 'label'), widget.value, pack.undo], ['vae_name', 'v1.safetensors', []]);
+});
+
+test('a text encoder or VAE with a folder of another system shows as the file found here and stays saved', async () => {
+  const saved = { clip_name: 'Win\\a.safetensors', vae_name: 'Win\\V2.safetensors', qwen35_name: 'Win\\q4.safetensors' };
+  const found = { clip_name: 'a.safetensors', vae_name: 'sub/v2.safetensors', qwen35_name: 'q4.safetensors' };
+  const { pack, node } = await combined(saved);
+  for (const name of COMPONENT_FIELDS) {
+    assert.equal(field(node, name).element.dataset.missing, 'false', name);
+    assert.equal(pickOf(node, name).title, `${saved[name]}\nFound here as ${found[name]}`);
+    const current = rowsOf(openField(pack, node, name)).filter((item) => text(item).includes('Current'));
+    assert.deepEqual(current.map((item) => [item.title, item.attributes['aria-selected']]), [[found[name], 'true']]);
+    pack.closePopover();
+    assert.equal(field(node, name).value, saved[name]);
+  }
+  assert.deepEqual(pack.undo, []);
+});
+
+test('a text encoder or VAE that is absent or has several files of its name is missing until Refresh finds it', async () => {
+  const { pack, node } = await combined({ clip_name: 'gone.safetensors', vae_name: 'Win\\dup.safetensors' });
+  field(node, 'vae_name').options.values = ['a/dup.safetensors', 'b/dup.safetensors'];
+  field(node, 'vae_name').refreshList();
+  const shown = (name) => [field(node, name).element.dataset.missing, partOf(node, name, 'value'), pickOf(node, name).title];
+  assert.deepEqual(shown('clip_name'), ['true', 'gone', 'gone.safetensors\nNot found in text_encoders']);
+  assert.deepEqual(shown('vae_name'), ['true', 'dup', 'Win\\dup.safetensors\nNot found in vae']);
+  pack.refresh({ MooBoxCombinedLoader: { input: { required: { clip_name: ['COMBO', { options: ['gone.safetensors'] }], vae_name: ['COMBO', { options: ['a/dup.safetensors'] }] } } } });
+  assert.deepEqual(shown('clip_name'), ['false', 'gone', 'gone.safetensors']);
+  assert.equal(shown('vae_name')[2], 'Win\\dup.safetensors\nFound here as a/dup.safetensors');
+});
+
+test('the list of a text encoder or VAE field searches, has no pictures and sets the field in one undo step', async () => {
+  const { pack, node } = await combined();
+  const box = openField(pack, node, 'vae_name');
+  assert.equal(find(box, (item) => item.tagName === 'img').length, 0);
+  assert.deepEqual(rowsOf(box).map((item) => item.title), Object.keys(PARTS.vae.files));
+  const [search] = find(box, (item) => item.tagName === 'input');
+  assert.equal(search.placeholder, 'Search VAEs…');
+  search.value = 'sdxl';
+  search.dispatch('input');
+  const calls = [], { callback } = field(node, 'vae_name');
+  field(node, 'vae_name').callback = (value) => { calls.push(value); callback(value); };
+  search.dispatch('keydown', { key: 'Enter', preventDefault() {} });
+  assert.deepEqual([field(node, 'vae_name').value, lineOf(node, 'vae_name')[1], pack.popovers.length], ['sdxl.safetensors', 'sdxl', 0]);
+  assert.deepEqual([...new Set(calls)], ['sdxl.safetensors']);
+  assert.deepEqual(pack.undo, ['before', 'emit before', 'after', 'emit after']);
+  assert.match(text(pack.notes(node).element), /This VAE does not fit/);
+  assert.equal(pack.document.activeElement, pickOf(node, 'vae_name'));
+  const [none] = rowsOf(openField(pack, node, 'qwen35_name'));
+  assert.deepEqual(none.children.map((item) => item.textContent), ['None', '', 'Current']);
+});
+
+test('Use shows the new file in the field', async () => {
+  const { pack, node } = await combined({ clip_name: 't5.safetensors', unet_name: 'small.safetensors' });
+  noteButtons(pack, node)[0].dispatch('click');
+  assert.deepEqual([field(node, 'clip_name').value, lineOf(node, 'clip_name')[1]], ['a.safetensors', 'a']);
+});
+
+test('removing the node closes the list of each text encoder and VAE field', async () => {
+  for (const name of COMPONENT_FIELDS) {
+    for (const remove of [(node) => node.onRemoved(), (node) => field(node, name).onRemove()]) {
+      const { pack, node } = await combined();
+      openField(pack, node, name);
+      assert.equal(pack.popovers.length, 1);
+      remove(node);
+      assert.equal(pack.popovers.length, 0, name);
+      pack.remove(node);
+      assert.deepEqual([pack.observers.size, pack.document.listeners.length, pack.document.body.children.length], [0, 0, 0]);
+    }
+  }
 });
 
 test('the setting to free the text encoders is off by default and reaches the server at setup, on change and after a reconnect', async () => {

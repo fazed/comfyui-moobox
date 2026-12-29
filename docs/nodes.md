@@ -333,8 +333,7 @@ The tag list is loaded the first time you type in such a field, not on page load
   found by its file name in any folder, so a workflow works on two systems with different model folders: the field keeps showing the saved
   folder, its tooltip names the file that is used, and the saved value stays. With no file of that name, or several and none in the saved
   folder, the field says "Not found" and the run stops with an error that names the candidates. This goes for the model,
-  text encoder and VAE fields of all three loaders. ComfyUI itself draws the text encoder and VAE fields and lists such a value
-  under "Missing models"; that notice does not stop the run, and its **Use** writes the local name into the workflow. With MooBox LM
+  text encoder and VAE fields of all three loaders. With MooBox LM
   running, the grid button opens a picker with a folder and a flat view, search, a panel with a larger preview
   and the base model of the highlighted row, and **Recent** (kept in the browser). It opens at the folder of the
   current model with that model highlighted, or at the top folder when the library does not list it. Without MooBox LM (`MOOBOX_MANAGER=0`) the
@@ -350,6 +349,8 @@ The tag list is loaded the first time you type in such a field, not on page load
   `weight_dtype` is an advanced input.
 - **Load Combined (MooBox)**: Load Diffusion Model, Load CLIP (`clip_name`, advanced `type`,
   advanced `device`) and Load VAE (`vae_name`) in one node, with the preview list for the diffusion model.
+  The text encoder, VAE and Qwen3.5 encoder fields look and measure like ComfyUI's own fields in each view and show the file name;
+  the folder is in the tooltip and in the list. A click opens the same searchable list, without pictures.
   The list also holds the checkpoints without a text encoder (model only, or model and VAE), saved as
   `checkpoints:<name>`; of those only the diffusion model is loaded, with the text encoder and VAE
   chosen in the node. The grid picker lists the diffusion models only.
