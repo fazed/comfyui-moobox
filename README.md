@@ -56,14 +56,8 @@ copies the old settings and usage counts once on its first start and leaves the 
 ## The pages of MooBox LM
 
 Open MooBox LM with its button in ComfyUI's top bar, or go to your ComfyUI address followed by `/lm-ui/`, for example
-`http://127.0.0.1:8188/lm-ui/`. The [wiki](https://github.com/fazed/comfyui-moobox/wiki/MooBox-LM-Web-UI) lists every page and its address.
-
-The **Tags** page finds a Danbooru tag when you only know what it looks like: type "hair covering one eye" and it shows `hair_over_one_eye` with its
-description. Select tags and copy them as a prompt, or press **Send to ComfyUI** (on a row, on the selection or in a tag's details) to add
-them to a tag or prompt node of the open workflow; tags the node already holds are not added twice. The **Group** chips narrow the list
-to one kind of tag, such as clothing or poses, and then to a part of it such as headwear. It needs a tag catalog, which the page downloads (about 145 MB from Hugging Face) and builds
-on your computer when you press **Download and build tag catalog**; searching happens locally and in English. With a catalog, the **Browse tags**
-window of the tag prompt nodes searches descriptions too and gets the same groups as a **Group** list next to its filter.
+`http://127.0.0.1:8188/lm-ui/`. The [wiki](https://github.com/fazed/comfyui-moobox/wiki/MooBox-LM-Web-UI) lists every page and its address,
+and explains the [**Tags** page](https://github.com/fazed/comfyui-moobox/wiki/MooBox-LM-Web-UI#tags), which finds a Danbooru tag from a description of what it looks like.
 
 You do not need a second browser tab. MooBox LM shows inside ComfyUI in two ways, and the arrow next to the top bar button lets you
 pick one of them or a browser tab each time:
