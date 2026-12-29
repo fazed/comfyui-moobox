@@ -372,6 +372,8 @@ encoder in the text encoder field (`clip_name`) does not work with any size; the
 - Other text encode nodes, and detailers with a prompt of their own, get the normal Qwen3 0.6B result from the same CLIP.
 - A connector stored as INT8 or FP8 is not supported; the model then runs on Qwen3 0.6B.
 - Sampling on more than one GPU is not supported.
+- Both text encoders are loaded to encode a prompt, which needs more memory; ComfyUI keeps them in VRAM while there is room. **Settings > MooBox > Anima > Free the text encoders after Prompt Encode** (off by default) unloads them after encoding, which leaves about 9 GB of VRAM free while sampling but makes each new prompt take a few seconds longer.
+  The browser keeps this setting, and it applies to the whole ComfyUI server once a page with it has loaded; a run started through the API without a browser uses the default.
 - The Qwen3.5 encoder reads the prompt as the other encoders do: weights such as `(tag:1.2)` do not reach it, and `\(` and `\)` become plain brackets.
 - On a ComfyUI version without the code the connector needs, the model runs on Qwen3 0.6B and the node says so.
 

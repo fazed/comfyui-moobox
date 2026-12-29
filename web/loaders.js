@@ -25,6 +25,7 @@ const KINDS = {
   checkpoints: { page: "checkpoints", type: "checkpoint", one: "checkpoint", many: "checkpoints" },
   diffusion_models: { page: "checkpoints", type: "diffusion_model", one: "diffusion model", many: "diffusion models" },
 };
+const FREE_ENCODERS_SETTING = "MooBox.Anima.FreeEncoders";
 const HINTS = "Up/Down Navigate · Left/Right Folder · Enter Open/Use · Esc Close";
 // One picker at a time, appended to the body; it closes on Escape, its close button, the backdrop, a pick or node removal.
 let picker;
@@ -664,8 +665,25 @@ function forEachLoader(graph, action) {
   }
 }
 
+// Prompt Encode runs on the server, which cannot read a browser setting and forgets the value when it restarts.
+function sendFreeEncoders(enabled) {
+  api.fetchApi("/moobox-encode/free-encoders", {
+    method: "POST", headers: { "Content-Type": "application/json", "X-LM-Client": "moobox-canvas" }, body: JSON.stringify({ enabled }),
+  }).catch(() => {});
+}
+
 app.registerExtension({
   name: "MooBox.Loaders",
+  settings: [{
+    id: FREE_ENCODERS_SETTING, category: ["MooBox", "Anima", "Free text encoders"], name: "Free the text encoders after Prompt Encode",
+    tooltip: "For a model with a Qwen3.5 connector. Leaves about 9 GB of VRAM free while sampling; each new prompt takes a few seconds longer because the encoders load again.",
+    type: "boolean", defaultValue: false, onChange: sendFreeEncoders,
+  }],
+  setup() {
+    const send = () => sendFreeEncoders(app.ui.settings.getSettingValue(FREE_ENCODERS_SETTING));
+    send();
+    api.addEventListener("reconnected", send);
+  },
   getCustomWidgets() {
     return { MOOBOX_MODEL: modelWidget };
   },

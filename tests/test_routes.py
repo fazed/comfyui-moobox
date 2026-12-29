@@ -42,6 +42,7 @@ pack_nodes.resolve_lora = Mock(side_effect=lambda name: f"/loras/{name}")
 pack_nodes.tag_categories = Mock(return_value={"wlop": 1, "hatsune_miku": 4})
 pack_nodes.file_family = Mock()
 pack_nodes.file_fit = Mock()
+pack_nodes.set_free_encoders = Mock()
 pack_loaders = types.ModuleType("moobox_routes_pack.loaders")
 pack_loaders.model_path = Mock()
 pack_loaders.component_files = Mock()
@@ -108,6 +109,27 @@ class TagOrderTests(unittest.TestCase):
     def test_refuses_another_node_or_missing_tags(self):
         self.assertEqual(self.order(node="MooBoxTagPrompt", tags="1girl")[0], 400)
         self.assertEqual(self.order(node="MooBoxAnimaPrompt")[0], 400)
+
+
+class FreeEncodersTests(unittest.TestCase):
+    def setUp(self):
+        pack_nodes.set_free_encoders.reset_mock()
+
+    def send(self, body, site="same-origin"):
+        request = OrderRequest(body)
+        request.headers = CIMultiDict({"Sec-Fetch-Site": site, "Origin": "https://evil.example"})
+        return asyncio.run(routes.free_encoders(request)).status
+
+    def test_sets_and_clears_the_option(self):
+        for enabled in (True, False):
+            self.assertEqual(self.send({"enabled": enabled}), 200)
+            pack_nodes.set_free_encoders.assert_called_with(enabled)
+
+    def test_refuses_another_site_and_a_malformed_body(self):
+        self.assertEqual(self.send({"enabled": True}, "cross-site"), 403)
+        for body in ({}, {"enabled": "true"}, [True]):
+            self.assertEqual(self.send(body), 400)
+        pack_nodes.set_free_encoders.assert_not_called()
 
 
 class DownloadRequest:

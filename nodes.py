@@ -454,6 +454,15 @@ class MooBoxAnimaToIllustrious(io.ComfyNode):
         return io.NodeOutput(anima_to_illustrious(text, tag_categories(), quality_tags == "front", unknown_tags == "after series", artist_tags == "after general"))
 
 
+# The setting "Free the text encoders after Prompt Encode"; the canvas side sends it to /moobox-encode/free-encoders.
+_free_encoders = False
+
+
+def set_free_encoders(enabled: bool) -> None:
+    global _free_encoders
+    _free_encoders = enabled
+
+
 class MooBoxPromptEncode(io.ComfyNode):
     @classmethod
     def define_schema(cls):
@@ -482,6 +491,8 @@ class MooBoxPromptEncode(io.ComfyNode):
             negative = nodes.ConditioningZeroOut().zero_out(anima_expanded.native_conditioning(positive) if expanded else positive)[0]
         else:
             negative = nodes.CLIPTextEncode().encode(clip, negative_text)[0]
+        if expanded and _free_encoders:
+            anima_expanded.release(clip)
         return io.NodeOutput(positive, negative, prompt)
 
 

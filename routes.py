@@ -24,7 +24,7 @@ from .manager.comfy import install_in_comfy
 from .manager.core.netfetch import MAX_REDIRECTS, check_addresses
 from .manager.core.sidecar import DetailError
 from .manager.http.guard import guard_write
-from .nodes import TAGS_FILE, file_family, file_fit, resolve_lora, tag_categories
+from .nodes import TAGS_FILE, file_family, file_fit, resolve_lora, set_free_encoders, tag_categories
 
 install_jobs(PromptServer.instance)
 install_in_comfy()
@@ -231,6 +231,18 @@ async def order_tags(request: web.Request) -> web.Response:
     if not isinstance(body, dict) or not isinstance(body.get("tags"), str) or body.get("node") not in ("MooBoxIllustriousTags", "MooBoxAnimaPrompt"):
         return web.json_response({"error": "Send node and tags."}, status=400)
     return web.json_response({"tags": await asyncio.to_thread(ordered_tags, body)})
+
+
+@PromptServer.instance.routes.post("/moobox-encode/free-encoders")
+async def free_encoders(request: web.Request) -> web.Response:
+    blocked = guard_write(request)
+    if blocked is not None:
+        return blocked
+    body = await request.json()
+    if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
+        return web.json_response({"error": "Send enabled."}, status=400)
+    set_free_encoders(body["enabled"])
+    return web.json_response({"enabled": body["enabled"]})
 
 
 class PublicResolver(aiohttp.ThreadedResolver):

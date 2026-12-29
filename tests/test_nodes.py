@@ -497,6 +497,8 @@ class PromptEncodeTests(unittest.TestCase):
         native.CLIPTextEncode.return_value.encode = Mock(side_effect=lambda clip, text: ([[f"cond:{text}", {}]],))
         native.ConditioningZeroOut = Mock()
         native.ConditioningZeroOut.return_value.zero_out = Mock(side_effect=lambda conditioning: ([["zero:" + conditioning[0][0], {}]],))
+        expanded.release.reset_mock()
+        self.addCleanup(pack.set_free_encoders, False)
 
     def test_text_mode_encodes_both_prompts_with_the_native_node(self):
         output = pack.MooBoxPromptEncode.execute("clip", "a woman", "text", "lowres", trigger_words="trig")
@@ -523,6 +525,23 @@ class PromptEncodeTests(unittest.TestCase):
         native.ConditioningZeroOut.return_value.zero_out.assert_called_once_with([["native:expanded:a woman", {"t5xxl_ids": "ids"}]])
         self.assertEqual(negative, [["zero:native:expanded:a woman", {}]])
         native.CLIPTextEncode.return_value.encode.assert_not_called()
+
+    def test_frees_the_encoders_once_after_both_encodes_when_switched_on(self):
+        pack.set_free_encoders(True)
+        for mode, want in (("text", ["positive", "negative", "release double clip"]), ("zero out", ["positive", "release double clip"])):
+            steps = []
+            with self.subTest(mode=mode), patch.object(expanded, "encode_expanded", lambda clip, text: steps.append("positive") or [["cond", {}]]), \
+                    patch.object(native.CLIPTextEncode.return_value, "encode", lambda clip, text: steps.append("negative") or ([["cond", {}]],)), \
+                    patch.object(expanded, "release", lambda clip: steps.append("release " + clip)):
+                pack.MooBoxPromptEncode.execute("double clip", "a woman", mode, "lowres")
+                self.assertEqual(steps, want)
+
+    def test_keeps_the_encoders_when_switched_off_and_those_of_a_normal_clip(self):
+        for free, clip in ((False, "double clip"), (True, "clip")):
+            pack.set_free_encoders(free)
+            for mode in ("text", "zero out"):
+                pack.MooBoxPromptEncode.execute(clip, "a woman", mode, "lowres")
+        expanded.release.assert_not_called()
 
     def test_without_the_code_for_the_connector_every_clip_is_a_normal_one(self):
         with patch.object(pack, "anima_expanded", None):

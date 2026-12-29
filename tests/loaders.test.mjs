@@ -531,3 +531,19 @@ test('removing a loader stops its request, observer and popover', async () => {
   assert.equal(pack.requests.length, asked);
 });
 
+test('the setting to free the text encoders is off by default and reaches the server at setup, on change and after a reconnect', async () => {
+  const pack = await loaders(MODELS);
+  const setting = pack.extension.settings.find((item) => item.id === 'MooBox.Anima.FreeEncoders');
+  assert.deepEqual([setting.type, setting.defaultValue, ...setting.category.slice(0, 2)], ['boolean', false, 'MooBox', 'Anima']);
+  const request = (enabled) => ['POST', '/moobox-encode/free-encoders', 'moobox-canvas', { enabled }];
+  pack.extension.setup();
+  assert.deepEqual(pack.sent, [request(false)]);
+  setting.onChange(true);
+  assert.deepEqual(pack.sent.slice(1), [request(true)]);
+  pack.freeEncoders = true;
+  pack.listeners.reconnected();
+  assert.deepEqual(pack.sent.slice(2), [request(true)]);
+  // Every request above failed; an unhandled rejection would fail this test.
+  await settle();
+});
+
