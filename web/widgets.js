@@ -236,7 +236,7 @@ export function openPopover(anchor, box, owner, onClose) {
 // Tab past the last control of a modal dialog goes to its first one, Shift+Tab before the first to its last.
 export function keepTab(dialog, event) {
   if (event.key !== "Tab") return;
-  const controls = [...dialog.querySelectorAll("a[href], button, input")].filter((control) => control.tabIndex >= 0 && !control.disabled && control.getClientRects().length);
+  const controls = [...dialog.querySelectorAll("a[href], button, input, select")].filter((control) => control.tabIndex >= 0 && !control.disabled && control.getClientRects().length);
   const ahead = event.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
   if (controls.some((control) => document.activeElement.compareDocumentPosition(control) & ahead)) return;
   event.preventDefault();

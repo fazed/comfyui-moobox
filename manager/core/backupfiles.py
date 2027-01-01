@@ -2,8 +2,12 @@
 No aiohttp or ComfyUI imports."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import struct
+import zipfile
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -16,6 +20,9 @@ from .sidecar import DetailError, atomic_write
 RECIPES, CHARACTERS = "recipes/", "characters/"
 MAX_RECORD = 32 << 20
 MAX_PATH = 1000
+BLOCK = 1 << 20
+# What the zip module raises on an archive that is damaged or made to mislead.
+BROKEN = (zipfile.BadZipFile, zlib.error, struct.error, EOFError, ValueError, RuntimeError)
 
 
 def refuse(message: str, code: str = "invalid_backup", status: int = 400) -> DetailError:
@@ -33,6 +40,22 @@ class Member:
     @property
     def is_record(self) -> bool:
         return self.path.endswith(".json")
+
+
+def unpack(archive: zipfile.ZipFile, info: zipfile.ZipInfo, target: str, limit: int) -> tuple[int, str]:
+    """Copy one member in blocks and answer its real size and sha256. Above `limit` bytes it stops, and the size it answers is larger than that. Raises BROKEN."""
+    digest, size = hashlib.sha256(), 0
+    try:
+        member = archive.open(info)
+    except OSError as error:
+        # An offset before the start of the file, not a disk that fails.
+        raise zipfile.BadZipFile(str(error)) from None
+    with member as source, open(target, "wb") as out:
+        while size <= limit and (block := source.read(BLOCK)):
+            size += len(block)
+            digest.update(block)
+            out.write(block)
+    return size, digest.hexdigest()
 
 
 # ---------------------------------------------------------------------------- names

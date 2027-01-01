@@ -145,12 +145,20 @@ def saved_character(value) -> dict:
     def rows(key: str) -> list[dict]:
         return [row for row in state[key] if isinstance(row, dict)] if isinstance(state.get(key), list) else []
 
-    return {**texts(state, "name", "outfit", "face", "body", "description", "negative"),
-            "outfits": [outfit for row in rows("outfits") if (outfit := texts(row, "id", "tags", "description"))["id"]],
+    return {**texts(state, "id", "name", "outfit", "face", "body", "description", "negative"),
+            "outfits": [outfit for row in rows("outfits") if (outfit := texts(row, "id", "name", "tags", "description"))["id"]],
+            "images": [image for row in rows("images") if (image := texts(row, "id", "role", "outfit"))["id"]],
             "loras": [row for row in rows("loras") if isinstance(row.get("name"), str)]}
 
 
-def chosen_text(character: dict) -> dict[str, str]:
-    """The name and the prompt text of a saved character in its chosen outfit; an outfit it does not have counts as none."""
-    texts = character_text(character)
-    return {"name": character["name"], **texts.get(character["outfit"], texts[""])}
+def chosen_text(character: dict) -> dict:
+    """What the `character` wire carries: the name and the prompt text of a saved character in its chosen outfit, and what Character Image needs to find an image.
+    An outfit it does not have counts as none."""
+    outfit = next((outfit for outfit in character["outfits"] if outfit["id"] == character["outfit"]), {"id": "", "name": ""})
+    return {"name": character["name"], **character_text(character)[outfit["id"]], "id": character["id"], "outfit": outfit["id"], "outfit_name": outfit["name"], "images": character["images"]}
+
+
+def chosen_image(character: dict, role: str) -> dict | None:
+    """The image of a `character` wire for a role: the first one in the chosen outfit, else the first one without an outfit."""
+    images = [image for image in character["images"] if image["role"] == role]
+    return next((image for outfit in (character["outfit"], "") for image in images if image["outfit"] == outfit), None)

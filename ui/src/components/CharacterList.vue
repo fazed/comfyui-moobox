@@ -3,17 +3,14 @@
  * The list of the Characters page: one card per character with its cover, name, tags and pin, a filter box (every typed
  * word must be in the name or in a tag), a remembered order and a tag filter that opens on demand. Pinned ones come first.
  *
- * Covers follow the library's settings: the SFW switch hides a mature one, the blur setting blurs it.
  * Keyboard as in the stack list: one Tab stop, Up / Down / Home / End move through the cards, Enter opens one; in the
  * filter box Down goes to the cards, Enter opens the first match and Escape clears the text.
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
-import LazyMedia from './LazyMedia.vue'
-import { characterImageUrl, type CharacterSummary } from '@/api/characters'
-import { useAppSettings } from '@/composables/useAppSettings'
+import CharacterCover from './CharacterCover.vue'
+import type { CharacterSummary } from '@/api/characters'
 import { CHARACTER_SORT_KEY, CHARACTER_SORTS, listCharacters, type CharacterSort } from '@/utils/characters'
-import { isBlurred, MATURE_LEVEL } from '@/utils/mature'
 import { stackTags } from '@/utils/stacks'
 import { readStorage, writeStorage } from '@/utils/storage'
 import { t } from '@/i18n'
@@ -21,7 +18,6 @@ import { t } from '@/i18n'
 const props = defineProps<{ characters: CharacterSummary[]; currentId: string | null }>()
 const emit = defineEmits<{ open: [id: string]; pin: [id: string] }>()
 
-const { settings } = useAppSettings()
 const saved = readStorage(CHARACTER_SORT_KEY) as CharacterSort
 const query = ref('')
 const sort = ref<CharacterSort>(CHARACTER_SORTS.includes(saved) ? saved : 'name')
@@ -49,13 +45,6 @@ watch(
   },
   { immediate: true },
 )
-
-function coverUrl(character: CharacterSummary): string {
-  const { cover } = character
-  return cover && !(settings.value?.show_only_sfw === true && cover.nsfw_level >= MATURE_LEVEL) ? characterImageUrl(character.id, cover.id, true) : ''
-}
-
-const blurred = (character: CharacterSummary) => isBlurred(character.cover?.nsfw_level, !!settings.value?.blur_mature_content)
 
 function toggleTag(tag: string): void {
   tags.value = tags.value.includes(tag) ? tags.value.filter((own) => own !== tag) : [...tags.value, tag]
@@ -188,15 +177,7 @@ function clear(): void {
           @focus="focused = character.id"
           @click="emit('open', character.id)"
         >
-          <LazyMedia
-            class="h-[4rem] w-[3.25rem] flex-none rounded-sm bg-sunken"
-            :media-class="['size-full object-cover object-top', blurred(character) && 'blur-[6px]']"
-            :src="coverUrl(character)"
-            kind="image"
-            aria-hidden="true"
-          >
-            <template #fallback><AppIcon name="user" :size="22" /></template>
-          </LazyMedia>
+          <CharacterCover class="h-[4rem] w-[3.25rem]" :character="character" />
           <span class="flex min-w-0 flex-1 flex-col">
             <span class="truncate text-sm font-medium" :class="character.id === currentId ? '' : 'text-fg'" :title="character.name" data-testid="character-item-name">{{ character.name }}</span>
             <span v-if="character.tags.length" class="truncate text-xs">{{ character.tags.join(', ') }}</span>

@@ -207,8 +207,10 @@ export function normaliseBackupStatus(raw: unknown): BackupStatus {
 
 /** `attachment; filename="x.zip"` -> `x.zip` (no path parts). */
 export function filenameFromDisposition(header: string | null | undefined, fallback: string): string {
-  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header ?? '')
-  const name = match ? decodeURIComponent(match[1]).split(/[\/]/).pop() ?? '' : ''
+  // `filename*` holds the real name; `filename` beside it is the same in ASCII only.
+  const encoded = /filename\*=UTF-8''([^";]+)/i.exec(header ?? '')
+  const full = encoded ? decodeURIComponent(encoded[1]) : /filename="?([^";]+)"?/i.exec(header ?? '')?.[1]
+  const name = full?.split(/[\/]/).pop() ?? ''
   return name.trim() || fallback
 }
 

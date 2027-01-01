@@ -7,6 +7,7 @@ import contextlib
 import copy
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -16,26 +17,23 @@ from collections.abc import Callable
 from PIL import Image
 
 from . import previews
-from .characterdraft import divide, read
+from .characterdraft import divide, from_image, read
+from .characterfiles import ID, ROLES, TYPES, characters_folder
 from .charactertext import character_text, tag_key
 from .entries import (MAX_ENTRIES, MAX_NAME, SHA256, append_models, check_revision, copy_name, details_of, entries_of, invalid, moment, name_of, paths_of, pinned_of,
                       relative_name, resolve, revision_of, syntax_of, tags_of)
 from .examples import IMAGE_LIMIT
 from .fsops import STAGING, listing
-from .library import normalise_path
-from .recipes import LEVELS, Matcher, RecipeService, is_absolute, strength_of
+from .recipes import LEVELS, Matcher, RecipeService, strength_of
 from .service import LibraryService
 from .sidecar import DetailError, atomic_write, dumps
 from .tagcatalog import TagCatalog
 
 FORMAT = 1
 SUFFIX = ".character.json"
-ID = re.compile(r"[0-9a-f]{32}")
 OUTFIT_ID = re.compile(r"[0-9a-f]{8}")
 RECORD_FILE = re.compile(r"([0-9a-f]{32})\.character\.json")
 IMAGE_FILE = re.compile(r"([0-9a-f]{32})_([0-9a-f]{16})\.(?:png|jpg|webp)")
-ROLES = ("sheet", "face", "full_body", "other")
-TYPES = {"png": "png", "jpeg": "jpg", "webp": "webp"}
 TEXTS = ("face", "body", "description", "negative")
 MAX_TEXT = 8000
 MAX_NOTES = 4000
@@ -256,6 +254,7 @@ def recipe_entries(loras: list[dict], matcher: Matcher) -> list[dict]:
             continue
         seen |= keys
         strength = strength_of(lora["strength"])
+        strength = strength if math.isfinite(strength) else 1.0
         entries.append({**entry, "strength": strength, "clip_strength": strength, "active": not lora["exclude"]})
     return entries_of(entries, "character")
 
@@ -274,8 +273,7 @@ class CharacterService:
     # ------------------------------------------------------------------ the folder
 
     def root_of(self, settings: dict) -> str:
-        path = settings["characters_path"].strip()
-        return normalise_path(path if path and is_absolute(path) else os.path.join(self.library.home, "characters"))
+        return characters_folder(settings["characters_path"], self.library.home)
 
     async def folder(self) -> str:
         return self.root_of(await self.library.settings.get())
@@ -364,10 +362,22 @@ class CharacterService:
 
     async def list(self) -> dict:
         def work(connection, folder):
-            matcher = Matcher(connection, "loras")
-            records, unreadable = self.read_all(folder)
-            characters = [summary_of(record, sum(resolve(matcher, entry) is None for entry in record["loras"])) for record in sorted(records, key=lambda item: (item["name"].casefold(), item["id"]))]
-            return {"characters": characters, "unreadable": unreadable, "folder": folder}
+            found, unreadable = self.matched(connection, folder)
+            return {"characters": [summary_of(record, models.count(None)) for record, models in found], "unreadable": unreadable, "folder": folder}
+        return await self.run(work, write=False)
+
+    def matched(self, connection, folder: str) -> tuple[list[tuple[dict, list]], list[str]]:
+        """Every record by name, each with the library LoRA of its entries or None, and the unreadable files."""
+        matcher = Matcher(connection, "loras")
+        records, unreadable = self.read_all(folder)
+        return [(record, [resolve(matcher, entry) for entry in record["loras"]]) for record in sorted(records, key=lambda item: (item["name"].casefold(), item["id"]))], unreadable
+
+    async def by_lora(self, file_path) -> dict:
+        """The characters that use a library LoRA."""
+        path = (await self.fileops.detail.lookup("loras", file_path))["file_path"]
+
+        def work(connection, folder):
+            return {"characters": [summary_of(record, models.count(None)) for record, models in self.matched(connection, folder)[0] if any(model and model["file_path"] == path for model in models)]}
         return await self.run(work, write=False)
 
     async def detail(self, character_id: str) -> dict:
@@ -577,12 +587,16 @@ class CharacterService:
     # ------------------------------------------------------------------ draft
 
     async def draft(self, body: dict) -> dict:
-        """The fields of a new character from a prompt or a recipe; nothing is stored."""
-        text, recipe_id = body.get("text"), body.get("recipe_id")
-        if (text is None) == (recipe_id is None):
-            raise invalid("Send text or recipe_id.")
+        """The fields of a new character from a prompt, a recipe or a library LoRA; nothing is stored."""
+        text, recipe_id, file_path = (body.get(key) for key in ("text", "recipe_id", "file_path"))
+        if sum(value is not None for value in (text, recipe_id, file_path)) != 1:
+            raise invalid("Send one of text, recipe_id and file_path.")
         name, negative, loras = "", "", []
-        if recipe_id is not None:
+        if file_path is not None:
+            model = await self.fileops.detail.lookup("loras", file_path)
+            text, name = "", (model["model_name"] or model["stem"])[:MAX_NAME].strip()
+            loras = await self.library.read(lambda connection: self.model_entry(connection, model["file_path"]))
+        elif recipe_id is not None:
             recipe = await self.recipes.detail(recipe_id)
             params = recipe["gen_params"]
             text, negative = (params[key] if isinstance(params.get(key), str) else "" for key in ("prompt", "negative_prompt"))
@@ -590,11 +604,32 @@ class CharacterService:
             loras = await self.library.read(lambda connection: self.recipe_loras(connection, recipe["loras"]))
         elif not isinstance(text, str) or not text.strip() or len(text) > MAX_PROMPT:
             raise invalid(f"text must be 1 to {MAX_PROMPT} characters.")
+        return await self.proposal(text, name, negative, loras)
+
+    async def draft_image(self, path: str) -> dict:
+        """The same from the prompt inside an uploaded image; `found` is false and the draft empty when it holds none."""
+        try:
+            await asyncio.to_thread(check_image, path)
+        except DetailError as error:
+            text = str(error)
+            raise invalid(f"{text[0].upper()}{text[1:]}.") from None
+        text, negative, loras = await asyncio.to_thread(from_image, path)
+        if len(text) > MAX_PROMPT:
+            raise invalid(f"The prompt in the image is longer than {MAX_PROMPT} characters.")
+        return await self.proposal(text, "", negative, await self.library.read(lambda connection: self.recipe_loras(connection, loras)), bool(text))
+
+    async def proposal(self, text: str, name: str, negative: str, loras: list[dict], found: bool = True) -> dict:
         tags, prose = await asyncio.to_thread(read, text)
         known = await self.tags.places([tag_key(tag) for tag in tags])
-        return {"draft": {"name": name, **divide(tags, prose, known or {}), "negative": negative.strip(), "loras": loras}, "catalog": known is not None}
+        return {"draft": {"name": name, **divide(tags, prose, known or {}), "negative": negative.strip(), "loras": loras}, "catalog": known is not None, "found": found}
 
     @staticmethod
     def recipe_loras(connection, loras: list[dict]) -> list[dict]:
         matcher = Matcher(connection, "loras")
         return details_of(recipe_entries(loras, matcher), matcher)
+
+    @staticmethod
+    def model_entry(connection, path: str) -> list[dict]:
+        entries: list[dict] = []
+        append_models(connection, entries, [path])
+        return details_of(entries, Matcher(connection, "loras"))

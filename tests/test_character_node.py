@@ -43,7 +43,7 @@ class CharacterNodeTests(unittest.TestCase):
     def test_the_texts_of_each_outfit(self):
         character, stack, *texts = run()
         self.assertEqual(texts, ["long hair, (blue eyes:1.2), tail, robe", "long hair, (blue eyes:1.2)", "A tall mage. She wears a robe.", "hat, blurry"])
-        self.assertEqual(character, {"name": "Mira Vale", **dict(zip(("tags", "face_tags", "description", "negative"), texts))})
+        self.assertEqual(character, {"name": "Mira Vale", **dict(zip(("tags", "face_tags", "description", "negative"), texts)), "id": "f" * 32, "outfit": "0a", "outfit_name": "Robe", "images": []})
         self.assertEqual(run({**RECORD, "outfit": "0b"})[2:5], ("long hair, (blue eyes:1.2), tail, armor", "long hair, (blue eyes:1.2)", "A tall mage."))
         for outfit in ("", "removed", None, ["0a"]):
             self.assertEqual(run({**RECORD, "outfit": outfit})[2:5], ("long hair, (blue eyes:1.2), tail", "long hair, (blue eyes:1.2)", "A tall mage."))
@@ -63,10 +63,10 @@ class CharacterNodeTests(unittest.TestCase):
 
     def test_an_empty_or_malformed_value_only_passes_the_stack_on(self):
         incoming = [("other.safetensors", 1.0, 1.0, None)]
-        wrong = {"name": 1, "outfit": {}, "face": ["a"], "body": None, "negative": 2, "outfits": [3, {"id": "", "tags": "robe"}, {"id": "0a", "tags": 4}], "loras": [None, {}, {"name": 5}]}
+        wrong = {"name": 1, "outfit": {}, "face": ["a"], "body": None, "negative": 2, "outfits": [3, {"id": "", "tags": "robe"}, {"id": "0a", "tags": 4}], "loras": [None, {}, {"name": 5}], "id": 7, "images": [None, {}, {"id": 5, "role": "face"}]}
         for value in (pack.EMPTY_CHARACTER, "", "{", "null", "[]", "3", "[" * 100000, wrong, {"outfits": {}, "loras": "x"}):
             self.assertIs(pack.MooBoxCharacter.validate_inputs(value if isinstance(value, str) else json.dumps(value)), True)
-            self.assertEqual(run(value, lora_stack=incoming), ({"name": "", "tags": "", "face_tags": "", "description": "", "negative": ""}, incoming, "", "", "", ""))
+            self.assertEqual(run(value, lora_stack=incoming), ({"name": "", "tags": "", "face_tags": "", "description": "", "negative": "", "id": "", "outfit": "", "outfit_name": "", "images": []}, incoming, "", "", "", ""))
 
     def test_a_missing_active_lora_is_refused(self):
         with patch.object(paths, "get_filename_list", return_value=["other.safetensors"]):

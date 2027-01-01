@@ -48,6 +48,17 @@ function loraRow(entry, size, status) {
   return card;
 }
 
+// One {name, detail} of a list to choose from, with its picture when it has one.
+export function choiceRow({ name, detail }, title, selected, thumb, action) {
+  const choice = button("", title, action, "ghost");
+  choice.classList.add("mb-stack-choice");
+  choice.setAttribute("role", "option");
+  choice.setAttribute("aria-selected", String(selected));
+  if (thumb) choice.append(thumb);
+  choice.append(element("span", "mb-result-name", name), element("span", "mb-result-folder", detail));
+  return choice;
+}
+
 // The widget of a node that runs from a saved copy of a library item (a Preset Stack, a character). The manager is asked only when the node is
 // created or loaded (to compare revisions), when the list opens and on Refresh; a new snapshot replaces the old one only on a pick or Refresh.
 //
@@ -140,12 +151,7 @@ export function libraryWidget(node, name, kind) {
       if (listing.signal.aborted) return;
       const rows = kind.rows(data?.[kind.page]);
       choices.replaceChildren(...rows.map((row) => {
-        const choice = button("", `Use ${row.name}`, () => { closePopover(widget); load(row.id, false); anchor.focus(); }, "ghost");
-        choice.classList.add("mb-stack-choice");
-        choice.setAttribute("role", "option");
-        choice.setAttribute("aria-selected", String(row.id === state.id));
-        if (kind.thumb) choice.append(kind.thumb(row));
-        choice.append(element("span", "mb-result-name", row.name), element("span", "mb-result-folder", row.detail));
+        const choice = choiceRow(row, `Use ${row.name}`, row.id === state.id, kind.thumb?.(row), () => { closePopover(widget); load(row.id, false); anchor.focus(); });
         if (row.id === state.id) choice.append(element("span", "mb-badge", "Current"));
         return choice;
       }));

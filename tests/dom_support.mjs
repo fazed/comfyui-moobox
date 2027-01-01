@@ -8,6 +8,7 @@ export class Element {
   style = {};
   listeners = [];
   rect = null;
+  value = '';
   constructor(tag, document) {
     this.tagName = tag;
     this.ownerDocument = document;
@@ -47,6 +48,7 @@ export class Element {
   removeEventListener(type, listener) { this.listeners = this.listeners.filter((item) => item.type !== type || item.listener !== listener); }
   dispatch(type, event = {}) { for (const item of [...this.listeners]) if (item.type === type) item.listener({ target: this, currentTarget: this, ...event }); }
   focus() { this.ownerDocument.activeElement = this; }
+  scrollIntoView() {}
   getBoundingClientRect() { return this.rect ?? { left: 0, right: 0, top: 0, bottom: 0 }; }
 }
 

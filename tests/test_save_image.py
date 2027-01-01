@@ -488,6 +488,12 @@ class NamingTests(unittest.TestCase):
         self.assertEqual(expand("%date:yyMMdd-hhmmss%_%time%_%year%%month%"), "261128-090507_090507_202611")
         self.assertEqual(expand("%pprompt:9%|%nprompt%|%model:2%|%cfg%|%unknown%|%batch_num%|%counter:3%"), "a cat ona||ba|5.5|%unknown%|%batch_num%|%counter:3%")
 
+    def test_an_empty_first_folder_is_dropped_but_an_absolute_path_stays_refused(self):
+        self.assertEqual(meta.expand_tokens("%character%/%seed%/a", {"character": "", "seed": None}, NOW), "a")
+        for template in ("/%seed%/a", "\\%seed%\\a"):
+            with self.assertRaises(ValueError):
+                meta.split_prefix(meta.expand_tokens(template, {"seed": 1}, NOW), NOW)
+
     def test_prefix_is_split_sanitised_and_kept_inside(self):
         self.assertEqual(meta.split_prefix("out/sub: x/name?_%counter:3%", NOW), (["out", "sub x"], "name_%counter%", 3))
         self.assertEqual(meta.split_prefix("folder/", NOW), (["folder"], "20261128-090507", 5))
@@ -745,6 +751,19 @@ class SaveNodeTests(unittest.TestCase):
             output = self.run_node(filename_prefix="safe")
         self.assertEqual(output.result[1], "")
         self.assertTrue(os.path.isfile(os.path.join(self.output, "safe_00001_.png")))
+
+    def test_the_character_goes_into_the_file_name_of_both_nodes(self):
+        prompt = self.save.MooBoxSaveImage.hidden.prompt
+        for node in (self.run_node, lambda **options: self.run_simple({**options, "file_format": "png", "file_format.compress_level": 4})):
+            for name, folder in (("Mira: Vale/2", "Mira Vale2"), ("", "")):
+                prompt["5"]["inputs"]["character"] = ["20", 0]
+                prompt["20"] = {"class_type": "MooBoxCharacter", "inputs": {"character_data": json.dumps({"name": name})}}
+                image = node(filename_prefix="%character%/x%character:4%").ui["images"][0]
+                self.assertEqual((image["subfolder"], image["filename"]), (folder, f"x{folder[:4]}_00001_.png"))
+                os.remove(os.path.join(self.output, image["subfolder"], image["filename"]))
+        for node in (self.save.MooBoxSaveImage, self.save.MooBoxSaveImageSimple):
+            tooltip = next(item.tooltip for item in node.define_schema().inputs if item.id == "filename_prefix")
+            self.assertIn("%character%, %character:N%", tooltip)
 
     def test_traversal_in_the_prefix_is_rejected(self):
         with self.assertRaises(ValueError):

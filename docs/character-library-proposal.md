@@ -3,7 +3,7 @@
 Save a character once (appearance, outfits, LoRAs and reference images) and use it in every workflow. MooBox LM holds the library and the editor;
 a node on the canvas puts a saved character into a workflow.
 
-Status: approved on 2027-01-01 with the recommendations of section 9; the owner added that characters and recipes are part of the backups. Slices 1 and 2 are built; slice 3 is not.
+Status: approved on 2027-01-01 with the recommendations of section 9; the owner added that characters and recipes are part of the backups. All three slices are built.
 
 ## 1. In short
 

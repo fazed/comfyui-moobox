@@ -62,7 +62,11 @@ def moment(value, key: str) -> float:
 
 def strength(entry: dict, key: str) -> float:
     value = entry.get(key, 1.0)
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    try:
+        finite = not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+    except OverflowError:
+        finite = False
+    if not finite:
         raise invalid(f"{key} must be a finite number.")
     return float(value)
 

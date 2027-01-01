@@ -64,22 +64,22 @@ function errorMessage(payload: unknown, fallback: string): string {
   return fallback
 }
 
-/** POST that answers with a file (backup export, doctor bundle). JSON error bodies become ApiError like `request`. */
-export async function requestBlob(path: string, options: { body?: unknown } = {}): Promise<{ blob: Blob; disposition: string | null }> {
-  const init: RequestInit = { method: 'POST', headers: { Accept: 'application/zip, application/json', [CLIENT_HEADER]: CLIENT_ID } }
+/** Request that answers with a file (backup export, doctor bundle, character). JSON error bodies become ApiError like `request`. */
+export async function requestBlob(path: string, options: { method?: 'GET' | 'POST'; query?: Record<string, QueryValue>; body?: unknown } = {}): Promise<{ blob: Blob; disposition: string | null; headers: Headers }> {
+  const init: RequestInit = { method: options.method ?? 'POST', headers: { Accept: '*/*', [CLIENT_HEADER]: CLIENT_ID } }
   if (options.body !== undefined) {
     init.body = JSON.stringify(options.body)
     init.headers = { ...init.headers, 'Content-Type': 'application/json' }
   }
   let response: Response
   try {
-    response = await fetchImpl(apiUrl(path), init)
+    response = await fetchImpl(apiUrl(path, options.query), init)
   } catch (error) {
     throw new ApiError('Network error: the MooBox LM backend is not reachable', 0, error)
   }
   const type = response.headers.get('Content-Type') ?? ''
   if (!response.ok || type.includes('application/json')) throw await toApiError(response)
-  return { blob: await response.blob(), disposition: response.headers.get('Content-Disposition') }
+  return { blob: await response.blob(), disposition: response.headers.get('Content-Disposition'), headers: response.headers }
 }
 
 /** The ApiError of an answer that is not what the caller asked for; its body is read as JSON when it is JSON. */

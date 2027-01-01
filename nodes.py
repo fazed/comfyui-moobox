@@ -6,6 +6,7 @@ import os
 import random
 import struct
 
+import numpy as np
 import torch
 
 import comfy.model_base
@@ -17,11 +18,13 @@ import folder_paths
 from comfy.cldm.control_types import UNION_CONTROLNET_TYPES
 import nodes
 from comfy_api.latest import io
+from PIL import Image, ImageOps
 
 from .loaders import anima_expanded
 from .logic import ANIMA_SIZES, ILLUSTRIOUS_RESOLUTIONS, anima_lora_blocks, anima_lora_fit, anima_lora_size, anima_to_illustrious, chain_stack, chosen_words, family_entries, filter_words, format_tags, header_words, join_prompt, loader_words, lora_family, lora_stack_entries, lora_tag, order_anima, order_illustrious, read_categories, krea2_shift, read_state, remap_anima_lora, resolve_lora_name, sidecar_words, split_sigmas, stack_entries, stack_rows
 from .manager import active_wildcards, sidecar_of, wildcards_revision
-from .manager.core.charactertext import added_negative, chosen_text, joined_tags, saved_character, sentences
+from .manager.core.characterfiles import ROLES, image_file
+from .manager.core.charactertext import added_negative, chosen_image, chosen_text, joined_tags, saved_character, sentences
 from .manager.core.expand import expand
 
 TAGS_FILE = os.path.join(folder_paths.get_user_directory(), "moobox", "tags.csv")
@@ -318,6 +321,37 @@ class MooBoxCharacter(io.ComfyNode):
         saved = saved_character(character_data)
         character = chosen_text(saved)
         return io.NodeOutput(character, chain_stack(lora_stack, stack_rows(found_entries(saved["loras"]))), character["tags"], character["face_tags"], character["description"], character["negative"])
+
+
+class MooBoxCharacterImage(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="MooBoxCharacterImage",
+            display_name="Character Image (MooBox)",
+            category="MooBox/Prompt",
+            description="Loads a reference image of a character from MooBox LM, in the outfit chosen in the Character node.",
+            inputs=[
+                io.Custom("MOOBOX_CHARACTER").Input("character", tooltip="A character of the Character node."),
+                io.Combo.Input("role", options=[role.replace("_", " ") for role in ROLES], default=ROLES[0],
+                               tooltip="Which image to load: the first one with this role in the chosen outfit, else the first one with this role that has no outfit."),
+            ],
+            outputs=[io.Image.Output("image")],
+        )
+
+    @classmethod
+    def execute(cls, character, role):
+        name = character["name"] or "The character"
+        found = chosen_image(character, role.replace(" ", "_"))
+        if found is None:
+            outfit = f" for the outfit {character['outfit_name'] or character['outfit']}, nor one without an outfit" if character["outfit"] else ""
+            raise ValueError(f"{name} has no image with the role '{role}'{outfit}. Add one on the Characters page of MooBox LM and press Refresh in the Character node.")
+        path = image_file(os.path.join(folder_paths.get_user_directory(), "moobox"), character["id"], found["id"])
+        if path is None:
+            raise ValueError(f"The image of {name} with the role '{role}' is not in the library of this system.")
+        with Image.open(path) as image:
+            pixels = np.array(ImageOps.exif_transpose(image).convert("RGB"))
+        return io.NodeOutput(torch.from_numpy(pixels.astype(np.float32) / 255.0)[None])
 
 
 CHARACTER_TAGS_TOOLTIP = "A character of the Character node. Its tags go before those of this node, and a tag that repeats an earlier one is left out, whatever its weight."

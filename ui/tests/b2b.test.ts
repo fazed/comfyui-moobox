@@ -689,6 +689,7 @@ describe('backups', () => {
     expect(status.latestAuto?.auto).toBe(true)
     expect(filenameFromDisposition('attachment; filename="moobox-lm-backup-20261201-100000-manual.zip"', 'x.zip')).toBe('moobox-lm-backup-20261201-100000-manual.zip')
     expect(filenameFromDisposition('attachment; filename="../../evil.zip"', 'x.zip')).toBe('evil.zip')
+    expect(filenameFromDisposition(`attachment; filename="_ 5%.zip"; filename*=UTF-8''%C3%A9%205%25.zip`, 'x.zip')).toBe('é 5%.zip')
     expect(filenameFromDisposition(null, 'x.zip')).toBe('x.zip')
   })
 

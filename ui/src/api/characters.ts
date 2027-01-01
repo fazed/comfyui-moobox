@@ -5,7 +5,7 @@
  * cover keep the revision. LoRA entries have the shape of a preset stack entry (api/stacks.ts).
  */
 
-import { apiUrl, request } from './http'
+import { apiUrl, request, requestBlob } from './http'
 import type { AddSkipReason, StackEntry, StackEntryDetail, StackSyntax } from './stacks'
 
 export const CHARACTER_IMAGE_ROLES = ['sheet', 'face', 'full_body', 'other'] as const
@@ -104,7 +104,7 @@ export interface CharacterList {
   folder: string
 }
 
-/** A prompt or recipe divided over the sections of a character; nothing is saved yet. */
+/** A prompt, image, recipe or LoRA divided over the sections of a character; nothing is saved yet. */
 export interface CharacterDraftAnswer {
   name: string
   face: string
@@ -114,6 +114,14 @@ export interface CharacterDraftAnswer {
   negative: string
   loras: StackEntryDetail[]
   left_out: { tag: string; section_label: string }[]
+}
+
+export interface CharacterDraftResult {
+  draft: CharacterDraftAnswer
+  /** False = there is no tag catalog, so most tags are left out. */
+  catalog: boolean
+  /** False = the image holds no prompt; the draft is empty. */
+  found: boolean
 }
 
 const path = (id: string, action = '') => `characters/${encodeURIComponent(id)}${action ? `/${action}` : ''}`
@@ -143,7 +151,23 @@ export const charactersApi = {
   /** Removes the image file for good. */
   removeImage: (id: string, image: string, revision: number) =>
     request<{ character: Character }>(path(id, `images/${encodeURIComponent(image)}/delete`), { method: 'POST', body: { revision } }).then((r) => r.character),
-  draft: (source: { text: string } | { recipe_id: string }) => request<{ draft: CharacterDraftAnswer; catalog: boolean }>('characters/draft', { method: 'POST', body: source }),
+  draft: (source: { text: string } | { recipe_id: string } | { file_path: string }) => request<CharacterDraftResult>('characters/draft', { method: 'POST', body: source }),
+  draftImage: (file: File) => {
+    const form = new FormData()
+    form.append('image', file, file.name)
+    return request<CharacterDraftResult>('characters/draft-image', { method: 'POST', body: form })
+  },
+  /** The characters that use a LoRA of the library. */
+  byLora: (filePath: string, signal?: AbortSignal) =>
+    request<{ characters?: CharacterSummary[] }>('characters/by-lora', { query: { file_path: filePath }, signal }).then((r) => r.characters ?? []),
+  /** A zip; the header `X-MooBox-Skipped` counts the images that are not in it. */
+  export: (id: string, metadata: boolean) => requestBlob(path(id, 'export'), { method: 'GET', query: { metadata: metadata ? 1 : 0 } }),
+  /** Makes a new character of an exported file; `errors` names the images that were left out. */
+  import: (file: File) => {
+    const form = new FormData()
+    form.append('file', file, file.name)
+    return request<{ character: Character; errors?: string[] }>('characters/import', { method: 'POST', body: form }).then((r) => ({ character: r.character, errors: r.errors ?? [] }))
+  },
 }
 
 /** Address of an image of a character; `thumb` = a small WebP. */

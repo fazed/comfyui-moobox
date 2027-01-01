@@ -281,6 +281,20 @@ export function useCharacters() {
     }
   }
 
+  /** Makes a new character of an exported file and names what was left out. */
+  async function importFile(file: File): Promise<Character | null> {
+    try {
+      const { character, errors } = await charactersApi.import(file)
+      const done = t('characters.import.done', { name: character.name })
+      if (errors.length) toasts.warning(`${done}\n${t('characters.images.notAdded', { errors: errors.join('\n') })}`)
+      else toasts.success(done)
+      return character
+    } catch (err) {
+      toasts.error(t('characters.import.failed', { error: message(err) }))
+      return null
+    }
+  }
+
   async function undo(batchId: string, character: Character): Promise<void> {
     undoToast = null
     try {
@@ -425,7 +439,7 @@ export function useCharacters() {
     characters, unreadable, loading, error, current, detailLoading, detailError,
     dirty, saving, saveError, conflicts, upload, entryEditor,
     loadList, select, reload, leave, flush, edit, resolve,
-    allSaved, rename, togglePin, added, duplicate, remove,
+    allSaved, rename, togglePin, added, duplicate, importFile, remove,
     addOutfit, removeOutfit, editOutfit, addImages, editImage, removeImage,
     addLoras, addEntries, copySyntax,
   }

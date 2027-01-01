@@ -214,7 +214,8 @@ overview and the table of inputs and outputs.
   Hashes come from a `<model>.sha256` file, the `<model>.metadata.json` sidecar, or are computed
   once and kept in `user/moobox/model_hashes.json`; Civitai ids only from the local
   `.metadata.json` or `.civitai.info`. Nothing is downloaded and model folders are never written.
-  `filename_prefix` takes subfolders and the tokens listed in its tooltip; `counter` off with
+  `filename_prefix` takes subfolders and the tokens listed in its tooltip (`%character%` is the name of the Character node behind the image, so
+  `%character%/%date%` sorts pictures by character; without a character that folder is left out); `counter` off with
   `overwrite` off adds `_0001` instead of replacing a file. Switch `save` off to preview in the
   temp folder with the same metadata; the **Save** button then saves the images of the last run,
   named and with the sidecars (`caption_txt`, `save_workflow_as_json`) as a normal save of that run.
@@ -269,6 +270,12 @@ The tag list is loaded the first time you type in such a field, not on page load
   The tags of the character go before those of the node. A tag that is already there is left out further on, also when it is
   written with underscores or another weight: with `(long hair:1.2)` in the character, `long_hair` in the node is dropped. With `sort` on, the
   result is then sorted as usual. The `tags` output of Anima Prompt holds the character too.
+- **Character Image (MooBox)**: gives a picture of the character as `IMAGE`, for a reference, IP-Adapter, ControlNet or edit node. Connect `character`
+  and choose the **role**: sheet, face, full body or other. It takes the first picture of that role in the outfit chosen in the Character
+  node, else the first one of that role without an outfit. Without such a picture the run stops and says which one is missing. The picture comes from the
+  library on this computer, also with `MOOBOX_MANAGER=0`; it is not in the workflow, so someone else who opens the workflow needs the character too.
+- **Add to character…** in the right-click menu of a node that shows pictures (Save Image, Preview Image and the like, of MooBox and of ComfyUI)
+  puts a picture of the last run in the character you pick, with a role and an outfit. The original file is added, with the prompt and workflow in it.
 - **Tag Prompt (MooBox)**: type in the input field at the top, pick a suggestion
   (or press Enter for your own text) and the tag is added. The text field below stays
   freely editable and formats itself when you leave it: comma + space, no double spaces,

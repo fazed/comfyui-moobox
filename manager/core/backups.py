@@ -144,18 +144,13 @@ def check_manifest(manifest: Any) -> list[dict]:
 
 def extract(archive: zipfile.ZipFile, info: zipfile.ZipInfo, entry: dict, target: str) -> None:
     """Copy one member in blocks, stopped as soon as it exceeds its announced size; its size and digest must match the manifest."""
-    digest, size = hashlib.sha256(), 0
     try:
-        with archive.open(info) as source, open(target, "wb") as out:
-            while block := source.read(BLOCK):
-                size += len(block)
-                if size > entry["size"]:
-                    raise refuse(f"{entry['path']} is larger than the manifest says.")
-                digest.update(block)
-                out.write(block)
-    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError) as error:
+        size, digest = backupfiles.unpack(archive, info, target, entry["size"])
+    except backupfiles.BROKEN as error:
         raise refuse(f"{entry['path']} cannot be read: {error}.") from None
-    if size != entry["size"] or digest.hexdigest() != entry["sha256"]:
+    if size > entry["size"]:
+        raise refuse(f"{entry['path']} is larger than the manifest says.")
+    if size != entry["size"] or digest != entry["sha256"]:
         raise refuse(f"{entry['path']} does not match its size or checksum in the manifest.")
 
 

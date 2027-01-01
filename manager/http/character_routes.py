@@ -2,14 +2,30 @@
 from __future__ import annotations
 
 import asyncio
+from urllib.parse import quote
 
 from aiohttp import web
 
-from ..core.examples import EXTENSIONS
+from ..core import characterarchive
+from ..core.examples import EXTENSIONS, IMAGE_LIMIT
+from .backup_routes import read_part, send_archive
 from .common import success
 from .detail_routes import invalid, json_body, posts, remove
 from .example_routes import read_upload
 from .library_routes import answers
+
+
+async def take(request: web.Request, context, part: str, limit: int, work) -> web.Response:
+    """Answer `work(path)` for the one uploaded file in `part`, which is removed afterwards."""
+    if not request.content_type.startswith("multipart/"):
+        raise invalid(f"Send the file as multipart/form-data with the part {part}.")
+    temp = context.detail.temp_path("character")
+    try:
+        if not await read_part(request, part, temp, limit, f"The file is larger than {limit // 1_000_000} MB."):
+            raise invalid(f"{part} is required.")
+        return success(**await work(temp))
+    finally:
+        await asyncio.to_thread(remove, temp)
 
 
 def register_characters(routes: web.RouteTableDef, context) -> None:
@@ -27,6 +43,26 @@ def register_characters(routes: web.RouteTableDef, context) -> None:
     @posts(routes, "/lm/characters/draft")
     async def draft(request: web.Request) -> web.Response:
         return success(**await service.draft(await json_body(request)))
+
+    @posts(routes, "/lm/characters/draft-image")
+    async def draft_image(request: web.Request) -> web.Response:
+        return await take(request, context, "image", IMAGE_LIMIT, service.draft_image)
+
+    @posts(routes, "/lm/characters/import")
+    async def import_character(request: web.Request) -> web.Response:
+        return await take(request, context, "file", characterarchive.MAX_UPLOAD, lambda path: characterarchive.import_archive(service, path))
+
+    @routes.get("/lm/characters/by-lora")
+    @answers
+    async def by_lora(request: web.Request) -> web.Response:
+        return success(**await service.by_lora(request.query.get("file_path")))
+
+    @routes.get("/lm/characters/{id}/export")
+    @answers
+    async def export(request: web.Request) -> web.StreamResponse:
+        path, name, skipped = await characterarchive.export(service, request.match_info["id"], request.query.get("metadata") == "1")
+        plain = name.encode("ascii", "replace").decode().replace("?", "_")
+        return await send_archive(request, path, f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}", {"X-MooBox-Skipped": str(skipped)})
 
     @routes.get("/lm/characters/{id}")
     @answers
