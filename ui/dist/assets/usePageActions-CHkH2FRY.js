@@ -1,0 +1,1 @@
+import{aj as e,c as t,P as s,ah as u}from"./index-bz388q8Z.js";const n=e(null);let l=1;const i=t(()=>n.value?.actions()??[]);function r(a){const o=l++;s(()=>{n.value={id:o,actions:a}}),u(()=>{n.value?.id===o&&(n.value=null)})}export{i as p,r as u};

@@ -24,6 +24,12 @@ def versions() -> dict:
     return found
 
 
+def sampling() -> dict[str, list[str]]:
+    """The samplers and schedulers ComfyUI knows now. Read at every request: a pack can add its own after the manager was installed."""
+    from comfy import samplers
+    return {"samplers": list(samplers.KSampler.SAMPLERS), "schedulers": list(samplers.SCHEDULER_NAMES)}
+
+
 class BridgeTransport:
     """What the bridge needs of ComfyUI's websocket server: one event to one tab, and the tabs that are connected."""
 
@@ -39,4 +45,4 @@ class BridgeTransport:
 
 def install_in_comfy() -> bool:
     server = PromptServer.instance
-    return install(server, lambda: folder_paths.get_user_directory(), lambda name: folder_paths.get_folder_paths(name), versions, BridgeTransport(server))
+    return install(server, lambda: folder_paths.get_user_directory(), lambda name: folder_paths.get_folder_paths(name), versions, BridgeTransport(server), sampling)

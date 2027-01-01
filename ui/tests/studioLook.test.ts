@@ -38,6 +38,8 @@ const ENGINES: StudioEngines = {
   views: [],
   sizes: {},
   limits: { loras: 2, references: 3 },
+  samplers: ['euler', 'euler_ancestral', 'dpmpp_2m'],
+  schedulers: ['normal', 'simple', 'karras', 'bong_tangent'],
 }
 const MODELS: Record<string, string[]> = { checkpoints: ['anime/model-a.safetensors', 'model-b.safetensors'], diffusion_models: ['edit-a.safetensors'], text_encoders: ['encoder-a.safetensors'], vae: [], loras: ['style/ink.safetensors', 'soft.safetensors'] }
 
@@ -46,7 +48,7 @@ const style = (id: string, overrides: Partial<StudioStyle> = {}): StudioStyle =>
   steps: 26, cfg: 5, sampler: 'euler_ancestral', scheduler: 'normal', width: 832, height: 1216, ...overrides,
 })
 
-const LOOK: StudioLook = { ...blankLook(), name: 'Mira', face: 'red hair, freckles', body: 'tall', base: 'bodysuit', outfit: { name: 'Travel', tags: 'brown coat, boots', description: '', palette: {} } }
+const LOOK: StudioLook = { ...blankLook(), face: 'red hair, freckles', body: 'tall', base: 'bodysuit', outfit: { name: 'Travel', tags: 'brown coat, boots', description: '', palette: {} } }
 const picture = (id: string, note: Record<string, unknown> = {}, overrides: Partial<StudioPicture> = {}): StudioPicture => ({ id, kind: 'draft', width: 832, height: 1216, size: 1024 * 1024, created: 1, note, ...overrides })
 const job = (id: string, overrides: Partial<StudioJob> = {}): StudioJob => ({ id, kind: 'draft', sheet: '', slot: `draft:${id}`, seed: 1, text: '', created: 1, failed: '', extra: {}, ...overrides })
 
@@ -175,11 +177,11 @@ describe('the Look step', () => {
 
   it('sends every text field of the look to the store', async () => {
     const { studio } = await open()
-    await get('studio-look-name').setValue('Mira Vale')
-    expect(last(studio)).toEqual({ ...LOOK, name: 'Mira Vale' })
+    // The name is the one of the design, above the steps.
+    expect(find('studio-look-name').exists()).toBe(false)
     await body().get('#studio-look-description').setValue('A calm traveller.')
     await body().get('#studio-look-negative').setValue('hat')
-    expect(last(studio)).toMatchObject({ name: 'Mira Vale', description: 'A calm traveller.', negative: 'hat' })
+    expect(last(studio)).toMatchObject({ description: 'A calm traveller.', negative: 'hat' })
     await get('studio-look-outfit-name').setValue('Winter')
     await body().get('#studio-look-outfit-description').setValue('Worn on the road.')
     expect(last(studio).outfit).toEqual({ name: 'Winter', tags: 'brown coat, boots', description: 'Worn on the road.', palette: {} })
@@ -203,6 +205,119 @@ describe('the Look step', () => {
     expect(find('studio-look-no-catalog').exists()).toBe(true)
     await wait(300)
     expect(searches()).toHaveLength(0)
+  })
+
+  const chip = (id: string, index: number) => get(id).findAll<HTMLButtonElement>('[data-testid="studio-look-weight"]')[index]
+  const ctrl = (id: string, index: number, key: string) => chip(id, index).trigger('keydown', { key, ctrlKey: true })
+
+  it('sets the weight of a tag in the popover of its chip', async () => {
+    const { studio } = await open()
+    expect(chip('studio-look-face', 0).attributes('aria-label')).toBe('red hair, weight 1')
+    await chip('studio-look-face', 0).trigger('click')
+    await flushPromises()
+    await get('studio-look-weight-more').trigger('click')
+    expect(last(studio).face).toBe('(red hair:1.05), freckles')
+    await get('studio-look-weight-number').setValue('1.25')
+    await flushPromises()
+    expect(last(studio).face).toBe('(red hair:1.25), freckles')
+    expect(chips('studio-look-face')).toEqual(['red hair 1.25', 'freckles'])
+    expect(chip('studio-look-face', 0).attributes('aria-label')).toBe('red hair, weight 1.25')
+    // What is out of range ends at the limit; what is no number goes back.
+    await get('studio-look-weight-number').setValue('7')
+    await flushPromises()
+    expect([last(studio).face, (get('studio-look-weight-number').element as HTMLInputElement).value, disabled('studio-look-weight-more')]).toEqual(['(red hair:2), freckles', '2', true])
+    await get('studio-look-weight-number').setValue('')
+    await flushPromises()
+    expect((get('studio-look-weight-number').element as HTMLInputElement).value).toBe('2')
+    await get('studio-look-weight-reset').trigger('click')
+    expect(last(studio).face).toBe('red hair, freckles')
+    get('studio-look-weight-number').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(find('studio-look-weight-popover').exists()).toBe(false)
+  })
+
+  it('changes the weight with Ctrl and the arrows, and keeps the chip and its focus', async () => {
+    const { studio } = await open()
+    chip('studio-look-outfit-tags', 1).element.focus()
+    for (const key of ['ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowDown']) await ctrl('studio-look-outfit-tags', 1, key)
+    expect(last(studio).outfit!.tags).toBe('brown coat, (boots:1.1)')
+    expect(document.activeElement).toBe(chip('studio-look-outfit-tags', 1).element)
+    expect(find('studio-look-weight-popover').exists()).toBe(false)
+    await chip('studio-look-outfit-tags', 1).trigger('keydown', { key: 'ArrowUp' })
+    expect(last(studio).outfit!.tags).toBe('brown coat, (boots:1.1)')
+  })
+
+  it('takes a typed weight, and adds no tag that is there in another one', async () => {
+    const { studio } = await open(fakeStore({ ...LOOK, face: '(blue eyes:1.2), ((freckles)), (hat, scarf:1.1)' }))
+    expect(chips('studio-look-face')).toEqual(['blue eyes 1.2', '((freckles))', '(hat, scarf:1.1)'])
+    await type('studio-look-face', 'blue eyes')
+    await type('studio-look-face', 'scarf')
+    expect(studio.setLook).not.toHaveBeenCalled()
+    await type('studio-look-face', '(red hair:1.3)')
+    expect(last(studio).face).toBe('(blue eyes:1.2), ((freckles)), (hat, scarf:1.1), (red hair:1.3)')
+    await ctrl('studio-look-face', 1, 'ArrowUp')
+    await ctrl('studio-look-face', 2, 'ArrowDown')
+    expect(last(studio).face).toBe('(blue eyes:1.2), (freckles:1.26), (hat, scarf:1.05), (red hair:1.3)')
+    // The comma of a group that is being typed does not end it.
+    await type('studio-look-body', '(long legs,', false)
+    expect((get('studio-look-body-input').element as HTMLInputElement).value).toBe('(long legs,')
+  })
+
+  it('keeps the other tags in a field of their own', async () => {
+    const { studio } = await open(fakeStore({ ...blankLook(), extra: 'red bag' }))
+    expect(chips('studio-look-extra')).toEqual(['red bag'])
+    await type('studio-look-extra', 'mira_v1')
+    expect(last(studio)).toMatchObject({ body: '', extra: 'red bag, mira_v1' })
+    // They count as a look that is there.
+    await get('studio-look-start-open').trigger('click')
+    await flushPromises()
+    await get('studio-look-start-pick').setValue(ID)
+    await flushPromises()
+    await get('studio-look-start').trigger('submit')
+    await flushPromises()
+    await answer(true)
+    expect(last(studio).extra).toBe('')
+  })
+
+  const strength = (index: number) => get(`studio-look-lora-${index}-strength`)
+
+  it('adds, changes and removes the LoRAs of the character up to what a picture takes', async () => {
+    const { studio } = await open()
+    expect(studio.loadModels).toHaveBeenCalledWith(['loras'])
+    await get('studio-look-lora-add').trigger('click')
+    expect(last(studio).loras).toEqual([{ name: '', strength: 1 }])
+    await get('studio-look-lora-0').trigger('click')
+    await body().get('[role="option"][data-value="soft.safetensors"]').trigger('click')
+    await strength(0).setValue('0.65')
+    expect(last(studio).loras).toEqual([{ name: 'soft.safetensors', strength: 0.65 }])
+    await strength(0).setValue('')
+    await strength(0).setValue('40')
+    expect(last(studio).loras[0].strength).toBe(10)
+    await get('studio-look-lora-add').trigger('click')
+    expect(disabled('studio-look-lora-add')).toBe(true)
+    expect(find('studio-look-loras-over').exists()).toBe(false)
+    await get('studio-look-lora-1-remove').trigger('click')
+    expect(last(studio).loras).toHaveLength(1)
+    // Another style pushes the total over the limit; a LoRA both name counts once.
+    studio.style.value = style('full', { loras: [{ name: 'style/ink.safetensors', strength: 1 }, { name: 'x.safetensors', strength: 1 }] })
+    await flushPromises()
+    expect(get('studio-look-loras-over').text()).toContain('have 3 LoRAs together, and a picture takes at most 2. Remove 1')
+    studio.style.value = style('same', { loras: [{ name: 'soft.safetensors', strength: 1 }, { name: 'x.safetensors', strength: 1 }] })
+    await flushPromises()
+    expect([find('studio-look-loras-over').exists(), find('studio-look-lora-0-in-style').exists()]).toEqual([false, true])
+  })
+
+  it('marks a LoRA as missing only when ComfyUI listed its files', async () => {
+    const studio = fakeStore({ ...LOOK, loras: [{ name: 'gone.safetensors', strength: 1 }] })
+    studio.comfy.value = false
+    await open(studio)
+    const shown = () => (get('studio-look-lora-0').element as HTMLInputElement).value
+    expect([shown(), studio.loadModels.mock.calls.length]).toEqual(['gone.safetensors', 0])
+    await get('studio-look-lora-0').trigger('click')
+    expect(body().text()).toContain('ComfyUI does not answer, so its files are not listed.')
+    studio.comfy.value = true
+    await flushPromises()
+    expect(shown()).toBe('gone.safetensors (missing)')
   })
 
   it('suggests tags of the catalog while typing and adds the one that is picked', async () => {
@@ -307,11 +422,11 @@ describe('the Look step', () => {
     await flushPromises()
     await answer(true)
     expect(last(studio)).toEqual(lookOfCharacter(stored, ''))
-    expect(last(studio)).toMatchObject({ name: 'Mira', face: 'silver hair', base: 'nude', outfit: null, proportions: { figure: 'female', measures: { waist: 'narrow' } } })
+    expect(last(studio)).toMatchObject({ face: 'silver hair', extra: '', loras: [{ name: 'a.safetensors', strength: 1 }], base: 'nude', outfit: null, proportions: { figure: 'female', measures: { waist: 'narrow' } } })
   })
 
   it('starts an empty look from a prompt without asking', async () => {
-    const { studio, calls } = await open(fakeStore({ ...blankLook(), name: 'Nova' }))
+    const { studio, calls } = await open(fakeStore(blankLook()))
     await get('studio-look-start-open').trigger('click')
     await flushPromises()
     await get('studio-look-start-prompt').setValue(true)
@@ -320,7 +435,7 @@ describe('the Look step', () => {
     await flushPromises()
     expect(calls.find((call) => call.path === 'characters/draft')!.body).toEqual({ text: '1girl, blue eyes, petite, red dress' })
     expect(useConfirm().confirmState.value).toBeNull()
-    expect(last(studio)).toEqual({ ...blankLook(), name: 'Nova', face: 'blue eyes', body: 'petite', description: 'A calm woman.', negative: 'hat', outfit: { name: '', tags: 'red dress', description: '', palette: {} } })
+    expect(last(studio)).toEqual({ ...blankLook(), face: 'blue eyes', body: 'petite', description: 'A calm woman.', negative: 'hat', outfit: { name: '', tags: 'red dress', description: '', palette: {} } })
   })
 
   it('rolls the parts that are not locked and leaves the locked ones alone', async () => {
@@ -543,6 +658,12 @@ describe('the style dialog', () => {
     return { studio, ...server }
   }
   const value = (id: string) => (get(id).element as HTMLInputElement | HTMLSelectElement).value
+  /** The rows of the open list of a combobox. */
+  const options = () => body().findAll<HTMLElement>('[role="option"]')
+  async function pick(id: string, file: string) {
+    await get(id).trigger('click')
+    await options().find((option) => option.attributes('data-value') === file)!.trigger('click')
+  }
   const saved = (studio: FakeStore) => studio.saveStyle.mock.calls.at(-1)!
 
   it('asks for the model files, lists the styles of its task and marks the chosen one', async () => {
@@ -592,7 +713,11 @@ describe('the style dialog', () => {
     await get('studio-style-new').trigger('click')
     expect(['family', 'steps', 'cfg', 'sampler', 'scheduler', 'width', 'height', 'positive', 'negative'].map((field) => value(`studio-style-${field}`))).toEqual(['tags', '26', '5', 'euler_ancestral', 'normal', '832', '1216', 'masterpiece', 'lowres'])
     expect([find('studio-style-shift').exists(), find('studio-style-model-vae').exists(), find('studio-style-note').exists()]).toEqual([false, false, false])
-    expect(get('studio-style-model-model').findAll('option').map((option) => option.text())).toEqual(['Choose a file', 'anime/model-a.safetensors', 'model-b.safetensors'])
+    expect(get('studio-style-model-model').attributes('placeholder')).toBe('Choose a file')
+    await body().get('label[for="studio-style-model-model"]').trigger('click')
+    await get('studio-style-model-model').trigger('click')
+    expect(options().map((option) => option.attributes('data-value'))).toEqual(['anime/model-a.safetensors', 'model-b.safetensors'])
+    await get('studio-style-model-model').trigger('keydown', { key: 'Escape' })
 
     await get('studio-style-name').setValue('Soft ink')
     await get('studio-style-family').setValue('prose')
@@ -618,11 +743,11 @@ describe('the style dialog', () => {
     await get('studio-style-form').trigger('submit')
     expect(body().get('#studio-style-error').text()).not.toBe('')
     await get('studio-style-name').setValue(' Soft ink ')
-    await get('studio-style-model-model').setValue('anime/model-a.safetensors')
+    await pick('studio-style-model-model', 'anime/model-a.safetensors')
     await get('studio-style-lora-add').trigger('click')
     await get('studio-style-lora-add').trigger('click')
     expect(disabled('studio-style-lora-add')).toBe(true)
-    await get('studio-style-lora-0').setValue('style/ink.safetensors')
+    await pick('studio-style-lora-0', 'style/ink.safetensors')
     await get('studio-style-lora-0-strength').setValue('0.7')
     await get('studio-style-steps').setValue('32')
     await get('studio-style-positive').setValue('masterpiece, ink drawing')
@@ -659,8 +784,39 @@ describe('the style dialog', () => {
     expect(find('studio-style-two-missing').exists()).toBe(false)
     await get('studio-style-one-edit').trigger('click')
     expect(get('studio-style-missing').text()).toContain('Missing: gone.safetensors is not in the folder checkpoints of ComfyUI.')
-    expect(get('studio-style-model-model').findAll('option').map((option) => option.text())).toContain('gone.safetensors (missing)')
-    expect(value('studio-style-model-model')).toBe('gone.safetensors')
+    expect(value('studio-style-model-model')).toBe('gone.safetensors (missing)')
+    // Searching for another file and leaving keeps it.
+    await get('studio-style-model-model').setValue('model-b')
+    await get('studio-style-model-model').trigger('blur')
+    expect(value('studio-style-model-model')).toBe('gone.safetensors (missing)')
+  })
+
+  it('offers the samplers and schedulers the manager named, and keeps one that is not among them', async () => {
+    const studio = fakeStore()
+    studio.styles.value = [style('one', { sampler: 'old_sampler' })]
+    await open('draft', studio)
+    await get('studio-style-one-edit').trigger('click')
+    expect(value('studio-style-sampler')).toBe('old_sampler')
+    await get('studio-style-scheduler').trigger('click')
+    expect(options().map((option) => option.text())).toEqual(['normal', 'simple', 'karras', 'bong_tangent'])
+    await get('studio-style-scheduler').setValue('bong')
+    await get('studio-style-scheduler').trigger('keydown', { key: 'Enter' })
+    await get('studio-style-form').trigger('submit')
+    await flushPromises()
+    expect(saved(studio)[0]).toMatchObject({ sampler: 'old_sampler', scheduler: 'bong_tangent' })
+  })
+
+  it('closes an open list with Escape, and the dialog with the next one', async () => {
+    await open()
+    await get('studio-style-new').trigger('click')
+    const field = get('studio-style-model-model')
+    await field.trigger('click')
+    expect(body().find('[role="listbox"]').exists()).toBe(true)
+    await field.trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect([body().find('[role="listbox"]').exists(), wrapper!.emitted('close')]).toEqual([false, undefined])
+    await field.trigger('keydown', { key: 'Escape' })
+    expect(wrapper!.emitted('close')).toHaveLength(1)
   })
 
   it('calls nothing missing before ComfyUI listed its files', async () => {
@@ -682,7 +838,7 @@ describe('the style dialog', () => {
       'Ink portrait', 'tags', 'anime/model-a.safetensors', '32', '6.5', 'euler_ancestral', 'karras', '896', '1152', 'masterpiece', 'lowres',
     ])
     // At most as many LoRAs as the manager takes; one that is not in the folder is named.
-    expect(all('studio-style-lora').map((_, index) => [value(`studio-style-lora-${index}`), value(`studio-style-lora-${index}-strength`)])).toEqual([['style/ink.safetensors', '0.8'], ['gone-lora', '0.5']])
+    expect(all('studio-style-lora').map((_, index) => [value(`studio-style-lora-${index}`), value(`studio-style-lora-${index}-strength`)])).toEqual([['style/ink.safetensors', '0.8'], ['gone-lora (missing)', '0.5']])
     expect(get('studio-style-missing').text()).toContain('Missing: gone-lora is not in the folder loras of ComfyUI.')
     await get('studio-style-form').trigger('submit')
     await flushPromises()

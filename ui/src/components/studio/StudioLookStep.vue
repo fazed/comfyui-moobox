@@ -3,14 +3,16 @@
  * Step 1 of the Studio: the look of the character. Every field edits the look of the design through `setLook`, which
  * the store saves by itself. The tags are chips with suggestions from the tag catalog, when one is built. Roll fills
  * the parts that are not locked with a random choice, for ideas; the locks live here and are not stored.
+ * The name of the character is the name of the design, above the steps.
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import AppIcon from '../AppIcon.vue'
 import CharacterBase from '../CharacterBase.vue'
 import CharacterBuild from '../CharacterBuild.vue'
 import CharacterPalette from '../CharacterPalette.vue'
 import CharacterTextField from '../CharacterTextField.vue'
 import StudioLookLock from './StudioLookLock.vue'
+import StudioLookLoras from './StudioLookLoras.vue'
 import StudioLookStartDialog from './StudioLookStartDialog.vue'
 import StudioLookTags from './StudioLookTags.vue'
 import { CHARACTER_FIGURES, type CharacterBase as Base, type CharacterProportions } from '@/api/characters'
@@ -49,6 +51,23 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => (mounted = false))
 
+// --- The LoRA files of ComfyUI -------------------------------------------------
+
+/** ComfyUI was asked for its LoRA files: only then one can be called missing. */
+const lorasListed = ref(false)
+watch(
+  () => props.studio.comfy.value,
+  async (answers) => {
+    if (!answers || lorasListed.value) return
+    await props.studio.loadModels(['loras'])
+    lorasListed.value = true
+  },
+  { immediate: true },
+)
+
+/** How long a tag field may become: the body and the other tags go to the manager as one text. */
+const room = (other: string) => CHARACTER_MAX_TEXT - (other ? other.length + 2 : 0)
+
 // --- Colours, proportions, base and outfit -----------------------------------
 
 const BASES: Base[] = ['nude', ...BASE_LAYERS]
@@ -72,13 +91,13 @@ function wear(on: boolean): void {
 const starting = ref(false)
 
 const filled = (value: StudioLook) =>
-  [value.face, value.body, value.description, value.negative, value.outfit?.tags, value.outfit?.description].some((text) => text?.trim()) || Object.keys(value.proportions.measures).length > 0
+  [value.face, value.body, value.extra, ...value.loras.map((lora) => lora.name), value.description, value.negative, value.outfit?.tags, value.outfit?.description].some((text) => text?.trim()) || Object.keys(value.proportions.measures).length > 0
 
 async function startFrom(next: StudioLook, sorted: boolean): Promise<void> {
   starting.value = false
   if (filled(look.value) && !(await confirm({ title: t('studio.look.start.replaceTitle'), message: t('studio.look.start.replaceMessage'), confirmLabel: t('studio.look.start.replace') }))) return
   kept = null
-  props.studio.setLook({ ...next, name: next.name || look.value.name })
+  props.studio.setLook(next)
   if (!sorted) toasts.warning(t('characters.create.noCatalog'))
 }
 
@@ -179,15 +198,12 @@ const styleModel = computed(() => (style.value ? (style.value.models.model ?? Ob
       <p class="lm-hint mt-0">{{ t('studio.look.roll.hint') }}</p>
     </header>
 
-    <div class="flex max-w-[24rem] flex-col">
-      <label class="lm-label" for="studio-look-name">{{ t('characters.nameLabel') }}</label>
-      <input id="studio-look-name" class="lm-input phone:min-h-touch" autocomplete="off" spellcheck="false" :maxlength="CHARACTER_MAX_NAME" :value="look.name" data-testid="studio-look-name" @input="set({ name: ($event.target as HTMLInputElement).value })" />
-    </div>
-
     <div class="grid grid-cols-2 gap-4 phone:grid-cols-1">
       <StudioLookTags id="studio-look-face" :label="t('characters.field.face')" :hint="t('characters.field.face.hint')" :value="look.face" :max="CHARACTER_MAX_TEXT" :suggest="catalog" category="all" :format="format" @update="set({ face: $event })" />
-      <StudioLookTags id="studio-look-body" :label="t('characters.field.body')" :hint="t('characters.field.body.hint')" :value="look.body" :max="CHARACTER_MAX_TEXT" :suggest="catalog" group="appearance" :format="format" @update="set({ body: $event })" />
+      <StudioLookTags id="studio-look-body" :label="t('characters.field.body')" :hint="t('characters.field.body.hint')" :value="look.body" :max="room(look.extra)" :suggest="catalog" group="appearance" :format="format" @update="set({ body: $event })" />
+      <StudioLookTags id="studio-look-extra" class="col-span-full" :label="t('studio.look.extra')" :hint="t('studio.look.extra.hint')" :value="look.extra" :max="room(look.body)" :suggest="catalog" category="all" :format="format" @update="set({ extra: $event })" />
     </div>
+    <p class="lm-hint -mt-3" data-testid="studio-look-weight-hint">{{ t('studio.look.tags.weightUse') }}</p>
     <p v-if="!catalog" class="lm-hint -mt-3" data-testid="studio-look-no-catalog">{{ t('studio.look.tags.noCatalog') }}</p>
 
     <div class="flex flex-col gap-2">
@@ -241,6 +257,16 @@ const styleModel = computed(() => (style.value ? (style.value.models.model ?? Ob
       <CharacterTextField id="studio-look-negative" :label="t('characters.field.negative')" :hint="t('characters.field.negative.hint')" :value="look.negative" :rows="2" :max="CHARACTER_MAX_TEXT" @input="set({ negative: $event })" />
     </div>
 
+    <StudioLookLoras
+      :loras="look.loras"
+      :of-style="style?.loras ?? []"
+      :max="studio.engines.value?.limits.loras ?? 0"
+      :files="studio.models.value.loras ?? []"
+      :ready="lorasListed"
+      :offline="studio.comfy.value === false"
+      @update="set({ loras: $event })"
+    />
+
     <section class="flex min-w-0 flex-col gap-2" aria-labelledby="studio-look-style-title" data-testid="studio-look-style">
       <h3 id="studio-look-style-title" class="lm-overline">{{ t('studio.look.style') }}</h3>
       <div class="flex flex-wrap items-center gap-3 rounded-md bg-sunken p-3 hairline border-border">
@@ -258,6 +284,6 @@ const styleModel = computed(() => (style.value ? (style.value.models.model ?? Ob
       <button type="button" class="lm-btn lm-btn--primary phone:min-h-touch" @click="studio.setStep('drafts')">{{ t('studio.look.next') }}<AppIcon name="chevronRight" :size="16" /></button>
     </div>
 
-    <StudioLookStartDialog v-if="starting" @close="starting = false" @use="startFrom" />
+    <StudioLookStartDialog v-if="starting" :loras="studio.models.value.loras" @close="starting = false" @use="startFrom" />
   </section>
 </template>

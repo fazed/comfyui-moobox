@@ -7,6 +7,7 @@
 
 import type {
   DestinationParams,
+  LibraryPrefix,
   ModelPrefix,
   QueueItem,
   UpdateCandidate,
@@ -320,7 +321,7 @@ export function destinationForFile(filePath: string | null | undefined, roots: s
 }
 
 /** Library route that opens the current file's drawer. */
-export function libraryLink(prefix: ModelPrefix, filePath: string): { path: string; query: { open: string } } {
+export function libraryLink(prefix: LibraryPrefix, filePath: string): { path: string; query: { open: string } } {
   return { path: `/${prefix}`, query: { open: filePath.replace(/\\/g, '/') } }
 }
 

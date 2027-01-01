@@ -143,8 +143,8 @@ export function wordFor(hex: string): string {
 }
 
 /**
- * The tags with the colour word of a part replaced, as written otherwise: `red scarf` becomes `mustard scarf`. A part
- * the tags do not name with a colour stays as it is.
+ * The tags with the colour word of a part replaced, as written otherwise: `red scarf` becomes `mustard scarf` and
+ * `(red scarf:1.2)` becomes `(mustard scarf:1.2)`. A part the tags do not name with a colour stays as it is.
  */
 export function withColourWord(tags: string, part: string, word: string): string {
   return tags
@@ -153,7 +153,8 @@ export function withColourWord(tags: string, part: string, word: string): string
       const colour = /[,\n\r]/.test(piece) ? null : colourOf(piece)
       if (!colour || colour.part !== part || colour.word === word) return piece
       const spaced = piece.includes('_') ? colour.word.replace(/ /g, '_') : colour.word
-      const at = piece.toLowerCase().indexOf(spaced)
+      // The word itself, not the same letters inside another one: `tired red hair`.
+      const at = piece.toLowerCase().search(new RegExp(`(?<![a-z])${spaced}(?![a-z])`))
       return at < 0 ? piece : piece.slice(0, at) + (piece.includes('_') ? word.replace(/ /g, '_') : word) + piece.slice(at + spaced.length)
     })
     .join('')

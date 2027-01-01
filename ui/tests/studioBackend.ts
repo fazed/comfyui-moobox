@@ -20,6 +20,8 @@ export const ENGINES: StudioEngines = {
   views: ['front', 'threequarter', 'side', 'back'].map((id) => ({ id, label: id, size: 'body' })).concat(['face', 'smile', 'laugh', 'angry', 'sad', 'surprised'].map((id) => ({ id, label: id, size: 'face' }))),
   sizes: { body: [832, 1216], face: [1024, 1024], scene: [1216, 832] },
   limits: { loras: 8, references: 3 },
+  samplers: ['euler', 'euler_ancestral', 'dpmpp_2m'],
+  schedulers: ['normal', 'simple', 'karras', 'bong_tangent'],
 }
 
 export const style = (id: string, family: string, name = id): StudioStyle => ({

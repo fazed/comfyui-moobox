@@ -21,7 +21,7 @@ def register_studio(routes: web.RouteTableDef, context) -> None:
     @routes.get("/lm/studio/engines")
     @answers
     async def engines(request: web.Request) -> web.Response:
-        return success(**studioflow.catalog())
+        return success(**studioflow.catalog(context.sampling and context.sampling()))
 
     def filled(body: dict) -> dict:
         try:

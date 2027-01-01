@@ -16,7 +16,7 @@ import { charactersApi, type Character, type CharacterImageRole } from '@/api/ch
 import { comfyApi, comfySocket, type ComfyEvent, type ComfyImage } from '@/api/comfy'
 import { plainFetch } from '@/api/http'
 import { errorCode } from '@/api/stacks'
-import { studioApi, studioPictureUrl, type StudioDesign, type StudioEngines, type StudioLookText, type StudioPicture, type StudioPromptBody, type StudioStyle, type StudioTaskBody, type StyleFields } from '@/api/studio'
+import { studioApi, studioPictureUrl, type StudioDesign, type StudioEngines, type StudioPicture, type StudioPromptBody, type StudioStyle, type StudioTaskBody, type StyleFields } from '@/api/studio'
 import { useCharacterBuild } from './useCharacterBuild'
 import { useToasts } from './useFeedback'
 import { blockFonts } from '@/utils/designBlocks'
@@ -24,10 +24,11 @@ import { designBlock } from '@/utils/designSheet'
 import { embedOnScreen, onEmbedScreenChange } from '@/utils/embed'
 import { canvasBlob, cutFigure, drawDesignSheet, drawSheet, loadPixels, type SheetView } from '@/utils/sheet'
 import {
-  blankState, characterFields, drawingFor, failedJob, jobAt, lookText, missingViews, pictureKind, pictureOf, QUICK, randomSeed, savedPictures, sheetOf, sheetSubject, SOURCE, sourceOf,
+  blankState, characterFields, drawingFor, drawnLoras, failedJob, jobAt, lookText, missingViews, newEntries, pictureKind, pictureOf, QUICK, randomSeed, savedPictures, sheetOf, sheetSubject, SOURCE, sourceOf,
   STUDIO_CLIENT_KEY, STUDIO_LAST_ENGINE_KEY, STUDIO_LAST_STYLE_KEY, studioState, unusedPictures, viewIds, withDress, withJob, withLook, withoutJob, withoutSheet, withResult, withSheet,
-  withView, type StudioJob, type StudioJobKind, type StudioLook, type StudioSheet, type StudioState, type StudioStep,
+  withView, type StudioJob, type StudioJobKind, type StudioLook, type StudioLookWords, type StudioLora, type StudioSheet, type StudioState, type StudioStep,
 } from '@/utils/studio'
+import { storedEntry } from '@/utils/stacks'
 import { t } from '@/i18n'
 
 /** A change is saved this long after the last one. */
@@ -132,10 +133,13 @@ export function useStudio() {
     if (design.value?.id === answer.id) design.value = { ...design.value, ...Object.fromEntries(keys.map((key) => [key, answer[key]])) }
   }
 
+  /** The name of the design and its character; while the field is empty it is the last one that was saved. */
+  const named = () => name.value.trim() || sent.name
+
   async function save(): Promise<void> {
     const current = design.value
     if (!current) return
-    const now = { name: name.value.trim() || sent.name, picked: picked.value, character: character.value, state: state.value }
+    const now = { name: named(), picked: picked.value, character: character.value, state: state.value }
     const body = Object.fromEntries((Object.keys(now) as (keyof typeof now)[]).filter((key) => now[key] !== sent[key]).map((key) => [key, now[key]]))
     if (!Object.keys(body).length) return
     saving.value = true
@@ -386,13 +390,16 @@ export function useStudio() {
     }
   }
 
-  function bodyOf(with_: StudioStyle, id: string, task: StudioTaskBody, look: StudioLookText, references: string[], seed: number, batch?: number): StudioPromptBody {
+  function bodyOf(with_: StudioStyle, id: string, task: StudioTaskBody, look: StudioLookWords, references: string[], seed: number, batch?: number, loras: StudioLora[] = []): StudioPromptBody {
     const { id: _id, created: _created, modified: _modified, name: _name, ...fields } = with_
-    return { style: fields, look, task, seed, batch, references: references.map((picture) => ({ design: id, picture })) }
+    return { style: { ...fields, loras: drawnLoras(fields.loras, loras) }, look: { ...look, name: named() }, task, seed, batch, references: references.map((picture) => ({ design: id, picture })) }
   }
 
-  /** Put one picture in the queue. Answers false when it was not queued; the reason was shown. */
-  async function send(kind: StudioJobKind, sheetId: string, slot: string, task: StudioTaskBody, look: StudioLookText, references: string[], extra: Record<string, unknown> = {}, batch?: number): Promise<boolean> {
+  /**
+   * Put one picture in the queue. Answers false when it was not queued; the reason was shown. `loras` are those of the
+   * character, for a picture by the model of the drafts only: the edit model is of another family.
+   */
+  async function send(kind: StudioJobKind, sheetId: string, slot: string, task: StudioTaskBody, look: StudioLookWords, references: string[], extra: Record<string, unknown> = {}, batch?: number, loras: StudioLora[] = []): Promise<boolean> {
     const current = design.value
     const with_ = task.kind === 'draft' ? style.value : engine.value
     if (!current) return false
@@ -402,7 +409,7 @@ export function useStudio() {
     }
     const seed = randomSeed()
     try {
-      const prompt = await studioApi.prompt(bodyOf(with_, current.id, task, look, references, seed, batch))
+      const prompt = await studioApi.prompt(bodyOf(with_, current.id, task, look, references, seed, batch, loras))
       // ComfyUI tells only who listens that a job started: the page listens before the job is in the queue.
       listen(true)
       const id = await comfyApi.queue(prompt.prompt, client)
@@ -447,7 +454,7 @@ export function useStudio() {
       return false
     }
     try {
-      await studioApi.openWorkflow({ ...bodyOf(engine.value, design.value.id, drawing.task, drawing.look, [drawing.reference], randomSeed()), name: `${name.value} - ${slot === SOURCE ? entry.kind : slot}` })
+      await studioApi.openWorkflow({ ...bodyOf(engine.value, design.value.id, drawing.task, drawing.look, [drawing.reference], randomSeed()), name: `${named()} - ${slot === SOURCE ? entry.kind : slot}` })
       toasts.push(t('studio.open.sent'), 'success')
       return true
     } catch (err) {
@@ -477,11 +484,11 @@ export function useStudio() {
     const active = jobAt(state.value, sheetId, QUICK)
     if (!entry || (active && !active.failed)) return Promise.resolve(false)
     const look = entry.kind === 'base' ? { ...state.value.look, outfit: null } : state.value.look
-    return send('source', sheetId, QUICK, { kind: 'draft', sheet: true }, lookText(look, entry.kind === 'dress' ? entry.wear.trim() : undefined), [])
+    return send('source', sheetId, QUICK, { kind: 'draft', sheet: true }, lookText(look, entry.kind === 'dress' ? entry.wear.trim() : undefined), [], {}, undefined, look.loras)
   }
 
   /** Drafts of a look: `count` pictures in one job. The look goes along with each, so its tags can be taken again. */
-  const drawDrafts = (look: StudioLook = state.value.look, count = 4) => send('draft', '', `draft:${Date.now()}`, { kind: 'draft' }, lookText(look), [], { look }, count)
+  const drawDrafts = (look: StudioLook = state.value.look, count = 4) => send('draft', '', `draft:${Date.now()}`, { kind: 'draft' }, lookText(look), [], { look }, count, look.loras)
 
   /** A draft with one thing changed, made by the edit model from that draft. */
   const alterDraft = (picture: string, sentence: string) =>
@@ -503,10 +510,7 @@ export function useStudio() {
   }
 
   /** Take the look a draft was drawn with. */
-  function useLook(picture: StudioPicture): void {
-    const look = studioState({ look: picture.note.look }).look
-    setLook({ ...look, name: state.value.look.name })
-  }
+  const useLook = (picture: StudioPicture): void => setLook(studioState({ look: picture.note.look }).look)
 
   /** A sheet of the base dressed in something else; its first picture is drawn at once. */
   async function dress(title: string, wear: string): Promise<void> {
@@ -613,7 +617,9 @@ export function useStudio() {
    * Save a sheet to the character of the design, which is made first when there is none (**Save character**), or as a
    * new outfit of it for a dress sheet (**Save as outfit**). The reference sheet goes first with the role Sheet, so
    * Character Image gives it to a workflow; the views follow, and the design sheet when it has blocks. The base sheet
-   * goes in without an outfit: that is what "No outfit" gives.
+   * goes in without an outfit: that is what "No outfit" gives. A new character has the name of the design: a `title`
+   * that differs renames the design with it. The LoRAs of the look the character does not have yet are added last, so a
+   * refused one costs no picture.
    */
   async function saveCharacter(sheetId: string, title = ''): Promise<Character | null> {
     const current = design.value
@@ -632,7 +638,8 @@ export function useStudio() {
       let target = character.value ? await charactersApi.get(character.value).catch(() => null) : null
       let outfit = entry.kind === 'base' ? '' : entry.saved
       if (!target) {
-        target = await charactersApi.create(characterFields(look, title.trim() || look.name.trim() || name.value))
+        target = await charactersApi.create(characterFields(look, title.trim() || named()))
+        if (title.trim() && title.trim() !== named()) rename(title.trim())
         if (entry.kind === 'outfit') outfit = target.outfits[0]?.id ?? ''
         else outfit = ''
       }
@@ -658,6 +665,14 @@ export function useStudio() {
       const first = placed.map(({ id, role }) => ({ id, role, outfit, nsfw_level: target!.images.find((image) => image.id === id)?.nsfw_level ?? 0 }))
       const rest = target.images.filter((image) => !placed.some((entry) => entry.id === image.id)).map(({ id, role, outfit: worn, nsfw_level }) => ({ id, role, outfit: worn, nsfw_level }))
       target = await charactersApi.update(target.id, { revision: target.revision, images: [...first, ...rest], design: current.id })
+      const loras = newEntries(look.loras, target.loras)
+      if (loras.length) {
+        try {
+          target = await charactersApi.update(target.id, { revision: target.revision, loras: [...target.loras.map(storedEntry), ...loras] })
+        } catch (err) {
+          problems.push(t('studio.save.lorasFailed', { error: message(err) }))
+        }
+      }
       character.value = target.id
       change(withSheet(state.value, sheetId, (known) => ({ ...known, saved: outfit })), true)
       await flush()

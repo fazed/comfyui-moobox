@@ -72,7 +72,9 @@ async function startFrom(id: string): Promise<void> {
     if (from.design && !asked && (await studioApi.get(from.design).catch(() => null))) return void (await go(from.design))
     const outfit = from.outfits.some((entry) => entry.id === queryParam(route.query.outfit)) ? queryParam(route.query.outfit) : ''
     const image = asked || from.images.find((entry) => entry.role === 'full_body' && entry.outfit === outfit)?.id || ''
-    const made = await studio.create(from.name, blankState(lookOfCharacter(from, outfit), image ? 'sheet' : 'drafts', outfit), { character: from.id, ...(image ? { image } : {}) })
+    // The LoRAs of the character by the names ComfyUI has for them.
+    if (from.loras.length && comfy.value) await studio.loadModels(['loras'])
+    const made = await studio.create(from.name, blankState(lookOfCharacter(from, outfit, studio.models.value.loras), image ? 'sheet' : 'drafts', outfit), { character: from.id, ...(image ? { image } : {}) })
     if (!made) return void (await go(''))
     // The character remembers its design, for Continue in the Studio.
     await charactersApi.update(from.id, { revision: from.revision, design: made }).catch(() => undefined)
@@ -196,8 +198,10 @@ async function clean(entry: StudioSummary): Promise<void> {
       <template v-else>
         <div class="flex flex-wrap items-center gap-2">
           <RouterLink :to="{ name: 'studio' }" class="lm-btn lm-btn--sm phone:min-h-touch" data-testid="studio-all"><AppIcon name="chevronLeft" :size="14" />{{ t('studio.all') }}</RouterLink>
-          <label class="sr-only" for="studio-name">{{ t('studio.name') }}</label>
-          <input id="studio-name" class="lm-input min-w-[10rem] flex-1 text-base font-medium" :value="name" :maxlength="CHARACTER_MAX_NAME" data-testid="studio-name" @input="studio.rename(($event.target as HTMLInputElement).value)" />
+          <div class="flex min-w-[14rem] flex-1 items-center gap-2 phone:basis-full">
+            <label class="flex-none text-sm text-muted" for="studio-name">{{ t('studio.name') }}</label>
+            <input id="studio-name" class="lm-input min-w-0 flex-1 text-base font-medium phone:min-h-touch" autocomplete="off" spellcheck="false" :title="t('studio.nameHint')" :placeholder="design.name" :value="name" :maxlength="CHARACTER_MAX_NAME" data-testid="studio-name" @input="studio.rename(($event.target as HTMLInputElement).value)" />
+          </div>
           <span class="text-xs text-muted tabular-nums" role="status" aria-live="polite" data-testid="studio-status">
             {{ saving ? t('characters.saving') : waiting ? t('studio.waiting', { count: waiting }) : t('studio.size', { count: design.pictures.length, size: formatBytes(design.size) }) }}
           </span>

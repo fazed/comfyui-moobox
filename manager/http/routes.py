@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -101,6 +102,8 @@ class Context:
     characters: CharacterService
     studio: StudioService
     background: asyncio.Task | None = None
+    # The samplers and schedulers of the ComfyUI this runs in; None without one.
+    sampling: Callable[[], dict] | None = None
 
 
 def file_response(path: str, cache: str) -> web.FileResponse:
