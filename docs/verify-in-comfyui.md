@@ -313,6 +313,12 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] **Copy from Preset Stack** adds only the LoRAs that are not in the list yet. **Duplicate** copies the images too.
 - [ ] **Delete** then **Undo**; with trash days set, delete, restart and restore from Recently deleted.
 - [ ] Inside ComfyUI (overlay and sidebar panel): the page fits, and dropping an image adds it to the character and does not load a workflow on the canvas.
+- [ ] **Character** node, in Nodes 2.0 and the classic view: Choose lists the covers, pick one, change the outfit, run with `character` connected to
+      Anima Prompt or Illustrious Tags and to Prompt Encode. The tags stand once in the prompt, the negative tags are in the negative.
+- [ ] Ctrl+Z after an outfit change brings back the outfit and keeps an earlier move of the node. A copy of the node changes on its own.
+- [ ] Edit the character in MooBox LM and reload the workflow: **changed in library** shows and the run is the same until **Refresh**.
+- [ ] `LORA_STACK` into a LoRA loader applies the LoRAs of the character and gives their trigger words.
+- [ ] With `MOOBOX_MANAGER=0` the node says that the saved copy is used, the outfit can be changed and the workflow runs.
 
 ## Known limits to expect
 

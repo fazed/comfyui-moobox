@@ -7,6 +7,7 @@ from collections import Counter, deque
 from datetime import datetime
 
 from .logic import anima_to_illustrious, filter_words, format_tags, join_prompt, merge_words, order_anima, order_illustrious, read_state, stack_entries
+from .manager.core.charactertext import added_negative, chosen_text, joined_tags, saved_character, sentences
 
 # Reads the API prompt graph to describe how an image was made, and plans file names for MooBox Save Image.
 # Nothing here imports ComfyUI, so it runs in the tests as is.
@@ -44,19 +45,33 @@ def concatenate(graph, inputs, index):
     return None if None in parts else parts[0].join(parts[1:])
 
 
+# Outputs character, LORA_STACK and the texts of the character.
+def character_texts(graph, inputs, index):
+    character = chosen_text(saved_character(graph.value(inputs.get("character_data", ""))))
+    return (character, None, character["tags"], character["face_tags"], character["description"], character["negative"])[index]
+
+
+# The character on the optional socket of a prompt node: empty when nothing is connected, None when it cannot be worked out.
+def connected_character(graph, inputs) -> dict | None:
+    value = graph.value(inputs.get("character", {}))
+    return value if isinstance(value, dict) else None
+
+
 def tag_text_prompt(graph, inputs, index):
-    tags, natural = graph.text(inputs.get("tags", "")), graph.text(inputs.get("natural_text", ""))
-    if tags is None or natural is None:
+    tags, natural, character = graph.text(inputs.get("tags", "")), graph.text(inputs.get("natural_text", "")), connected_character(graph, inputs)
+    if tags is None or natural is None or character is None:
         return None
+    if character:
+        tags, natural = joined_tags(character["tags"], tags), sentences(character["description"], natural)
     parts = (format_tags(tags), natural.strip())
     return (join_prompt(*(parts if inputs.get("order") != "text first" else parts[::-1])), *parts)[index]
 
 
 def illustrious_tags(graph, inputs, index):
-    tags, words = graph.text(inputs.get("tags", "")), graph.text(inputs.get("trigger_words", ""))
-    if tags is None or words is None:
+    tags, words, character = graph.text(inputs.get("tags", "")), graph.text(inputs.get("trigger_words", "")), connected_character(graph, inputs)
+    if tags is None or words is None or character is None:
         return None
-    text = join_prompt(tags, words)
+    text = joined_tags(character["tags"], tags, words) if character else join_prompt(tags, words)
     if inputs.get("sort") is False:
         return format_tags(text)
     return order_illustrious(text, graph.categories, inputs.get("quality_tags") != "end", inputs.get("unknown_tags") == "after series", inputs.get("artist_tags") == "after general")
@@ -64,12 +79,17 @@ def illustrious_tags(graph, inputs, index):
 
 def anima_prompt(graph, inputs, index):
     tags, words, natural = (graph.text(inputs.get(name, "")) for name in ("tags", "trigger_words", "natural_text"))
-    if tags is None:
+    character = connected_character(graph, inputs)
+    if tags is None or character is None:
         return None
     options = graph.categories, inputs.get("unknown_tags") == "after series", inputs.get("sort") is not False
     if index == 1:
-        return order_anima(tags, *options)
-    return None if words is None or natural is None else join_prompt(order_anima(join_prompt(tags, words), *options), natural)
+        return order_anima(joined_tags(character["tags"], tags) if character else tags, *options)
+    if words is None or natural is None:
+        return None
+    if character:
+        return join_prompt(order_anima(joined_tags(character["tags"], tags, words), *options), sentences(character["description"], natural))
+    return join_prompt(order_anima(join_prompt(tags, words), *options), natural)
 
 
 def illustrious_from_anima(graph, inputs, index):
@@ -109,10 +129,15 @@ def lm_prompt(graph, inputs, index=0):
     return None if None in parts else ", ".join(part for part in parts if part)
 
 
-# Outputs positive, negative and prompt; a zeroed-out negative has no text.
+# Outputs positive, negative and prompt; a zeroed-out negative has no text. A connected character only adds to the negative.
 def prompt_encode(graph, inputs, index):
     if index == 1:
-        return "" if graph.value(inputs.get("negative_mode")) == "zero out" else graph.text(inputs.get("negative_text", ""))
+        if graph.value(inputs.get("negative_mode")) == "zero out":
+            return ""
+        negative, character = graph.text(inputs.get("negative_text", "")), connected_character(graph, inputs)
+        if negative is None or character is None:
+            return None
+        return added_negative(negative, character["negative"]) if character else negative
     text, words = graph.text(inputs.get("text", "")), graph.text(inputs.get("trigger_words", ""))
     return None if text is None or words is None else join_prompt(text, words)
 
@@ -121,6 +146,7 @@ def prompt_encode(graph, inputs, index):
 VALUE_NODES = {
     "StringConcatenate": concatenate,
     "MooBoxSeeds": seeds,
+    "MooBoxCharacter": character_texts,
     "MooBoxTagPrompt": lambda graph, inputs, index: None if (tags := graph.text(inputs.get("tags", ""))) is None else format_tags(tags),
     "MooBoxTagTextPrompt": tag_text_prompt,
     "MooBoxIllustriousTags": illustrious_tags,
@@ -136,27 +162,36 @@ VALUE_NODES = {
 ENCODERS = {"Prompt (LoraManager)": lm_prompt, "MooBoxPromptEncode": prompt_encode}
 
 
-# The loaders apply the whole LORA_STACK they get, then their own list.
+def active_loras(entries: list) -> list:
+    return [(entry.get("name"), entry.get("strength", 1)) for entry in entries if entry.get("active", True)]
+
+
+# The loaders apply the LORA_STACK they get, then their own list. A loader with a family leaves out the rows of other families, which cannot be seen here
+# without the files: those are counted too.
 def loader_loras(graph, inputs):
-    own = [(entry.get("name"), entry.get("strength", 1)) for entry in lora_entries(graph.value(inputs.get("loras", "[]"))) if entry.get("active", True)]
-    return stack_contents(graph, inputs.get("lora_stack")) + own
+    return stack_contents(graph, inputs.get("lora_stack")) + active_loras(lora_entries(graph.value(inputs.get("loras", "[]"))))
 
 
-# The rows a LORA_STACK link carries; Load LoRA Stack passes its incoming stack on before its own entries.
+# The rows a LORA_STACK link carries; Load LoRA Stack and Character pass their incoming stack on before their own entries.
 def stack_contents(graph, link) -> list:
     node = graph.node(link)
-    if node is not None and node.get("class_type") == "MooBoxLoraStackLoader":
+    if node is not None and node.get("class_type") in ("MooBoxLoraStackLoader", "MooBoxCharacter"):
         return stack_contents(graph, node["inputs"].get("lora_stack")) + graph.node_loras(node)
     return graph.node_loras(node)
 
 
 # Load LoRA Stack applies only the entries of its saved snapshot; its lora_stack input is passed on, not applied.
 def stack_loras(graph, inputs):
-    return [(entry.get("name"), entry.get("strength", 1)) for entry in stack_entries(graph.value(inputs.get("stack", "{}")) or {}) if entry.get("active", True)]
+    return active_loras(stack_entries(graph.value(inputs.get("stack", "{}")) or {}))
 
 
-# Nodes that apply several LoRAs: (graph, inputs) -> [(name, strength)].
-LORA_NODES = {"MooBoxLoraLoader": loader_loras, "MooBoxLoraTriggers": loader_loras, "MooBoxLoraStackLoader": stack_loras, "Lora Loader (LoraManager)": loader_loras, "Lora Stacker (LoraManager)": loader_loras}
+# Character has no model to apply its LoRAs to, so it is never on a model chain: they count only through the loader that gets its LORA_STACK.
+def character_loras(graph, inputs):
+    return active_loras(saved_character(graph.value(inputs.get("character_data", "")))["loras"])
+
+
+# Nodes that apply or hand on several LoRAs: (graph, inputs) -> [(name, strength)].
+LORA_NODES = {"MooBoxLoraLoader": loader_loras, "MooBoxLoraTriggers": loader_loras, "MooBoxLoraStackLoader": stack_loras, "MooBoxCharacter": character_loras, "Lora Loader (LoraManager)": loader_loras, "Lora Stacker (LoraManager)": loader_loras}
 
 
 class Graph:

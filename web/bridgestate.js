@@ -1,9 +1,11 @@
 // Pure logic of the bridge to MooBox LM; bridge.js does the ComfyUI side.
+import { promptTexts, readCharacter } from "./characterstate.js";
 
 const MODEL_FILE = /\.(safetensors|sft|ckpt|pt|pt2|pth|bin|pkl|gguf)$/i;
 const MARKER_ROLES = { prompt: "send_prompt_target" };
 const EMBEDDING = /(?<=^|[\s,(])embedding:([^\s,):]+)/g;
 const NAME_LIMIT = 256;
+const CHARACTER_STACK_OUTPUT = 1;
 
 // Model combos, every combo and the text inputs (multiline or a tag field) of a node class, in definition order.
 export function classFacts(nodeData) {
@@ -28,6 +30,9 @@ export function socketLinked(node, name) {
   return node.inputs?.some((input) => input.widget?.name === name && input.link != null) || false;
 }
 
+// Widgets whose saved value is no text a user typed: a send would overwrite the whole character.
+const DATA_WIDGETS = new Set(["character_data"]);
+
 const widgetOf = (node, name) => node.widgets?.find((widget) => widget.name === name);
 
 // The widget inject_text writes: the class's first multiline input, else for a node marked as prompt target its first string widget that is no combo.
@@ -37,7 +42,7 @@ export function promptWidget(node, facts = NO_FACTS) {
     if (widget) return { widget, byClass: true };
   }
   if (node.properties?.moobox_send !== "prompt") return null;
-  const widget = node.widgets?.find((item) => typeof item.value === "string" && !facts.all_combos.includes(item.name) && item.options?.values == null);
+  const widget = node.widgets?.find((item) => typeof item.value === "string" && !DATA_WIDGETS.has(item.name) && !facts.all_combos.includes(item.name) && item.options?.values == null);
   return widget ? { widget, byClass: false } : null;
 }
 
@@ -129,8 +134,19 @@ export function usageBody(promptId, prompt) {
   const add = (list, value) => {
     if (typeof value === "string" && value && lists[list].length < NAME_LIMIT && !lists[list].includes(value)) lists[list].push(value);
   };
-  for (const node of Object.values(prompt)) {
+  const addEmbeddings = (text) => { for (const match of text.matchAll(EMBEDDING)) add("embeddings", match[1]); };
+  // The outputs of each node that an input of another node is linked to, as "<node id>:<output index>".
+  const linked = new Set(Object.values(prompt).flatMap((node) => Object.values(node?.inputs ?? {})).filter((value) => Array.isArray(value) && value.length === 2).map((link) => link.join(":")));
+  for (const [id, node] of Object.entries(prompt)) {
     const inputs = node?.inputs ?? {};
+    if (node?.class_type === "MooBoxCharacter") {
+      const character = readCharacter(inputs.character_data);
+      // The character can be connected for its texts alone; its LoRAs are used only through its LORA_STACK output.
+      if (linked.has(`${id}:${CHARACTER_STACK_OUTPUT}`)) for (const entry of character.loras) if (entry.active !== false) add("loras", entry.name);
+      // Its JSON also holds the outfits that are not worn, so only the texts of the choice are searched.
+      promptTexts(character).forEach(addEmbeddings);
+      continue;
+    }
     if (node?.class_type === "MooBoxLoraLoader" || node?.class_type === "MooBoxLoraTriggers") {
       try {
         for (const entry of JSON.parse(inputs.loras)) if (entry?.active !== false) add("loras", entry?.name);
@@ -147,7 +163,7 @@ export function usageBody(promptId, prompt) {
     for (const name of ["vae_name", "clip_name", "clip_name1", "clip_name2", "clip_name3", "clip_name4", "control_net_name"]) add("other", inputs[name]);
     if (node?.class_type === "UpscaleModelLoader") add("other", inputs.model_name);
     for (const value of Object.values(inputs)) {
-      if (typeof value === "string") for (const match of value.matchAll(EMBEDDING)) add("embeddings", match[1]);
+      if (typeof value === "string") addEmbeddings(value);
     }
   }
   return { run_id: promptId, ...lists };

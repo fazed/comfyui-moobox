@@ -12,6 +12,12 @@ export class Element {
     this.tagName = tag;
     this.ownerDocument = document;
   }
+  classList = {
+    contains: (name) => (this.className ?? '').split(' ').includes(name),
+    add: (...names) => { this.className = [...new Set([...(this.className ?? '').split(' ').filter(Boolean), ...names])].join(' '); },
+    remove: (...names) => { this.className = (this.className ?? '').split(' ').filter((name) => name && !names.includes(name)).join(' '); },
+    toggle: (name, force = !this.classList.contains(name)) => { this.classList[force ? 'add' : 'remove'](name); return force; },
+  };
   get isConnected() { return this === this.ownerDocument?.body || Boolean(this.parentNode?.isConnected); }
   adopt(children) {
     return children.map((item) => {
@@ -33,6 +39,10 @@ export class Element {
   remove() { this.parentNode?.drop(this); }
   contains(other) { return all(this).includes(other); }
   setAttribute(name, value) { this.attributes[name] = String(value); }
+  getAttribute(name) { return this.attributes[name] ?? null; }
+  matches() { return false; }
+  querySelectorAll() { return all(this).filter((item) => item.dataset.focus); }
+  click() { this.dispatch('click', { stopPropagation() {} }); }
   addEventListener(type, listener, options) { this.listeners.push({ type, listener, options }); }
   removeEventListener(type, listener) { this.listeners = this.listeners.filter((item) => item.type !== type || item.listener !== listener); }
   dispatch(type, event = {}) { for (const item of [...this.listeners]) if (item.type === type) item.listener({ target: this, currentTarget: this, ...event }); }

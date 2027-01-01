@@ -246,6 +246,28 @@ it or at line edges; tags, order and line breaks are untouched); switch this off
 setting *Tidy extra spaces*. The Tag Prompt field already formats itself.
 The tag list is loaded the first time you type in such a field, not on page load.
 
+- **Character (MooBox)**: puts a character of MooBox LM in the workflow. **Choose** lists the characters with their cover and
+  copies the picked one into the node: its tags, outfits, description, negative tags and LoRAs, never the images themselves. The node runs from that
+  copy, so an old workflow gives the same result after you edited the character, and it also works with `MOOBOX_MANAGER=0`.
+  **Outfit** changes the outfit at any time, also without the manager; *No outfit* leaves it out. **changed in library**,
+  **not in library** and **missing** mean the same as on Load LoRA Stack. **Refresh from MooBox LM** takes over the changes and keeps your
+  outfit; when that outfit is gone the default one is chosen and the node says so. **Edit** opens the character in MooBox LM.
+  A cover rated above your blur setting is blurred.
+  Outputs: `character` (all texts in one wire, for the nodes below), `LORA_STACK`, `tags` (face, body and outfit), `face_tags` (face and
+  hair only, for a face detailer), `description` and `negative`. The text outputs are for other nodes. The node loads no LoRA itself: connect
+  `LORA_STACK` to the `lora_stack` input of a LoRA loader, which also gives the trigger words. A connected `lora_stack` comes first and is passed on.
+  Connect `character` to the prompt node **and** to Prompt Encode: the prompt node adds the tags and the description, Prompt Encode adds only the
+  negative tags, so nothing is added twice.
+  | Node with a `character` input | What it takes |
+  | --- | --- |
+  | Illustrious Tags | the tags, sorted with the rest |
+  | Anima Prompt | the tags, and the description in front of `natural_text` |
+  | Tag + Text Prompt | the tags, and the description in front of `natural_text` |
+  | Prompt Encode | the negative tags that `negative_text` does not hold yet, after it, with `negative_mode` *text* |
+
+  The tags of the character go before those of the node. A tag that is already there is left out further on, also when it is
+  written with underscores or another weight: with `(long hair:1.2)` in the character, `long_hair` in the node is dropped. With `sort` on, the
+  result is then sorted as usual. The `tags` output of Anima Prompt holds the character too.
 - **Tag Prompt (MooBox)**: type in the input field at the top, pick a suggestion
   (or press Enter for your own text) and the tag is added. The text field below stays
   freely editable and formats itself when you leave it: comma + space, no double spaces,

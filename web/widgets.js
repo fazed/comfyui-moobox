@@ -161,7 +161,7 @@ export async function json(path, options) {
   return response.json();
 }
 
-// The manager's content settings and the NSFW levels of one library ("loras" or "checkpoints"), read once per page
+// The manager's content settings and the NSFW levels of one library ("loras", "checkpoints", ...), read once per page
 // and again when a list or picker opens. Without a reachable manager or a level nothing is hidden or blurred.
 const NO_CONTENT = { policy: nsfwPolicy(), levels: new Map() };
 const contents = new Map();
@@ -176,7 +176,8 @@ export function readContent(library, fresh = false) {
   const entry = { value: known?.value };
   entry.request = managerAvailable().then(async (found) => {
     if (!found) return NO_CONTENT;
-    const [settings, levels] = await Promise.all([json("/lm/settings"),
+    // The list of characters holds the level of each cover itself.
+    const [settings, levels] = await Promise.all([json("/lm/settings"), library === "characters" ? {} :
       json(library === "loras" ? "/lm/loras/folder-index" : `/lm/${library}/relative-paths?search=&limit=500&include_model_name=true`)]);
     return { policy: nsfwPolicy(settings.settings), levels: nsfwLevels(levels.root ? indexItems(levels.root) : levels.items) };
   }).catch(() => NO_CONTENT).then((value) => (entry.value = value));
