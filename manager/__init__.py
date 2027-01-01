@@ -140,6 +140,12 @@ def install(prompt_server, get_user_dir: Callable[[], str], folders: Callable[[s
 _installed: Context | None = None
 
 
+def offer_nodes(guide) -> None:
+    """Hand the pack's knowledge of its nodes (`NodeGuide`) to the MCP server, which offers the tools about nodes from then on. Nothing happens without the manager."""
+    if _installed:
+        _installed.mcp.tools.guide = guide
+
+
 def active_wildcards() -> Mapping[str, list[str]] | None:
     """Effective key -> values of the active wildcard packs (values read when asked for); None when the manager is not installed. Blocking."""
     return _installed.wildcards.active_table_sync() if _installed else None

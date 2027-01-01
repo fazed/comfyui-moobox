@@ -1,10 +1,12 @@
 from comfy_api.latest import ComfyExtension
 
+from .agent_nodes import NodeGuide
 from .compare import MooBoxImageCompare, MooBoxPreviewImage, MooBoxPreviewImages
 from .loaders import MooBoxCheckpointLoader, MooBoxCombinedLoader, MooBoxDiffusionModelLoader
 from .nodes import MooBoxAnimaPrompt, MooBoxAnimaToIllustrious, MooBoxGroupsToggle, MooBoxIllustriousResolution, MooBoxIllustriousTags, MooBoxImageSwitch, MooBoxImg2ImgPass, MooBoxKrea2ModelSampling, MooBoxLoraLoader, MooBoxLoraStackLoader, MooBoxLoraTriggers, MooBoxPromptEncode, MooBoxSeeds, MooBoxTagPrompt, MooBoxTagTextPrompt, MooBoxTriggerWords, MooBoxTwoStageSampler, MooBoxUnionControlNetStack, MooBoxUpscaleRefine, MooBoxWildcards
 from .save_image import MooBoxSaveImage, MooBoxSaveImageSimple
 from . import routes
+from .manager import offer_nodes
 from .schedulers import inject_schedulers
 
 WEB_DIRECTORY = "./web"
@@ -17,4 +19,6 @@ class MooBox(ComfyExtension):
 
 
 async def comfy_entrypoint():
-    return MooBox()
+    pack = MooBox()
+    offer_nodes(NodeGuide(await pack.get_node_list()))
+    return pack

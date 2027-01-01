@@ -1,7 +1,8 @@
 # Plan: an MCP server in MooBox
 
 Goal: an agent (Claude Code, Codex, Hermes and others) can search the model library, read what a LoRA needs, use the MooBox nodes
-correctly and put the result on the canvas. Status: phases 1 to 3 are approved; phase 4 is decided after using them.
+correctly and put the result on the canvas. Status: phases 1 and 2 are built (the live run of phase 2 through comfy-mcp is still to be
+done), phase 3 is approved; phase 4 is decided after using them.
 
 ## What is already there
 
@@ -31,7 +32,8 @@ searches nodes and templates. MooBox does not repeat that; the two servers are u
   tools over stateless Streamable HTTP with JSON answers are needed: `server/discover`, `initialize`, `ping`, `tools/list`, `tools/call`. It serves
   protocol 2026-07-28 and the older versions that start with `initialize`. The tests use the official client.
 - **Files:** `manager/core/mcp.py` (protocol), `manager/core/mcp_tools.py` (tools, on top of `agent_tools.Tools`), `manager/http/mcp_routes.py`.
-  Node information comes in through `comfy.py`, the only file that imports ComfyUI; without ComfyUI those tools are not listed.
+  Node information is in `agent_nodes.py` of the pack, which is handed to the manager when the pack loads (`manager.offer_nodes`); without it, as in the
+  devserver, those tools are not listed.
 - **Off by default, always with a token.** Settings gets a switch, a generated token and a command to copy. The token is also required on loopback,
   because a tunnel or proxy on the same computer looks like loopback. It is stored as a secret, like the API keys.
 - **Three permissions:** *Read* (on with the server), *Canvas* (separate switch), *Change the library* (separate switch, off; phase 4).
@@ -94,9 +96,9 @@ What it costs:
 
 ## Phases
 
-1. **Read the library.** Protocol, token, settings, the six library tools, the server instructions and the first version of the skill.
+1. **Read the library** (built). Protocol, token, settings, the six library tools, the server instructions and the first version of the skill.
    Done when Claude Code finds a LoRA by description and names its trigger words and strength; a request without a token gets 401; off means 404.
-2. **Nodes.** `get_nodes`, `make_lora_value`, `check_moobox_nodes`. The texts for agents live next to the node schemas; a test fails when a node or input has none.
+2. **Nodes** (built). `get_nodes`, `make_lora_value`, `check_moobox_nodes`. The texts for agents are in `agent_nodes.py`; a test fails when a node or an input with JSON has none.
    Done when an agent that only has these tools writes an API workflow with LoRA Loader + Triggers and Prompt Encode that ComfyUI accepts, and runs it through comfy-mcp.
 3. **Canvas.** `get_canvas`, `send_to_canvas`, `open_workflow`.
    Done when it works in Nodes 2.0 and the classic view, is one undo step, and an unsaved workflow in the tab is not lost.

@@ -1,10 +1,11 @@
 """The tools of the MCP server: read only, on top of the read tools of the chat assistant, whose definitions and results stay as they are.
 
 Every answer is an object of at most RESULT_CHARS characters of JSON without an absolute path; no tool makes a network request. No aiohttp or
-ComfyUI imports.
+ComfyUI imports: what the tools about the MooBox nodes know comes from `McpTools.guide`, which the pack sets when it loads inside ComfyUI.
 """
 from __future__ import annotations
 
+import asyncio
 import difflib
 import json
 import math
@@ -30,10 +31,13 @@ TEXT_CHARS = 4000
 HARDER = (1000, 200, 40, 10)
 PROMPT_CHARS = 300
 MAX_MODELS = 20
+MAX_NODES_READ = 10
+MAX_LORAS = 64
+MAX_STRENGTH = 100
 NAMES_SUGGESTED = 8
 WEB_ADDRESS = re.compile(r"^https?://\S+$", re.IGNORECASE)
 # Fields that hold places within a library, which are relative already.
-RELATIVE = ("path", "file_path", "loader_name", "folder")
+RELATIVE = ("path", "file_path", "file", "loader_name", "folder")
 REPORTS = ("statistics", "duplicates", "name_conflicts", "updates", "downloads", "health")
 REPORTS_PER_LIBRARY = ("duplicates", "name_conflicts", "updates")
 
@@ -81,12 +85,39 @@ TOOLS = (
          {"kind": text(enum=list(REPORTS)),
           "library": library("Only for duplicates and name_conflicts (loras when left out) and updates (all when left out).")}, ("kind",)),
 )
-BY_NAME = {tool.name: tool for tool in TOOLS}
+STRENGTH = {"type": "number", "minimum": -MAX_STRENGTH, "maximum": MAX_STRENGTH}
+# Offered only inside ComfyUI, where the pack hands over what it knows of its nodes.
+NODE_TOOLS = (
+    Tool("get_nodes", READ,
+         "Learn to use the MooBox nodes in an API-format workflow. Without names: a short list of all of them with when to choose each. With names: every input with type, default and options, the "
+         "outputs by index, the format of JSON values, what goes wrong easily, and a snippet to copy. Read a node here before you write it: ComfyUI's own node list calls the JSON values plain text. "
+         "Next: make_lora_value for the LoRA nodes.",
+         {"names": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_NODES_READ, "description": "Node ids (MooBoxLoraTriggers) or titles (LoRA Loader + Triggers)."}}),
+    Tool("make_lora_value", READ,
+         "Write the JSON text for a MooBox LoRA node, from LoRAs of your choice or from a saved Preset Stack. Never write that JSON yourself. The answer has value, to put in the input it names "
+         "exactly as it is, and per LoRA the file, the strength with where it comes from, the trigger words that are on, and with model whether it fits. Give loras or stack_id, not both.",
+         {"node": text(enum=["MooBoxLoraTriggers", "MooBoxLoraLoader", "MooBoxLoraStackLoader"],
+                       description="MooBoxLoraTriggers: LoRAs with a choice of trigger words, the usual one. MooBoxLoraLoader: all words. MooBoxLoraStackLoader: a Preset Stack."),
+          "loras": {"type": "array", "minItems": 1, "maxItems": MAX_LORAS, "description": "The LoRAs in the order to apply them.", "items": {
+              "type": "object", "required": ["name"], "additionalProperties": False, "properties": {
+                  "name": text(description="loader_name or path, as search_models gave it."),
+                  "strength": {**STRENGTH, "description": "Left out: the strength the library recommends, else 1."},
+                  "clip_strength": {**STRENGTH, "description": "Left out: the same as strength."},
+                  "active": {"type": "boolean", "description": "false keeps the LoRA in the list but switched off."},
+                  "words": {"type": "array", "items": {"type": "string"}, "maxItems": 200,
+                            "description": "The trigger words to switch on, as search_models gave them or single words of them; (word:1.2) gives a weight. Left out: all on. Empty list: none."}}}},
+          "stack_id": text(description="The id of a Preset Stack from list_stacks, with its own strengths and word choices."),
+          "model": text(description="loader_name of the checkpoint or diffusion model, to check that the LoRAs fit it.")}, ("node",)),
+    Tool("check_moobox_nodes", READ,
+         "Check the MooBox nodes of a finished workflow before it runs: inputs, values, files, JSON, links, LoRAs applied twice or made for another model family, and trigger words that go nowhere. "
+         "Correct every error, and every warning you did not mean, and check again. It does not check other nodes and runs nothing. Next: validate_workflow of comfy-mcp for the whole workflow.",
+         {"workflow": {"type": "object", "description": "The whole workflow in API format: {\"<node id>\": {\"class_type\": ..., \"inputs\": {...}}}."}}, ("workflow",)),
+)
 
 
-def definitions() -> list[dict]:
+def definitions(tools) -> list[dict]:
     return [{"name": tool.name, "description": tool.description, "inputSchema": tool.definition()["function"]["parameters"],
-             "annotations": {"readOnlyHint": True, "openWorldHint": False}} for tool in TOOLS]
+             "annotations": {"readOnlyHint": True, "openWorldHint": False}} for tool in tools]
 
 
 def lean(item: dict) -> dict:
@@ -122,17 +153,21 @@ def renamed(value, rename: Callable[[str], str]):
 
 @dataclass
 class Answer:
-    """The result of a tool; `entries` names its list that may lose the last entries, `offset` where that list starts when it is paged."""
+    """The result of a tool; `entries` names its list that may lose the last entries, `offset` where that list starts when it is paged. `exact` is a text
+    that is useless when it is changed or cut: it goes into the answer as `value`, whole or not at all."""
     result: dict
     entries: str = ""
     offset: int | None = None
+    exact: str | None = None
 
 
 def fit(answer: Answer) -> dict:
     """The result within RESULT_CHARS: the last entries go first, then long texts and lists are cut. What is left is always whole JSON."""
+    exact = {} if answer.exact is None else {"value": answer.exact}
+    most = RESULT_CHARS - (len(serialised(exact)) if exact else 0)
     result = limited(answer.result, TEXT_CHARS)
     entries = result.get(answer.entries) or []
-    room = RESULT_CHARS - NOTE_CHARS - len(serialised({**result, answer.entries: []}))
+    room = most - NOTE_CHARS - len(serialised({**result, answer.entries: []}))
     kept = 0
     for entry in entries:
         room -= len(serialised(entry)) + 2
@@ -150,12 +185,12 @@ def fit(answer: Answer) -> dict:
             result["next_offset"] = answer.offset + kept
             result["note"] += "Read on with next_offset."
     for size in HARDER:
-        if len(serialised(result)) <= RESULT_CHARS:
-            return result
+        if len(serialised(result)) <= most:
+            return {**result, **exact}
         result = {**limited(result, size), "note": "Long texts and lists in this answer were cut because it was too long."}
-    if len(serialised(result)) > RESULT_CHARS:
+    if len(serialised(result)) > most:
         raise ToolError("The answer is too long to return.")
-    return result
+    return {**result, **exact}
 
 
 def paged(entries: str, items: list[dict], total: int, offset: int) -> Answer:
@@ -201,13 +236,18 @@ class McpTools(Tools):
     def __init__(self, stacks, *services):
         super().__init__(*services)
         self.stacks = stacks
+        # The pack's NodeGuide (agent_nodes.py); None outside ComfyUI, where the tools about nodes are not offered.
+        self.guide = None
+
+    def offered(self) -> dict[str, Tool]:
+        return {tool.name: tool for tool in (TOOLS if self.guide is None else TOOLS + NODE_TOOLS)}
 
     async def call(self, name: str, raw) -> dict:
         """The result of a tool as an object; wrong arguments and refusals of a service are a ToolError with a text for the agent."""
         private = await self.path_filter()
         try:
-            answer = await getattr(self, f"tool_{name}")(check_arguments(BY_NAME[name], raw))
-            return fit(Answer(renamed(answer.result, private), answer.entries, answer.offset))
+            answer = await getattr(self, f"tool_{name}")(check_arguments(self.offered()[name], raw))
+            return fit(Answer(renamed(answer.result, private), answer.entries, answer.offset, answer.exact))
         except (ToolError, DetailError, ParamError, LibraryError) as problem:
             raise ToolError(private(str(problem))) from None
 
@@ -381,3 +421,56 @@ class McpTools(Tools):
             return Answer((await self.found_updates((name,) if name else UPDATE_LIBRARIES)).result, "updates")
         read = {"statistics": self.read_library_stats, "downloads": self.read_list_downloads, "health": self.read_run_diagnostics}[kind]
         return Answer((await read({})).result)
+
+    # ------------------------------------------------------------------ the MooBox nodes
+
+    @staticmethod
+    async def ask(work, *args):
+        """An answer of the guide, which reads files; what it refuses is a text for the agent."""
+        try:
+            return await asyncio.to_thread(work, *args)
+        except ValueError as problem:
+            raise ToolError(str(problem)) from None
+
+    async def tool_get_nodes(self, args: dict) -> Answer:
+        if "names" not in args:
+            return Answer({"nodes": await self.ask(self.guide.overview), "hint": "Ask again with names for the inputs, outputs and a snippet."}, "nodes")
+        return Answer({"rules": self.guide.rules, "nodes": await self.ask(self.guide.describe, args["names"])}, "nodes")
+
+    async def stored(self, name: str, file: str | None) -> dict:
+        """What the library knows of a file by the name ComfyUI lists; empty for a file it does not hold."""
+        try:
+            return (await self.read_get_model({"path": f"{name}:{file.replace(os.sep, '/')}"})).result if file else {}
+        except (ToolError, DetailError):
+            return {}
+
+    async def tool_make_lora_value(self, args: dict) -> Answer:
+        if ("loras" in args) == ("stack_id" in args):
+            raise ToolError("Give either loras or stack_id.")
+        stack = await self.stacks.detail(args["stack_id"]) if "stack_id" in args else None
+        if stack:
+            loras = [{"name": entry["current_name"] or entry["name"], **{key: entry.get(key) for key in ("strength", "clip_strength", "active", "selection")}} for entry in stack["entries"]]
+        else:
+            loras = [{"active": True, **lora, "name": lora["name"].removeprefix("loras:")} for lora in args["loras"]]
+        model = None
+        if "model" in args:
+            model = await self.ask(self.guide.find_model, args["model"].removeprefix("checkpoints:"))
+            model["base_model"] = (await self.stored("checkpoints", model["file"])).get("base_model")
+        files = await self.ask(self.guide.lora_files, [lora["name"] for lora in loras])
+        known = [await self.stored("loras", files[lora["name"]]) for lora in loras]
+        sources = []
+        for lora, data in zip(loras, known):
+            recommended = tips_of(data.get("usage_tips")).get("recommended_strength")
+            if stack or "strength" in lora:
+                sources.append("the stack" if stack else "you")
+            else:
+                sources.append("1, because the library recommends none" if recommended is None else "recommended in the library")
+                lora["strength"] = 1 if recommended is None else recommended
+            lora.setdefault("clip_strength", lora["strength"])
+        result = await self.ask(self.guide.lora_value, args["node"], loras, model, stack and {key: stack[key] for key in ("id", "name", "revision")})
+        value = result.pop("value", None)
+        result["loras"] = [lean({**report, "strength_from": source, "base_model": data.get("base_model")}) for report, source, data in zip(result["loras"], sources, known)]
+        return Answer(lean({**result, "model": model and lean({key: model[key] for key in ("file", "family", "size", "base_model")})}), exact=value)
+
+    async def tool_check_moobox_nodes(self, args: dict) -> Answer:
+        return Answer(await self.ask(self.guide.check, args["workflow"]), "problems")

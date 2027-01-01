@@ -170,7 +170,7 @@ class Legacy(McpCase):
             self.assertNotIn("Mcp-Session-Id", response.headers)
         self.assertEqual((body["result"]["serverInfo"]["name"], body["result"]["capabilities"]), ("moobox", {"tools": {}}))
         self.assertIn("comfy-mcp", body["result"]["instructions"])
-        self.assertLess(len(mcp.INSTRUCTIONS), 2000)
+        self.assertLess(len(mcp.INSTRUCTIONS + mcp.WITHOUT_NODES), 2000)
         response, body = await self.post({"jsonrpc": "2.0", "method": "notifications/initialized"}, {"MCP-Protocol-Version": "2025-11-25"})
         self.assertEqual((response.status, body, await response.read()), (202, None, b""))
 
@@ -207,7 +207,7 @@ class Modern(McpCase):
         self.assertEqual((response.status, body["id"], result["resultType"]), (200, "a", "complete"))
         self.assertEqual(result["supportedVersions"], ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"])
         self.assertEqual((result["capabilities"], result["_meta"][f"{META}serverInfo"]["name"]), ({"tools": {}}, "moobox"))
-        self.assertEqual((result["ttlMs"] > 0, result["cacheScope"], result["instructions"]), (True, "private", mcp.INSTRUCTIONS))
+        self.assertEqual((result["ttlMs"] > 0, result["cacheScope"], result["instructions"]), (True, "private", mcp.INSTRUCTIONS + mcp.WITHOUT_NODES))
 
     async def test_tool_list(self):
         _, body = await self.modern("tools/list")

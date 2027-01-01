@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { activeLoraNames, activeWords, addLora, allWords, blockGroups, blurred, filterCount, filterLabel, folderRows, hidden, indexItems, infoTabs, levelOf, nsfwLevels, nsfwPolicy, sfwIndex, libraryRows, loraBlurred, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, parentFolder, pickerRows, pickLora, plainText, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, splitWords, triggerGroups, triggerOutput } from '../web/state.js';
 
@@ -334,6 +335,12 @@ test('the blur of a saved LoRA follows its file name when the library does not h
   const mature = (name, blur = true) => loraBlurred({ blur }, levels, name);
   assert.deepEqual(['a\\ink.safetensors', 'b/ink.safetensors', 'Win\\Ink.safetensors', 'Win\\soft.safetensors', 'pink.safetensors'].map((name) => mature(name)), [true, false, true, false, false]);
   assert.equal(mature('a/ink.safetensors', false), false);
+});
+
+test('a LoRA value written for an agent is what the editor itself would save', () => {
+  const { loras, trigger_words } = JSON.parse(readFileSync(new URL('./fixtures/agent_lora_value.json', import.meta.url), 'utf8'));
+  for (const entry of loras) assert.deepEqual(loraSelection(entry, true).groups.map(({ present, ...group }) => group), entry.selection.groups);
+  assert.equal(triggerOutput(loras, true).text, trigger_words);
 });
 
 test('the trigger output matches what the node outputs: off LoRAs, groups and words dropped, weights applied', () => {

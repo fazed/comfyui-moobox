@@ -13,6 +13,7 @@ Thanks for helping out. Please also read [AGENTS.md](AGENTS.md), which holds the
 | `anima_connector.py` | The network of the Qwen3.5 connector inside Anima 3.8B models, adapted from another project (see `THIRD_PARTY.md`). |
 | `anima_expanded.py` | Runs that connector on ComfyUI's own classes: the Qwen3.5 encoder, a CLIP with both text encoders, the conditioning and the connector on the model. Load Combined and Prompt Encode use it. |
 | `logic.py` | Pure logic without ComfyUI imports (tags, trigger words, prompts), easy to test. |
+| `agent_nodes.py` | What agents are told about the nodes: the handwritten texts (`TEXTS`) and `NodeGuide`, which describes, writes LoRA values and checks workflows from the live schemas. `__init__.py` hands it to the manager with `manager.offer_nodes`; without it the MCP server leaves those three tools out. |
 | `save_image.py`, `image_metadata.py` | Save Image and Save Image Advanced nodes, which share `save_images`; `image_metadata.py` holds its pure graph reading, metadata formats, file naming and preview export. |
 | `jobs.py` | Read-only job monitor (snapshot route and `moobox_jobs.snapshot` event). |
 | `routes.py` | Local HTTP endpoints (`/moobox-lora/...`, `/moobox-model/...`, `/moobox-tags`). |
@@ -65,7 +66,8 @@ interpreter that has `aiohttp`, such as ComfyUI's own `.venv`.
 2. Add it to `get_node_list` in `__init__.py`.
 3. If the node has its own widget, give the input `extra_dict={"widgetType": "MOOBOX_..."}` and register that widget in a `getCustomWidgets()` in `web/`. Use `socketless=True` if the field should not get an input socket.
 4. Put pure logic in `logic.py` and add a test for it.
-5. Run `python scripts/update_readme.py` to add the node to the README's node table, and write its "What it does" cell in plain words.
+5. Write the text for agents in `TEXTS` of `agent_nodes.py`: purpose, when to use it instead of a core node, what goes wrong over the API, and for an input that holds JSON its format with an example. Do not repeat types, defaults or options: those are read from the schema. `tests/test_agent_nodes.py` fails when a node or JSON input has no text, when a text names an input or output that does not exist, and when an example is not accepted. Update the text when you change what an input means.
+6. Run `python scripts/update_readme.py` to add the node to the README's node table, and write its "What it does" cell in plain words.
 
 ## Things to keep in mind
 

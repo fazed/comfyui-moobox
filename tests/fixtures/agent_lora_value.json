@@ -1,0 +1,58 @@
+{
+  "loras": [
+    {
+      "name": "styles/ink_sketch.safetensors",
+      "strength": 0.75,
+      "clipStrength": 0.5,
+      "active": true,
+      "linked": false,
+      "words": [
+        "inksketch",
+        "pen lines, hatching"
+      ],
+      "selection": {
+        "groups": [
+          {
+            "text": "inksketch",
+            "active": true,
+            "strength": 1,
+            "items": [
+              {
+                "text": "inksketch",
+                "active": true
+              }
+            ]
+          },
+          {
+            "text": "pen lines, hatching",
+            "active": true,
+            "strength": 1,
+            "items": [
+              {
+                "text": "pen lines",
+                "active": true,
+                "strength": 1.2
+              },
+              {
+                "text": "hatching",
+                "active": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "detail/eyes.safetensors",
+      "strength": 1,
+      "clipStrength": 1,
+      "active": false,
+      "linked": true,
+      "words": [],
+      "selection": {
+        "groups": []
+      }
+    }
+  ],
+  "trigger_words": "inksketch, (pen lines:1.2)"
+}

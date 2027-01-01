@@ -238,6 +238,18 @@ def anima_model_blocks(keys) -> int | None:
     return None
 
 
+def model_family(header: dict) -> str | None:
+    """The family of a model in the terms of lora_family, None when its tensors do not say. SDXL is told from the older
+    Stable Diffusion models, which share its layer names, by the width of its size and pooled text embedding."""
+    if anima_model_blocks(header) is not None:
+        return "Anima"
+    if any(re.search(r"(^|\.)blocks\.0\.attn\.wq\.weight$", key) and input_width(header, key) == 6144 for key in header):
+        return "Krea 2"
+    if any(re.match(r"(model\.diffusion_model\.)?label_emb\.0\.0\.weight$", key) and input_width(header, key) == 2816 for key in header):
+        return "SDXL"
+    return None
+
+
 # Anima's sizes by their number of main blocks. Each bigger model was made by inserting new blocks between those of the smaller one.
 ANIMA_SIZES = {28: "2B", 40: "2.9B", 52: "3.8B"}
 # The place of each block of a size in the next bigger size.

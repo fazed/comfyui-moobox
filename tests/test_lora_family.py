@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from logic import ANIMA_NEXT_SIZE, ANIMA_SIZES, anima_block_map, anima_lora_blocks, anima_lora_fit, anima_lora_size, lora_family, remap_anima_lora
+from logic import ANIMA_NEXT_SIZE, ANIMA_SIZES, anima_block_map, anima_lora_blocks, anima_lora_fit, anima_lora_size, lora_family, model_family, remap_anima_lora
 
 
 def tensor(*shape):
@@ -60,6 +60,15 @@ FROM_2B_TO_3_8B = [0, 1, 4, 5, 8, 9, 12, 13, 16, 17, 20, 21, 24, 25, 26, 29, 30,
 
 def places(source, target):
     return set(anima_block_map(source, target).values())
+
+    def test_the_family_of_a_model(self):
+        for prefix in ("", "model.diffusion_model.", "net."):
+            self.assertEqual(model_family({prefix + "llm_adapter.blocks.0.cross_attn.q_proj.weight": tensor(1024, 1024), prefix + "blocks.0.mlp.layer1.weight": tensor(8192, 2048)}), "Anima", prefix)
+            self.assertEqual(model_family({prefix + "blocks.0.attn.wq.weight": tensor(6144, 6144)}), "Krea 2", prefix)
+        self.assertEqual(model_family({"model.diffusion_model.label_emb.0.0.weight": tensor(1280, 2816)}), "SDXL")
+        self.assertIsNone(model_family({"blocks.0.attn.wq.weight": tensor(2048, 2048)}))
+        # Stable Diffusion 1.5 has the same layers, but no such embedding.
+        self.assertIsNone(model_family({"model.diffusion_model.input_blocks.0.0.weight": tensor(320, 4, 3, 3)}))
 
 
 class AnimaSizeTests(unittest.TestCase):
