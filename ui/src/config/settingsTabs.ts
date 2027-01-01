@@ -167,6 +167,7 @@ export const SETTINGS_TABS: TabDef[] = [
     icon: 'link',
     cards: [
       { id: 'ai', title: 'set.section.ai', description: 'set.section.ai.desc', fields: ['llm_provider', 'llm_api_base', 'llm_api_key', 'llm_model'], keywords: 'ai llm assistant chat enrich openai ollama model' },
+      { id: 'mcp', title: 'set.section.mcp', description: 'set.section.mcp.desc', fields: ['mcp_enabled'], panels: ['mcpServer'], keywords: 'mcp agent token claude code codex connect' },
       {
         id: 'proxy',
         title: 'set.section.proxy',

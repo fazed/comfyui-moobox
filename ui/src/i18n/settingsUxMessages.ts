@@ -18,7 +18,7 @@ export const settingsUxMessages = {
   'setTab.metadata': 'Civitai & metadata',
   'setTab.metadata.desc': 'Metadata sources, model update checks and the archive database.',
   'setTab.integrations': 'Integrations',
-  'setTab.integrations.desc': 'The AI provider and the app-level proxy.',
+  'setTab.integrations.desc': 'The AI provider, access for agents and the app-level proxy.',
   'setTab.maintenance': 'Backups & maintenance',
   'setTab.maintenance.desc': 'Backups, recently deleted items, diagnostics and statistics.',
   'setTab.about': 'About',

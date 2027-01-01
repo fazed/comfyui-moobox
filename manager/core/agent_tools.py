@@ -343,8 +343,11 @@ class Tools:
         return Outcome({"queued": len(queue["queue"]), "queue": rows, "history": finished}, f"{plural(len(queue['queue']), 'queued download')}, {len(finished)} finished")
 
     async def read_list_updates(self, args: dict) -> Outcome:
+        return await self.found_updates(UPDATE_LIBRARIES)
+
+    async def found_updates(self, libraries: tuple[str, ...]) -> Outcome:
         found = []
-        for library in UPDATE_LIBRARIES:
+        for library in libraries:
             answer = await self.updates.overview(library)
             for group in answer["groups"]:
                 found.append({"library": library, "model_id": group["modelId"], "model_name": group["modelName"], "tier": group["tier"], "ignored": group["isIgnored"],

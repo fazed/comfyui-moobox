@@ -65,6 +65,24 @@ panel or a browser tab each time; **Settings > MooBox > MooBox LM > The MooBox L
 links to MooBox LM on nodes follow that setting. [Open it](https://github.com/fazed/comfyui-moobox/wiki/MooBox-LM-Web-UI#open-it) in the wiki has the details, and
 [Troubleshooting](https://github.com/fazed/comfyui-moobox/wiki/Troubleshooting) helps when the panel stays empty behind a reverse proxy.
 
+### Let an agent use your library
+
+Agents such as Claude Code and Codex can look up your models, trigger words, notes, recipes and Preset Stacks through an MCP server
+in MooBox LM. It only reads: an agent cannot change, download or delete anything with it. It is off until you switch it on.
+
+1. Open **Settings > Integrations > MCP server** in MooBox LM, switch it on and save.
+2. Press **Create token** and copy the command that appears. For Claude Code it looks like this:
+
+   ```bash
+   claude mcp add --transport http moobox http://127.0.0.1:8188/api/lm/mcp --header "Authorization: Bearer <token>"
+   ```
+
+3. To let the agent also build and run workflows, add Comfy-Org's own `comfy-mcp` next to it.
+
+[skills/moobox/SKILL.md](skills/moobox/SKILL.md) teaches an agent how to use both; for Claude Code, copy the folder `skills/moobox` to
+`~/.claude/skills/`. Anyone with the token can read your library, so treat it like a password: **Replace token** or **Revoke token**
+stops the old one right away.
+
 ## The nodes
 
 You find all nodes under **MooBox** when you add a node in ComfyUI. Every node has its own page in the [wiki](https://github.com/fazed/comfyui-moobox/wiki) with its inputs, outputs and settings.

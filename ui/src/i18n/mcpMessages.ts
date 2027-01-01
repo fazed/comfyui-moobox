@@ -1,0 +1,26 @@
+/** English strings of the MCP server card (Settings > Integrations). Merged into the single table in ./index.ts. */
+
+export const mcpMessages = {
+  'set.section.mcp': 'MCP server',
+  'set.section.mcp.desc': 'Lets agents such as Claude Code and Codex look things up in your library. An agent with the token can read model names, tags, trigger words, notes, prompts, recipes, stacks and library reports. It cannot change, download or delete anything.',
+  'set.mcp_enabled': 'Let agents read the library',
+  'set.mcp_enabled.hint': 'Off by default. Agents also need a token, even on this computer.',
+  'mcp.address': 'Address',
+  'mcp.tokenSet': 'A token exists',
+  'mcp.tokenNone': 'No token yet',
+  'mcp.off': 'The server is off. Switch it on above and save the settings before an agent connects.',
+  'mcp.create': 'Create token',
+  'mcp.replace': 'Replace token',
+  'mcp.replace.title': 'Replace the token?',
+  'mcp.replace.message': 'The current token stops working right away. Every agent that uses it needs the new one.',
+  'mcp.revoke': 'Revoke token',
+  'mcp.revoke.title': 'Revoke the token?',
+  'mcp.revoke.message': 'Agents that use it lose access right away. You can create a new token later.',
+  'mcp.revoked': 'Token revoked',
+  'mcp.once': 'Copy the token now. It is shown only once, and MooBox cannot show it again.',
+  'mcp.token': 'Token',
+  'mcp.copyToken': 'Copy token',
+  'mcp.command': 'Command for Claude Code',
+  'mcp.copyCommand': 'Copy command',
+  'mcp.otherAgents': 'In another agent, add an MCP server of the type HTTP with this address and the header "Authorization: Bearer" followed by the token.',
+} as const
