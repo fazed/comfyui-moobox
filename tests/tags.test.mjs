@@ -15,6 +15,15 @@ test('completion matches the web app on the shared tag format cases', async () =
   }
 });
 
+test('the token at the caret and the completion match the web app on the shared cases', async () => {
+  const { tokens, completions } = JSON.parse(await readFile(new URL('./fixtures/tag-token.json', import.meta.url), 'utf8'));
+  for (const { before, token, start, group } of tokens) {
+    assert.deepEqual(currentToken(before), token === null ? null : { token, start }, before);
+    assert.equal(inGroup(before), group, before);
+  }
+  for (const { after, tag, comma, expected } of completions) assert.equal(completion(after, tag, { spaces: true, escape: true, comma }), expected, `${tag} before "${after}"`);
+});
+
 const entries = parseTags('long_hair,0,200,"nagahair,lh"\n1girl,0,900,\nsolo,50\nhair_ornament,0,10,null\nlong_sleeves\n"quoted,tag",5');
 
 test('parses plain, counted and a1111 rows sorted by count', () => {

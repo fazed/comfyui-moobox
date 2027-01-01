@@ -1,0 +1,15 @@
+[
+  { "text": "Long Hair", "key": "long_hair" },
+  { "text": "long_hair", "key": "long_hair" },
+  { "text": "(long hair:1.2)", "key": "long_hair" },
+  { "text": "((long hair))", "key": "long_hair" },
+  { "text": "[long hair]", "key": "long_hair" },
+  { "text": "miku \\(vocaloid\\)", "key": "miku_(vocaloid)" },
+  { "text": "(miku \\(vocaloid\\):0.9)", "key": "miku_(vocaloid)" },
+  { "text": "fate (series)", "key": "fate_(series)" },
+  { "text": ":(", "key": ":(" },
+  { "text": ":3", "key": ":3" },
+  { "text": "(:3)", "key": ":3" },
+  { "text": "()", "key": "()" },
+  { "text": "ratio:1.5", "key": "ratio:1.5" }
+]

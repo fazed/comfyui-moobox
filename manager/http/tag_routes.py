@@ -29,6 +29,11 @@ def register_tags(routes: web.RouteTableDef, context) -> None:
     async def search(request: web.Request) -> web.Response:
         return success(**await service.search(request.query))
 
+    @routes.get("/lm/tags/suggest")
+    @answers
+    async def suggest(request: web.Request) -> web.Response:
+        return success(**await service.suggest(request.query))
+
     @routes.get("/lm/tags/slots")
     @answers
     async def slots(request: web.Request) -> web.Response:

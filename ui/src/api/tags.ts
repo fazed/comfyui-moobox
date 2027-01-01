@@ -113,6 +113,15 @@ export function groupSlots(slots: TagSlot[], limit: number | null = null): TagSl
   return [...groups.values()]
 }
 
+/** A tag that completes a half-typed one. */
+export interface TagSuggestion {
+  name: string
+  category: string
+  postCount: number
+  /** The other name that matched; null when the tag's own name did. */
+  alias: string | null
+}
+
 export interface TagSearchParams {
   q: string
   category: TagCategory
@@ -147,6 +156,8 @@ export const tagsApi = {
   /** Answers 409 `no_catalog` when no catalog is ready. */
   search: ({ favorites, min_posts, slot, ...params }: TagSearchParams, signal?: AbortSignal) =>
     request<{ items: TagItem[]; hasMore: boolean }>('tags/search', { query: { ...params, favorites: favorites ? 1 : undefined, min_posts: min_posts || undefined, slot: slot || undefined, limit: TAG_PAGE_SIZE }, signal }),
+  /** Completes a half-typed tag; answers 409 `no_catalog` when no catalog is ready. */
+  suggest: async (q: string, category: TagCategory, signal?: AbortSignal) => (await request<{ items: TagSuggestion[] }>('tags/suggest', { query: { q, category }, signal })).items,
   /** The slots of a category with the counts for a search; answers 409 `no_catalog` when no catalog is ready. */
   slots: ({ favorites, min_posts, q, category }: Pick<TagSearchParams, 'q' | 'category' | 'favorites' | 'min_posts'>, signal?: AbortSignal) =>
     request<TagSlots>('tags/slots', { query: { category, q: q || undefined, favorites: favorites ? 1 : undefined, min_posts: min_posts || undefined }, signal }),

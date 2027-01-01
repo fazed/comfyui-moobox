@@ -482,7 +482,7 @@ describe('New character dialog', () => {
     expect(drop.defaultPrevented).toBe(true)
     expect(get('character-create-picture').text()).toContain('holds no prompt')
     expect(find('character-no-catalog').exists()).toBe(false)
-    expect(find('character-draft-tags').exists()).toBe(false)
+    expect(get('character-draft-tags').findAll('li')).toHaveLength(0)
     await body().findAll('button').find((button) => button.text() === 'Back')!.trigger('click')
     await send('paste', { clipboardData: { types: ['Files'], files: [png('paste.png')] } })
     await body().get('#character-create-name').setValue('Anna')

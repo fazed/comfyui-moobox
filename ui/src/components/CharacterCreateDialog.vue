@@ -13,6 +13,8 @@ import CharacterDraftTags from './CharacterDraftTags.vue'
 import CharacterImagePicker from './CharacterImagePicker.vue'
 import LazyMedia from './LazyMedia.vue'
 import ModalShell from './ModalShell.vue'
+import TagPickerButton from './TagPickerButton.vue'
+import TagTextarea from './TagTextarea.vue'
 import { charactersApi, type Character, type CharacterDraftAnswer } from '@/api/characters'
 import { requestBlob } from '@/api/http'
 import { recipesApi } from '@/api/recipes'
@@ -234,7 +236,7 @@ onMounted(async () => {
 
         <div v-if="!draft && source === 'prompt'" class="flex flex-col">
           <label class="lm-label" for="character-create-prompt">{{ t('characters.create.promptLabel') }}</label>
-          <textarea id="character-create-prompt" v-model="prompt" class="lm-textarea" rows="8" :maxlength="MAX_PROMPT" :placeholder="t('characters.create.promptPlaceholder')" spellcheck="false"></textarea>
+          <TagTextarea id="character-create-prompt" v-model="prompt" :rows="8" :maxlength="MAX_PROMPT" :placeholder="t('characters.create.promptPlaceholder')" @leave="emit('close')" />
         </div>
 
         <CharacterImagePicker v-if="!draft && source === 'image'" :busy="busy" @pick="onImage" />
@@ -267,17 +269,18 @@ onMounted(async () => {
             <AppIcon name="alert" :size="16" class="mt-[2px] flex-none" />
             <span>{{ t('characters.create.noCatalog') }} <RouterLink to="/tags" class="underline" @click="emit('close')">{{ t('characters.create.openTags') }}</RouterLink></span>
           </p>
-          <template v-if="tags.length">
-            <p class="text-sm text-muted">{{ t('characters.create.draftHint') }}</p>
-            <CharacterDraftTags v-model="tags" />
-          </template>
+          <p v-if="tags.length" class="text-sm text-muted">{{ t('characters.create.draftHint') }}</p>
+          <CharacterDraftTags v-model="tags" @leave="emit('close')" />
           <div>
             <label class="lm-label" for="character-create-description">{{ t('characters.field.description') }}</label>
             <textarea id="character-create-description" v-model="description" class="lm-textarea" rows="3" :maxlength="CHARACTER_MAX_TEXT"></textarea>
           </div>
           <div>
-            <label class="lm-label" for="character-create-negative">{{ t('characters.field.negative') }}</label>
-            <textarea id="character-create-negative" v-model="negative" class="lm-textarea" rows="2" :maxlength="CHARACTER_MAX_TEXT" spellcheck="false"></textarea>
+            <div class="flex items-end justify-between gap-2">
+              <label class="lm-label" for="character-create-negative">{{ t('characters.field.negative') }}</label>
+              <TagPickerButton :field="t('characters.field.negative')" :text="negative" :max="CHARACTER_MAX_TEXT" @change="negative = $event" @leave="emit('close')" />
+            </div>
+            <TagTextarea id="character-create-negative" v-model="negative" :rows="2" :maxlength="CHARACTER_MAX_TEXT" @leave="emit('close')" />
           </div>
           <div v-if="draft.loras.length">
             <h3 class="lm-label">{{ t('characters.create.loras') }}</h3>

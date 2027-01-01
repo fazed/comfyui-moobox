@@ -12,20 +12,20 @@
  * with the number of tags the current search finds in each, and every row names its group; that name limits the
  * list to the group. Below the `tablet` width the list folds into a button above the results.
  */
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { useLocalStorage } from '@vueuse/core'
+import { computed, onMounted, ref } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import PageShell from '@/components/PageShell.vue'
 import StateBlock from '@/components/StateBlock.vue'
 import TagCatalogPanel from '@/components/TagCatalogPanel.vue'
 import TagDrawer from '@/components/TagDrawer.vue'
 import TagSelectionBar from '@/components/TagSelectionBar.vue'
-import { errorCode } from '@/api/stacks'
-import { TAG_CATEGORIES, TAG_MIN_POSTS, TAG_MIN_POSTS_DEFAULT, TAG_MIN_POSTS_STORAGE_KEY, TAG_SEARCH_DEBOUNCE_MS, TAG_SLOT_UNSORTED, TAG_SORTS, groupSlots, tagsApi, type TagCategory, type TagFormatOptions, type TagItem, type TagNotes, type TagSlotGroup, type TagSort } from '@/api/tags'
+import { TAG_CATEGORIES, TAG_MIN_POSTS, TAG_SORTS, tagsApi, type TagItem, type TagNotes } from '@/api/tags'
 import { copyText, useToasts } from '@/composables/useFeedback'
 import { useRefreshHandler } from '@/composables/useRefresh'
 import { useSendToWorkflow } from '@/composables/useSendToWorkflow'
 import { useTagCatalog } from '@/composables/useTagCatalog'
+import { useTagFormat } from '@/composables/useTagFormat'
+import { useTagSearch } from '@/composables/useTagSearch'
 import { formatTag, formatTags } from '@/utils/tagFormat'
 import { t } from '@/i18n'
 
@@ -34,35 +34,22 @@ const { sendTags } = useSendToWorkflow()
 const catalog = useTagCatalog()
 const { status } = catalog
 
-const query = ref('')
-const category = ref<TagCategory>('general')
-const sort = ref<TagSort>('relevance')
-/** A taxonomy group or slot (`clothing`, `clothing:headwear`) the list is limited to; empty shows all. */
-const slot = ref('')
-const slotGroups = ref<TagSlotGroup[]>([])
-/** The tags the search finds over all groups, and the most a search with words lists. */
-const slotTotal = ref(0)
-const slotLimit = ref<number | null>(null)
+const searchable = computed(() => catalog.busy.value !== 'build' && (status.value?.state === 'ready' || status.value?.state === 'outdated'))
+// `searchable` turns true when the status arrives and again after a build: both start the list over.
+const { query, category, sort, slot, slotGroups, slotTotal, favorites, minPosts, items, hasMore, loading, searched, error, activeGroup, slotName, search, loadSlots, counted, rowGroup } = useTagSearch({
+  category: 'general',
+  searchable: () => searchable.value,
+  onNoCatalog: catalog.markMissing,
+})
 /** Below the `tablet` width the group list is folded away until its button opens it. */
 const groupsOpen = ref(false)
-const favorites = ref(false)
-/** Kept between visits; general tags with fewer posts stay out of the list. */
-const minPosts = useLocalStorage<number>(TAG_MIN_POSTS_STORAGE_KEY, TAG_MIN_POSTS_DEFAULT)
-const items = shallowRef<TagItem[]>([])
-const hasMore = ref(false)
-const loading = ref(false)
-const searched = ref(false)
-const error = ref<string | null>(null)
 /** Selected tag names in the order they were picked, which is the order Copy writes. */
 const selected = ref<string[]>([])
 const opened = ref<string | null>(null)
-const format = ref<TagFormatOptions>({ spaces: true, escape: true })
+const { format, load: loadFormat } = useTagFormat()
 
 /** Only general tags have a group; the other categories each fall into one slot of their own. */
 const grouped = computed(() => (category.value === 'general' || category.value === 'all') && slotGroups.value.length > 0)
-const activeGroup = computed(() => slotGroups.value.find((entry) => entry.group === slot.value.split(':')[0]))
-const activeSlot = computed(() => activeGroup.value?.slots.find((entry) => entry.slot === slot.value))
-const slotName = computed(() => (activeSlot.value ? `${activeGroup.value!.label} · ${activeSlot.value.label}` : (activeGroup.value?.label ?? '')))
 const filtered = computed(() => Boolean(query.value.trim() || slot.value || favorites.value || category.value !== 'general'))
 const listHint = computed(() => {
   const text = query.value.trim()
@@ -71,7 +58,6 @@ const listHint = computed(() => {
   if (text) return name ? t('tags.matchesIn', { query: text, name }) : t('tags.matches', { query: text })
   return name ? t('tags.popularIn', { name }) : t('tags.popularHint')
 })
-const searchable = computed(() => catalog.busy.value !== 'build' && (status.value?.state === 'ready' || status.value?.state === 'outdated'))
 const formatHint = computed(() =>
   t('tags.formatHint', {
     spaces: t(format.value.spaces ? 'tags.format.spaces' : 'tags.format.underscores'),
@@ -79,85 +65,12 @@ const formatHint = computed(() =>
   }),
 )
 
-let timer: ReturnType<typeof setTimeout> | null = null
-let controller: AbortController | null = null
-
-function cancelPending(): void {
-  if (timer) clearTimeout(timer)
-  timer = null
-  controller?.abort()
-  controller = null
-  loading.value = false
-}
-
-/** `more` appends the next page; otherwise the list starts over. */
-async function search(more = false): Promise<void> {
-  cancelPending()
-  if (!searchable.value) return
-  const request = (controller = new AbortController())
-  loading.value = true
-  if (!more) void loadSlots()
-  try {
-    const offset = more ? items.value.length : 0
-    const page = await tagsApi.search({ q: query.value.trim(), category: category.value, slot: slot.value, sort: sort.value, favorites: favorites.value, min_posts: minPosts.value, offset }, request.signal)
-    items.value = more ? [...items.value, ...page.items] : page.items
-    hasMore.value = page.hasMore
-    error.value = null
-    searched.value = true
-  } catch (err) {
-    if (request.signal.aborted) return
-    if (errorCode(err) === 'no_catalog') {
-      items.value = []
-      catalog.markMissing()
-    } else {
-      error.value = t('tags.searchFailed', { error: (err as Error).message })
-    }
-  } finally {
-    if (controller === request) cancelPending()
-  }
-}
-
-watch(query, () => {
-  cancelPending()
-  timer = setTimeout(() => void search(), TAG_SEARCH_DEBOUNCE_MS)
-})
-// `searchable` turns true when the status arrives and again after a build: both start the list over.
-watch(category, () => {
-  slot.value = ''
-})
-watch([category, sort, favorites, minPosts, slot, searchable], () => void search())
-
-let slotsFor = ''
-
-/** The groups with the counts of the current search; the chosen group does not change them, so it asks nothing. */
-async function loadSlots(force = false): Promise<void> {
-  if (!searchable.value) return
-  const params = { q: query.value.trim(), category: category.value, favorites: favorites.value, min_posts: minPosts.value }
-  const wanted = JSON.stringify(params)
-  if (wanted === slotsFor && !force) return
-  slotsFor = wanted
-  try {
-    const answer = await tagsApi.slots(params)
-    if (wanted !== slotsFor) return
-    slotGroups.value = groupSlots(answer.slots, answer.limit)
-    slotTotal.value = answer.total
-    slotLimit.value = answer.limit
-  } catch {
-    if (wanted === slotsFor) slotGroups.value = []
-  }
-}
-
-const counted = (count: number): string => (slotLimit.value && count >= slotLimit.value ? `${slotLimit.value.toLocaleString()}+` : count.toLocaleString())
-
 /** A group with slots stays open below the `tablet` width so one of them can be picked next. */
 function pickSlot(value: string): void {
   slot.value = value
   const group = slotGroups.value.find((entry) => entry.group === value)
   if (!group || group.slots.length < 2) groupsOpen.value = false
 }
-
-/** The group a row names: general tags only, and not the tags the taxonomy left unsorted. */
-const rowGroup = (item: TagItem): string | null => (item.category === 'general' && item.slot !== TAG_SLOT_UNSORTED && item.slot !== slot.value ? item.slotLabel : null)
 
 function resetFilters(): void {
   query.value = ''
@@ -200,12 +113,8 @@ useRefreshHandler({
 
 onMounted(() => {
   void catalog.load()
-  void tagsApi
-    .format()
-    .then(({ spaces, escape }) => (format.value = { spaces, escape }))
-    .catch(() => undefined)
+  void loadFormat()
 })
-onBeforeUnmount(cancelPending)
 </script>
 
 <template>
