@@ -340,6 +340,12 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] **New character** from a prompt: **Browse tags** at Face and hair, Body and Outfit adds a tag as a chip; one from another section or from Left out moves there. A draft without
       tags (an image without a prompt) offers the same buttons. The created character has the tags as shown.
 - [ ] Without a tag catalog the field says once that suggestions need it, and **Browse tags** explains it, both with a link to the Tags page. After a build both work without a reload.
+- [ ] Studio, step **Look**, with a tag catalog: type `long ha` in the chip fields. Enter, Tab and a click make the suggestion one chip, without the typed text beside it, and the next
+      tag can be typed at once; Escape closes only the list. In `(long ha` it completes inside the bracket. Enter, a comma and leaving the field still add what is typed.
+- [ ] **Browse tags** at those fields adds and removes chips; the weights and groups of the other chips stay. It opens at hair, *Appearance*, *Clothing*, and all groups for **Other tags**.
+- [ ] Studio: the negative of the look, the pasted prompt of **Start from…**, the quality and negative words of a style, and **What it wears** (**Dress** and the first picture of a
+      dress sheet) suggest tags too, and all but the pasted prompt have **Browse tags**. The descriptions and the scene of **Try it** suggest nothing.
+- [ ] Studio without a tag catalog: step **Look** says it once, also after typing in several fields. After a build in another tab the fields suggest and the line goes away.
 - [ ] The list and the picker in the dark and the light theme, on a phone-width window, and in the overlay and the sidebar panel.
 - [ ] **Export** a character and **Import** the file: everything is back under a new name, and the pictures hold no prompt or workflow unless you kept them.
 

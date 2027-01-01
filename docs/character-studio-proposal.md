@@ -91,8 +91,8 @@ Slice 0 in section 8 covers these before anything is built on them.
 
 ### Step 1: Look
 
-- **Face and hair**, **Body** and **Outfit** as tag chips, the same fields as in the character. Each has suggestions from the groups of the tag catalog: hair
-  colour, hair style, eyes, clothing.
+- **Face and hair**, **Body** and **Outfit** as tag chips, the same fields as in the character. Each suggests tags of the whole tag catalog while typing,
+  and **Browse tags** starts at the group of the field: hair, appearance, clothing.
 - **Proportions**, with a figure beside it that follows every change: see below.
 - **Colours**: a swatch for hair, eyes and skin, and for each part of the outfit. Optional here; filled in from the picked draft: see below.
 - **Base**: how the body shows without an outfit, **nude** or in a grey base layer. A choice per character: see below.

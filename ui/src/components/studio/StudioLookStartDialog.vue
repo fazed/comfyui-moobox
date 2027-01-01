@@ -9,6 +9,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useTimeoutFn } from '@vueuse/core'
 import CharacterImagePicker from '../CharacterImagePicker.vue'
 import ModalShell from '../ModalShell.vue'
+import TagTextarea from '../TagTextarea.vue'
 import { charactersApi, type Character, type CharacterDraftResult, type CharacterSummary } from '@/api/characters'
 import { recipesApi } from '@/api/recipes'
 import type { RecipeItem } from '@/api/types'
@@ -159,7 +160,7 @@ onMounted(loadCharacters)
 
         <div v-if="source === 'prompt'" class="flex flex-col">
           <label class="lm-label" for="studio-look-start-prompt">{{ t('characters.create.promptLabel') }}</label>
-          <textarea id="studio-look-start-prompt" v-model="prompt" class="lm-textarea" rows="8" :maxlength="MAX_PROMPT" :placeholder="t('characters.create.promptPlaceholder')" spellcheck="false" data-testid="studio-look-start-text"></textarea>
+          <TagTextarea id="studio-look-start-prompt" v-model="prompt" :rows="8" :maxlength="MAX_PROMPT" :placeholder="t('characters.create.promptPlaceholder')" data-testid="studio-look-start-text" @leave="emit('close')" />
         </div>
 
         <CharacterImagePicker v-if="source === 'image'" :busy="busy" @pick="onImage" />

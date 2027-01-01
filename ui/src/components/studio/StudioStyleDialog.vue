@@ -11,6 +11,8 @@ import { useTimeoutFn } from '@vueuse/core'
 import AppIcon from '../AppIcon.vue'
 import ModalShell from '../ModalShell.vue'
 import StateBlock from '../StateBlock.vue'
+import TagPickerButton from '../TagPickerButton.vue'
+import TagTextarea from '../TagTextarea.vue'
 import StudioCombobox from './StudioCombobox.vue'
 import StudioFilePicker from './StudioFilePicker.vue'
 import { recipesApi } from '@/api/recipes'
@@ -32,6 +34,8 @@ const emit = defineEmits<{ close: [] }>()
 
 const { confirm } = useConfirm()
 
+/** Limit of the manager for the words of a style. */
+const MAX_WORDS = 4000
 /** The folder of ComfyUI the LoRAs of a style come from. */
 const LORAS = 'loras'
 /** The names other programs write in a recipe for the same samplers. */
@@ -378,12 +382,18 @@ onMounted(loadModels)
         </fieldset>
 
         <div class="flex flex-col">
-          <label class="lm-label" for="studio-style-positive">{{ t('studio.style.form.positive') }}</label>
-          <textarea id="studio-style-positive" v-model="form.positive" class="lm-textarea" rows="2" maxlength="4000" spellcheck="false" aria-describedby="studio-style-words-hint" data-testid="studio-style-positive"></textarea>
+          <div class="flex items-end justify-between gap-2">
+            <label class="lm-label" for="studio-style-positive">{{ t('studio.style.form.positive') }}</label>
+            <TagPickerButton :field="t('studio.style.form.positive')" :text="form.positive" :max="MAX_WORDS" @change="form.positive = $event" @leave="emit('close')" />
+          </div>
+          <TagTextarea id="studio-style-positive" v-model="form.positive" :rows="2" :maxlength="MAX_WORDS" aria-describedby="studio-style-words-hint" data-testid="studio-style-positive" @leave="emit('close')" />
         </div>
         <div class="flex flex-col">
-          <label class="lm-label" for="studio-style-negative">{{ t('studio.style.form.negative') }}</label>
-          <textarea id="studio-style-negative" v-model="form.negative" class="lm-textarea" rows="2" maxlength="4000" spellcheck="false" data-testid="studio-style-negative"></textarea>
+          <div class="flex items-end justify-between gap-2">
+            <label class="lm-label" for="studio-style-negative">{{ t('studio.style.form.negative') }}</label>
+            <TagPickerButton :field="t('studio.style.form.negative')" :text="form.negative" :max="MAX_WORDS" @change="form.negative = $event" @leave="emit('close')" />
+          </div>
+          <TagTextarea id="studio-style-negative" v-model="form.negative" :rows="2" :maxlength="MAX_WORDS" data-testid="studio-style-negative" @leave="emit('close')" />
           <p id="studio-style-words-hint" class="lm-hint">{{ t('studio.style.form.wordsHint') }}</p>
         </div>
 

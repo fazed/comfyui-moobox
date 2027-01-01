@@ -5,9 +5,12 @@
  */
 import { computed } from 'vue'
 import AppIcon from '../AppIcon.vue'
+import TagPickerButton from '../TagPickerButton.vue'
+import TagTextarea from '../TagTextarea.vue'
 import StudioViewTile from './StudioViewTile.vue'
 import type { StudioStore } from '@/composables/useStudio'
-import { drawingFor, SOURCE, type StudioSheet } from '@/utils/studio'
+import { TAG_START } from '@/utils/characters'
+import { drawingFor, MAX_WEAR, SOURCE, type StudioSheet } from '@/utils/studio'
 import { t } from '@/i18n'
 
 const props = defineProps<{ studio: StudioStore; sheet: StudioSheet; name: string; canDraw: boolean; blur: boolean }>()
@@ -18,7 +21,7 @@ const blocked = computed(() => {
   return 'blocked' in drawing ? drawing.blocked : null
 })
 const explain = computed(() => (props.sheet.kind === 'dress' ? t('studio.sheet.source.dress') : t(props.studio.state.value.look.base === 'nude' ? 'studio.sheet.source.base.nude' : 'studio.sheet.source.base.layer')))
-const value = (event: Event) => (event.target as HTMLInputElement | HTMLTextAreaElement).value
+const setWear = (wear: string) => props.studio.editSheet(props.sheet.id, { wear })
 </script>
 
 <template>
@@ -33,11 +36,14 @@ const value = (event: Event) => (event.target as HTMLInputElement | HTMLTextArea
         <template v-if="sheet.kind === 'dress'">
           <div class="flex flex-col">
             <label class="lm-label" for="studio-source-name">{{ t('studio.sheet.dress.name') }}</label>
-            <input id="studio-source-name" class="lm-input phone:min-h-touch" :value="sheet.name" autocomplete="off" maxlength="100" data-testid="studio-source-name" @input="studio.editSheet(sheet.id, { name: value($event) })" />
+            <input id="studio-source-name" class="lm-input phone:min-h-touch" :value="sheet.name" autocomplete="off" maxlength="100" data-testid="studio-source-name" @input="studio.editSheet(sheet.id, { name: ($event.target as HTMLInputElement).value })" />
           </div>
           <div class="flex flex-col">
-            <label class="lm-label" for="studio-source-wear">{{ t('studio.sheet.dress.wear') }}</label>
-            <textarea id="studio-source-wear" class="lm-textarea min-h-[4.5rem]" rows="2" maxlength="2000" spellcheck="false" :value="sheet.wear" aria-describedby="studio-source-wear-hint" data-testid="studio-source-wear" @input="studio.editSheet(sheet.id, { wear: value($event) })"></textarea>
+            <div class="flex items-end justify-between gap-2">
+              <label class="lm-label" for="studio-source-wear">{{ t('studio.sheet.dress.wear') }}</label>
+              <TagPickerButton :field="t('studio.sheet.dress.wear')" :text="sheet.wear" :max="MAX_WEAR" :slot-filter="TAG_START.outfit" @change="setWear" />
+            </div>
+            <TagTextarea id="studio-source-wear" class="min-h-[4.5rem]" :rows="2" :maxlength="MAX_WEAR" :model-value="sheet.wear" aria-describedby="studio-source-wear-hint" data-testid="studio-source-wear" @update:model-value="setWear" />
             <p id="studio-source-wear-hint" class="lm-hint">{{ blocked === 'wear' ? t('studio.blocked.wear') : t('studio.sheet.dress.wear.hint') }}</p>
           </div>
         </template>

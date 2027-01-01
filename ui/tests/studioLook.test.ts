@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref, shallowRef } from 'vue'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import type { CharacterBuild } from '@/api/characters'
 import { setFetch } from '@/api/http'
 import type { StudioDesign, StudioEngines, StudioPicture, StudioStyle, StyleFields } from '@/api/studio'
@@ -12,6 +13,7 @@ import StudioStyleDialog from '@/components/studio/StudioStyleDialog.vue'
 import { useAppSettings } from '@/composables/useAppSettings'
 import { useConfirm, useToasts } from '@/composables/useFeedback'
 import type { StudioStore } from '@/composables/useStudio'
+import { routes } from '@/router'
 import { shadeOf } from '@/utils/characterColours'
 import { blankLook, blankState, lookOfCharacter, type StudioJob, type StudioLook, type StudioState } from '@/utils/studio'
 import { character, ID, json, OUTFIT } from './characterBackend'
@@ -119,8 +121,14 @@ function backend(options: { catalog?: boolean; hold?: boolean } = {}) {
     calls.push(call)
     if (path === 'tag-catalog/status') return json({ success: true, state: options.catalog ? 'ready' : 'missing' })
     if (path === 'tags/format') return json({ success: true, spaces: true, escape: true })
-    if (path === 'tags/search') {
+    if (path === 'tags/suggest') {
       if (options.hold) return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))
+      if (!options.catalog) return json({ success: false, error: 'No catalog', code: 'no_catalog' }, 409)
+      return json({ success: true, items: [['long_hair', null], ['longcat_(meme)', null], ['very_long_hair', 'longer_hair']].map(([name, alias]) => ({ name, category: 'general', postCount: 1200, alias })) })
+    }
+    if (path === 'tags/slots') return json({ success: true, slots: [], total: 0, limit: null })
+    if (path === 'tags/search') {
+      if (!options.catalog) return json({ success: false, error: 'No catalog', code: 'no_catalog' }, 409)
       const names = call.query.get('slot') === 'clothing' ? ['red_scarf', 'long_coat', 'boots', 'hat'] : ['freckles', 'green_eyes', 'long_hair']
       return json({ success: true, items: names.map((name) => ({ name, category: 'general', postCount: 1000, slot: null, slotLabel: null, summary: '', favorite: false, note: '', aliases: '' })), hasMore: false })
     }
@@ -130,7 +138,8 @@ function backend(options: { catalog?: boolean; hold?: boolean } = {}) {
     if (path === 'recipes') return json({ success: true, items: [RECIPE], total: 1, page: 1, page_size: 20, total_pages: 1 })
     return json({ success: true, settings: {} })
   })
-  return { calls, stored, searches: () => calls.filter((call) => call.path === 'tags/search') }
+  const asked = (path: string) => calls.filter((call) => call.path === path)
+  return { calls, stored, options, searches: () => asked('tags/search'), suggests: () => asked('tags/suggest') }
 }
 
 const body = () => new DOMWrapper(document.body)
@@ -142,7 +151,23 @@ const answer = async (yes: boolean) => {
   useConfirm().confirmState.value!.resolve(yes)
   await flushPromises()
 }
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+/** Waits out the pause before the suggestions are asked for. */
+const wait = async (ms = 250) => {
+  await new Promise((resolve) => setTimeout(resolve, ms))
+  await flushPromises()
+}
+const rows = () => body().findAll('[data-testid="tag-suggestions"] [role="option"]')
+/** Opens the tag picker of a field and waits for its list. */
+async function browse(field: string) {
+  await body().get(`[aria-label="Browse tags for ${field}"]`).trigger('click')
+  await wait(0)
+}
+const pickerRow = (name: string) => body().findAll('[data-testid="tag-picker-row"]').find((row) => row.text().startsWith(name))!
+async function closePicker() {
+  get('tag-picker-search').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  await flushPromises()
+}
+const router = () => createRouter({ history: createMemoryHistory(), routes })
 
 let wrapper: VueWrapper | null = null
 
@@ -163,7 +188,7 @@ afterEach(() => {
 describe('the Look step', () => {
   async function open(studio = fakeStore(), options: Parameters<typeof backend>[0] = {}) {
     const server = backend(options)
-    wrapper = mount(StudioLookStep, { props: { studio: asStore(studio) }, attachTo: document.body })
+    wrapper = mount(StudioLookStep, { props: { studio: asStore(studio) }, global: { plugins: [router()] }, attachTo: document.body })
     await flushPromises()
     return { studio, ...server }
   }
@@ -189,7 +214,7 @@ describe('the Look step', () => {
   })
 
   it('adds and removes the tags of a field as chips', async () => {
-    const { studio, searches } = await open()
+    const { studio } = await open()
     expect([chips('studio-look-face'), chips('studio-look-body'), chips('studio-look-outfit-tags')]).toEqual([['red hair', 'freckles'], ['tall'], ['brown coat', 'boots']])
     await type('studio-look-face', 'green eyes')
     expect(last(studio).face).toBe('red hair, freckles, green eyes')
@@ -201,10 +226,6 @@ describe('the Look step', () => {
     await get('studio-look-face').get('button[aria-label="Remove freckles"]').trigger('click')
     expect(last(studio).face).toBe('red hair, green eyes')
     expect(chips('studio-look-face')).toEqual(['red hair', 'green eyes'])
-    // Without a tag catalog the fields are plain: nothing is asked for.
-    expect(find('studio-look-no-catalog').exists()).toBe(true)
-    await wait(300)
-    expect(searches()).toHaveLength(0)
   })
 
   const chip = (id: string, index: number) => get(id).findAll<HTMLButtonElement>('[data-testid="studio-look-weight"]')[index]
@@ -320,32 +341,142 @@ describe('the Look step', () => {
     expect(shown()).toBe('gone.safetensors (missing)')
   })
 
-  it('suggests tags of the catalog while typing and adds the one that is picked', async () => {
-    const { studio, searches } = await open(fakeStore(), { catalog: true })
-    expect(find('studio-look-no-catalog').exists()).toBe(false)
-    await type('studio-look-body', 'fre', false)
-    await wait(300)
+  const input = (id: string) => get(`${id}-input`).element as HTMLInputElement
+  /** Types as a user does, with the caret after `caret` characters, and waits for the suggestions. */
+  async function typing(id: string, text: string, caret = text.length) {
+    const el = input(id)
+    el.focus()
+    el.value = text
+    el.setSelectionRange(caret, caret)
+    el.dispatchEvent(new InputEvent('input', { bubbles: true }))
+    await wait()
+    return el
+  }
+  async function press(el: HTMLElement, key: string) {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    el.dispatchEvent(event)
     await flushPromises()
-    expect(Object.fromEntries(searches()[0].query)).toMatchObject({ q: 'fre', category: 'general', slot: 'appearance' })
-    expect(get('studio-look-body').findAll('datalist option').map((option) => option.attributes('value'))).toEqual(['freckles', 'green eyes', 'long hair'])
-    const input = get('studio-look-body-input')
-    ;(input.element as HTMLInputElement).value = 'green eyes'
-    await input.trigger('input', { inputType: 'insertReplacementText' })
-    expect(last(studio).body).toBe('tall, green eyes')
-    await type('studio-look-outfit-tags', 'sca', false)
-    await wait(300)
-    expect(searches().at(-1)!.query.get('slot')).toBe('clothing')
+    return event
+  }
+
+  it('suggests tags while typing and makes the one chosen with Enter a chip, without the half-typed text', async () => {
+    const { studio, suggests } = await open(fakeStore(), { catalog: true })
+    expect(find('studio-look-no-catalog').exists()).toBe(false)
+    const el = await typing('studio-look-body', 'lon')
+    expect(suggests().map((call) => Object.fromEntries(call.query))).toEqual([{ q: 'lon', category: 'all' }])
+    expect(rows().map((row) => row.text())).toEqual(['long_hair1,200', 'longcat_(meme)1,200', 'longer_hair → very_long_hair1,200'])
+    expect([el.getAttribute('role'), el.getAttribute('aria-expanded'), el.getAttribute('aria-activedescendant')]).toEqual(['combobox', 'true', rows()[0].element.id])
+    await press(el, 'ArrowDown')
+    await press(el, 'Enter')
+    expect(studio.setLook).toHaveBeenCalledTimes(1)
+    expect(last(studio).body).toBe('tall, longcat \\(meme\\)')
+    expect([el.value, document.activeElement, rows().length]).toEqual(['', el, 0])
+    // Without the list Enter adds what is typed.
+    await typing('studio-look-body', 'lon')
+    await press(el, 'Escape')
+    expect([rows().length, el.value]).toEqual([0, 'lon'])
+    await press(el, 'Enter')
+    expect(last(studio).body).toBe('tall, longcat \\(meme\\), lon')
+  })
+
+  it('takes a suggestion with the mouse without adding the half-typed text first', async () => {
+    const { studio } = await open(fakeStore(), { catalog: true })
+    const el = await typing('studio-look-face', 'lon')
+    const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    rows()[0].element.dispatchEvent(press)
+    await flushPromises()
+    // The focus stays in the field, so nothing is added by losing it.
+    expect([press.defaultPrevented, document.activeElement]).toEqual([true, el])
+    expect(studio.setLook).toHaveBeenCalledTimes(1)
+    expect(last(studio).face).toBe('red hair, freckles, long hair')
+    el.blur()
+    expect(studio.setLook).toHaveBeenCalledTimes(1)
+  })
+
+  it('completes inside a weight group and keeps what stands behind the caret', async () => {
+    const { studio } = await open(fakeStore(), { catalog: true })
+    const el = await typing('studio-look-body', '(long ha')
+    await press(el, 'Enter')
+    expect([el.value, studio.setLook.mock.calls.length]).toEqual(['(long hair', 0])
+    await typing('studio-look-body', '(long hair:1.2),')
+    expect(last(studio).body).toBe('tall, (long hair:1.2)')
+    await typing('studio-look-extra', 'lon bag', 3)
+    await press(input('studio-look-extra'), 'Tab')
+    expect([last(studio).extra, input('studio-look-extra').value]).toEqual(['long hair', 'bag'])
+    input('studio-look-extra').blur()
+    expect(last(studio).extra).toBe('long hair, bag')
+  })
+
+  it('adds no suggestion that is there in another weight, nor one that does not fit', async () => {
+    const { studio } = await open(fakeStore({ ...LOOK, face: '(long hair:1.2)', body: 'x'.repeat(7995) }), { catalog: true })
+    for (const id of ['studio-look-face', 'studio-look-body']) {
+      await press(await typing(id, 'lon'), 'Enter')
+      expect(input(id).value).toBe('')
+    }
+    expect(studio.setLook).not.toHaveBeenCalled()
+  })
+
+  it('browses the tags of each field from its own group, and keeps the other chips as they are', async () => {
+    const { studio, searches } = await open(fakeStore({ ...LOOK, face: '(freckles:1.3), (green eyes, hat:1.2), ((solo))' }), { catalog: true })
+    for (const [field, slot] of [['Face and hair', 'appearance:hair'], ['Body', 'appearance'], ['Other tags', null], ['Clothing tags', 'clothing'], ['Negative', null]] as const) {
+      await browse(field)
+      expect(searches().at(-1)!.query.get('slot'), field).toBe(slot)
+      await closePicker()
+    }
+    await browse('Face and hair')
+    await pickerRow('long_hair').trigger('click')
+    expect(last(studio).face).toBe('(freckles:1.3), (green eyes, hat:1.2), ((solo)), long hair')
+    await pickerRow('green_eyes').trigger('click')
+    expect(last(studio).face).toBe('(freckles:1.3), (hat:1.2), ((solo)), long hair')
+    await pickerRow('freckles').trigger('click')
+    expect(last(studio).face).toBe('(hat:1.2), ((solo)), long hair')
+    expect(chips('studio-look-face')).toEqual(['hat 1.2', '((solo))', 'long hair'])
+  })
+
+  it('leaves room for the other tags when a tag is picked', async () => {
+    const { studio } = await open(fakeStore({ ...LOOK, extra: 'x'.repeat(7990) }), { catalog: true })
+    await browse('Body')
+    await pickerRow('long_hair').trigger('click')
+    expect(get('tag-picker-message').text()).toContain('is full')
+    expect(studio.setLook).not.toHaveBeenCalled()
+  })
+
+  it('says once that there is no catalog, and suggests when one was built since', async () => {
+    const { options, suggests } = await open()
+    for (const text of ['lo', 'lon']) await typing('studio-look-face', text)
+    expect(suggests()).toHaveLength(1)
+    const negative = body().get<HTMLTextAreaElement>('#studio-look-negative')
+    negative.element.focus()
+    await negative.setValue('lon')
+    await wait()
+    expect(suggests()).toHaveLength(2)
+    expect([find('studio-look-no-catalog').exists(), find('tag-suggestions-missing').exists()]).toEqual([true, false])
+    options.catalog = true
+    await typing('studio-look-body', 'lon')
+    expect(rows()).toHaveLength(3)
+    expect(find('studio-look-no-catalog').exists()).toBe(false)
+  })
+
+  it('suggests tags in the negative and not in the descriptions', async () => {
+    const { studio } = await open(fakeStore(), { catalog: true })
+    const role = (id: string) => body().get(`#studio-look-${id}`).attributes('role')
+    expect([role('negative'), role('description'), role('outfit-description')]).toEqual(['combobox', undefined, undefined])
+    const negative = body().get<HTMLTextAreaElement>('#studio-look-negative')
+    negative.element.focus()
+    await negative.setValue('hat, lon')
+    await wait()
+    await press(negative.element, 'Enter')
+    expect(last(studio).negative).toBe('hat, long hair, ')
   })
 
   it('stops asking for suggestions when the field goes away', async () => {
-    const { searches } = await open(fakeStore(), { catalog: true, hold: true })
-    await type('studio-look-face', 'fre', false)
-    await wait(300)
-    expect(searches()).toHaveLength(1)
-    expect(searches()[0].signal!.aborted).toBe(false)
+    const { suggests } = await open(fakeStore(), { catalog: true, hold: true })
+    await typing('studio-look-face', 'fre')
+    expect(suggests()).toHaveLength(1)
+    expect(suggests()[0].signal!.aborted).toBe(false)
     wrapper!.unmount()
     wrapper = null
-    expect(searches()[0].signal!.aborted).toBe(true)
+    expect(suggests()[0].signal!.aborted).toBe(true)
   })
 
   it('switches to no outfit and back without losing what was typed', async () => {
@@ -436,6 +567,25 @@ describe('the Look step', () => {
     expect(calls.find((call) => call.path === 'characters/draft')!.body).toEqual({ text: '1girl, blue eyes, petite, red dress' })
     expect(useConfirm().confirmState.value).toBeNull()
     expect(last(studio)).toEqual({ ...blankLook(), face: 'blue eyes', body: 'petite', description: 'A calm woman.', negative: 'hat', outfit: { name: '', tags: 'red dress', description: '', palette: {} } })
+  })
+
+  it('suggests tags in a pasted prompt, and closes for the Tags page', async () => {
+    const { options } = await open(fakeStore(blankLook()), { catalog: true })
+    await get('studio-look-start-open').trigger('click')
+    await flushPromises()
+    await get('studio-look-start-prompt').setValue(true)
+    const prompt = get('studio-look-start-text')
+    ;(prompt.element as HTMLElement).focus()
+    await prompt.setValue('1girl, lon')
+    await wait()
+    await press(prompt.element as HTMLElement, 'Enter')
+    expect((prompt.element as HTMLTextAreaElement).value).toBe('1girl, long hair, ')
+    options.catalog = false
+    await prompt.setValue('lon')
+    await wait()
+    await get('tag-suggestions-missing').get('a').trigger('click')
+    await flushPromises()
+    expect(find('studio-look-start').exists()).toBe(false)
   })
 
   it('rolls the parts that are not locked and leaves the locked ones alone', async () => {
@@ -651,9 +801,9 @@ describe('the Drafts step', () => {
 })
 
 describe('the style dialog', () => {
-  async function open(task: 'draft' | 'edit' = 'draft', studio = fakeStore()) {
-    const server = backend()
-    wrapper = mount(StudioStyleDialog, { props: { studio: asStore(studio), task }, attachTo: document.body })
+  async function open(task: 'draft' | 'edit' = 'draft', studio = fakeStore(), options: Parameters<typeof backend>[0] = {}) {
+    const server = backend(options)
+    wrapper = mount(StudioStyleDialog, { props: { studio: asStore(studio), task }, global: { plugins: [router()] }, attachTo: document.body })
     await flushPromises()
     return { studio, ...server }
   }
@@ -843,6 +993,34 @@ describe('the style dialog', () => {
     await get('studio-style-form').trigger('submit')
     await flushPromises()
     expect(saved(studio)[0]).toMatchObject({ name: 'Ink portrait', models: { model: 'anime/model-a.safetensors' }, positive: 'masterpiece', negative: 'lowres', steps: 32, cfg: 6.5, width: 896, height: 1152 })
+  })
+
+  it('suggests and browses tags for the words, and saves them', async () => {
+    const { studio, searches } = await open('draft', fakeStore(), { catalog: true })
+    await get('studio-style-two-edit').trigger('click')
+    const positive = get('studio-style-positive')
+    expect([positive.attributes('id'), positive.attributes('maxlength'), positive.attributes('aria-describedby')]).toEqual(['studio-style-positive', '4000', 'studio-style-words-hint'])
+    ;(positive.element as HTMLElement).focus()
+    await positive.setValue('masterpiece, lon')
+    await wait()
+    await rows()[0].trigger('mousedown')
+    expect(value('studio-style-positive')).toBe('masterpiece, long hair, ')
+    await browse(body().get('label[for="studio-style-negative"]').text())
+    expect(searches().at(-1)!.query.has('slot')).toBe(false)
+    await pickerRow('green_eyes').trigger('click')
+    await closePicker()
+    expect([value('studio-style-negative'), wrapper!.emitted('close')]).toEqual(['lowres, green eyes', undefined])
+    await get('studio-style-form').trigger('submit')
+    await flushPromises()
+    expect(saved(studio)[0]).toMatchObject({ positive: 'masterpiece, long hair, ', negative: 'lowres, green eyes' })
+  })
+
+  it('closes when the link to the Tags page is followed', async () => {
+    await open()
+    await get('studio-style-two-edit').trigger('click')
+    await browse(body().get('label[for="studio-style-positive"]').text())
+    await get('tag-picker').get('a').trigger('click')
+    expect(wrapper!.emitted('close')).toHaveLength(1)
   })
 
   it('closes from the list', async () => {
