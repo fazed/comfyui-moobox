@@ -14,7 +14,7 @@ const TAGS = outfitKey(OUTFIT, 'tags')
 
 describe('unsaved edits', () => {
   it('lays edits over the stored character and sends only the changed fields, lists as a whole', () => {
-    const base = character({ images: [image('one'), image('two')], outfits: [{ id: OUTFIT, name: 'Armor', tags: 'x', description: '' }, { id: 'bbbbbbbb', name: 'Casual', tags: 'y', description: '' }] })
+    const base = character({ images: [image('one'), image('two')], outfits: [{ id: OUTFIT, name: 'Armor', tags: 'x', description: '', palette: {} }, { id: 'bbbbbbbb', name: 'Casual', tags: 'y', description: '', palette: {} }] })
     const edits = { face: 'black hair', [TAGS]: 'gold armor', [imageKey('two', 'role')]: 'face' }
     const next = applyEdits(base, edits)
     expect([next.face, next.outfits[0].tags, next.outfits[1].tags, next.images[1].role]).toEqual(['black hair', 'gold armor', 'y', 'face'])

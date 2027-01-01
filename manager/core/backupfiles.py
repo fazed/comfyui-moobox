@@ -1,4 +1,4 @@
-"""The recipe and character files in a backup: which files go in, the check of their names in an archive of unknown origin, and putting them back.
+"""The recipe, character and Studio files in a backup: which files go in, the check of their names in an archive of unknown origin, and putting them back.
 No aiohttp or ComfyUI imports."""
 from __future__ import annotations
 
@@ -12,12 +12,17 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from . import previews
-from .characters import IMAGE_FILE, RECORD_FILE, parse_record
+from .characterfiles import ID as ID_32
+from .characters import IMAGE_FILE, RECORD_FILE, no_constant, parse_record
+from .entries import moment
 from .fsops import fold, listing, valid_segment
 from .recipes import ID, MEDIA, SUFFIX, find_media, read_object
-from .sidecar import DetailError, atomic_write
+from .sidecar import DetailError, atomic_write, dumps
+from .studio import MAX_STYLES, PICTURE_FILE, STYLE_FILE, style_record, unused
+from .studio import parse_record as parse_design
+from .studiofiles import RECORD
 
-RECIPES, CHARACTERS = "recipes/", "characters/"
+RECIPES, CHARACTERS, DESIGNS, STYLES = "recipes/", "characters/", "designs/", "styles/"
 MAX_RECORD = 32 << 20
 MAX_PATH = 1000
 BLOCK = 1 << 20
@@ -83,10 +88,23 @@ def recipe_id(name: str) -> str | None:
     return stem if ID.fullmatch(stem) else None
 
 
+def design_name(path: str) -> tuple[str, str] | None:
+    """(design id, file name) of a member of a design: its record or one of its pictures."""
+    parts = path.split("/")
+    if len(parts) != 3 or parts[0] != DESIGNS[:-1] or not ID_32.fullmatch(parts[1]) or not (parts[2] == RECORD or PICTURE_FILE.fullmatch(parts[2])):
+        return None
+    return parts[1], parts[2]
+
+
+def style_id(path: str) -> str | None:
+    match = STYLE_FILE.fullmatch(path[len(STYLES):]) if path.startswith(STYLES) else None
+    return match[1] if match else None
+
+
 def check_members(files: list[dict]) -> None:
-    """Refuse a manifest with a recipe or character member under a name of another shape, or a picture without its record."""
-    records: dict[str, set] = {"recipe": set(), "character": set()}
-    belong: dict[str, list] = {"recipe": [], "character": []}
+    """Refuse a manifest with a recipe, character, design or style member under a name of another shape, or a picture without its record."""
+    records: dict[str, set] = {"recipe": set(), "character": set(), "design": set(), "style": set()}
+    belong: dict[str, list] = {"recipe": [], "character": [], "design": []}
     for entry in files:
         path, kind = entry["path"], entry["kind"]
         if kind == "recipe":
@@ -97,18 +115,24 @@ def check_members(files: list[dict]) -> None:
             name = path[len(CHARACTERS):] if path.startswith(CHARACTERS) else ""
             match = RECORD_FILE.fullmatch(name) or IMAGE_FILE.fullmatch(name)
             owner = match[1] if match else None
-            if not own_image(path, entry["sha256"]):
-                raise refuse(f"{path} holds another image than its name says.")
+        elif kind == "design":
+            owner = (design_name(path) or (None,))[0]
+        elif kind == "style":
+            owner = style_id(path)
         else:
             continue
+        if not own_image(path, entry["sha256"]):
+            raise refuse(f"{path} holds another image than its name says.")
         if owner is None:
             raise refuse(f"{path} is not a valid name for a {kind} member.")
         if path.endswith(".json"):
             records[kind].add(owner)
         else:
             belong[kind].append(owner)
-    if not set(belong["recipe"]) <= records["recipe"] or not set(belong["character"]) <= records["character"]:
-        raise refuse("The backup holds a picture without its recipe or character.")
+    if any(not set(owners) <= records[kind] for kind, owners in belong.items()):
+        raise refuse("The backup holds a picture without its recipe, character or design.")
+    if len(records["style"]) > MAX_STYLES:
+        raise refuse(f"The backup holds more than {MAX_STYLES} styles.")
     count = sum(entry["kind"] == "recipe" and entry["path"].endswith(SUFFIX) for entry in files)
     if len({owner[1] for owner in records["recipe"]}) != count or len(set(belong["recipe"])) != len(belong["recipe"]):
         raise refuse("The backup holds a recipe twice.")
@@ -118,16 +142,45 @@ def valid_record(member: Member, content: bytes) -> bool:
     """False for a record that would be listed as damaged once it is put back."""
     if member.kind == "character":
         return parse_record(content, member.path[len(CHARACTERS):][:32]) is not None
+    if member.kind == "design":
+        return parse_design(content, design_name(member.path)[0]) is not None
+    if member.kind == "style":
+        return valid_style(content, style_id(member.path))
     try:
         return isinstance(json.loads(content.decode("utf-8")), dict)
     except (ValueError, RecursionError):
         return False
 
 
+def valid_style(content: bytes, found: str) -> bool:
+    """True for a style file that the Studio lists."""
+    try:
+        data = json.loads(content.decode("utf-8"), parse_constant=no_constant)
+        style_record(data, found, moment(data["created"], "created"), moment(data["modified"], "modified"))
+    except (ValueError, KeyError, TypeError, RecursionError, DetailError):
+        return False
+    return True
+
+
 def own_image(path: str, sha256: str) -> bool:
-    """The name of a character image holds the start of the image's hash; True for every other file."""
-    match = IMAGE_FILE.fullmatch(path.rpartition("/")[2]) if path.startswith(CHARACTERS) else None
+    """The name of a character image or of a picture of a design holds the start of the image's hash; True for every other file."""
+    name = path.rpartition("/")[2]
+    if path.startswith(DESIGNS):
+        match = PICTURE_FILE.fullmatch(name)
+        return match is None or sha256.startswith(match[1])
+    match = IMAGE_FILE.fullmatch(name) if path.startswith(CHARACTERS) else None
     return match is None or sha256.startswith(match[2])
+
+
+def packed(content: bytes, design_id: str) -> bytes | None:
+    """The record of a design as it goes into a backup: without the drafts that were not picked, whose pictures stay out. None for a record the Studio cannot read."""
+    record = parse_design(content, design_id)
+    if record is None:
+        return None
+    left = unused(record)
+    if not left:
+        return content
+    return dumps({**record, "pictures": [picture for picture in record["pictures"] if picture not in left]})
 
 
 # ---------------------------------------------------------------------------- what goes in
@@ -169,12 +222,42 @@ def collect(recipes_root: str | None, characters_root: str, walk: Callable) -> t
     return records, media, unusable
 
 
+def regular(path: str) -> bool:
+    return os.path.isfile(path) and not os.path.islink(path)
+
+
+def collect_studio(designs_root: str, styles_root: str) -> tuple[list[Member], list[Member]]:
+    """The records of every design and style of the Studio and the pictures the designs name, without the drafts that were not picked. A link is never followed."""
+    records, media = [], []
+    for name in sorted(listing(designs_root)):
+        folder = f"{designs_root}/{name}"
+        if not ID_32.fullmatch(name) or os.path.islink(folder) or not regular(f"{folder}/{RECORD}"):
+            continue
+        try:
+            with open(f"{folder}/{RECORD}", "rb") as file:
+                content = packed(file.read(MAX_RECORD + 1), name)
+        except OSError:
+            content = None
+        # A record that cannot be read is counted as left out when the backup is made.
+        record = parse_design(content, name) if content else None
+        records.append(Member(f"{DESIGNS}{name}/{RECORD}", "design", f"{folder}/{RECORD}", len(content) if content else size_of(f"{folder}/{RECORD}")))
+        for picture in record["pictures"] if record else ():
+            if regular(f"{folder}/{picture['file']}"):
+                media.append(Member(f"{DESIGNS}{name}/{picture['file']}", "design", f"{folder}/{picture['file']}", size_of(f"{folder}/{picture['file']}")))
+    for name in sorted(listing(styles_root)):
+        if STYLE_FILE.fullmatch(name) and regular(f"{styles_root}/{name}"):
+            records.append(Member(STYLES + name, "style", f"{styles_root}/{name}", size_of(f"{styles_root}/{name}")))
+    return records, media
+
+
 # ---------------------------------------------------------------------------- putting back
 
 @dataclass
 class Restored:
     recipes: int = 0
     characters: int = 0
+    designs: int = 0
+    styles: int = 0
     files: int = 0
     skipped: int = 0
 
@@ -250,3 +333,48 @@ def restore_characters(members: list[Member], root: str, done: Restored) -> None
         previews.place(f"{root}/{member.path[len(CHARACTERS):]}", member.source, None)
         done.files += 1
         done.characters += member.is_record
+
+
+def restore_designs(members: list[Member], root: str, done: Restored) -> None:
+    """Put the designs back, each in its folder and the pictures before the record. A design that is not in the backup stays, and so do the other pictures of one that is.
+    The record names only pictures that are there: one that had no place in the backup is taken out of it."""
+    groups: dict[str, list[Member]] = {}
+    for member in members:
+        groups.setdefault(design_name(member.path)[0], []).append(member)
+    if groups and not usable(root):
+        done.skipped += len(members)
+        return
+    for design_id, group in groups.items():
+        folder = f"{root}/{design_id}"
+        if os.path.islink(folder) or not below(root, folder):
+            done.skipped += len(group)
+            continue
+        os.makedirs(folder, exist_ok=True)
+        for member in sorted(group, key=lambda item: item.is_record):
+            target = f"{folder}/{member.path.rpartition('/')[2]}"
+            if member.is_record:
+                with open(member.source, "rb") as file:
+                    record = parse_design(file.read(), design_id)
+                present = [picture for picture in record["pictures"] if regular(f"{folder}/{picture['file']}")]
+                if len(present) != len(record["pictures"]):
+                    picked = record["picked"] if any(picture["id"] == record["picked"] for picture in present) else ""
+                    atomic_write(target, dumps({**record, "pictures": present, "picked": picked}))
+                else:
+                    previews.place(target, member.source, None)
+            else:
+                previews.place(target, member.source, None)
+            done.files += 1
+        done.designs += 1
+
+
+def restore_styles(members: list[Member], root: str, done: Restored) -> None:
+    """Put the styles back. A style that is not in the backup stays."""
+    if not members:
+        return
+    if not usable(root):
+        done.skipped += len(members)
+        return
+    for member in members:
+        previews.place(f"{root}/{member.path[len(STYLES):]}", member.source, None)
+        done.files += 1
+        done.styles += 1

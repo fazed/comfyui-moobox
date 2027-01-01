@@ -11,11 +11,58 @@ import type { AddSkipReason, StackEntry, StackEntryDetail, StackSyntax } from '.
 export const CHARACTER_IMAGE_ROLES = ['sheet', 'face', 'full_body', 'other'] as const
 export type CharacterImageRole = (typeof CHARACTER_IMAGE_ROLES)[number]
 
+/** Colours by part (`hair`, `scarf`), `#rrggbb` each. Only what the user set; the others follow the colour word in the tags. */
+export type CharacterPalette = Record<string, string>
+
+export const CHARACTER_FIGURES = ['female', 'male'] as const
+export type CharacterFigureKind = (typeof CHARACTER_FIGURES)[number]
+
+/** The neutral figure and the step of each measure that is not average; `figure` '' = no proportions. */
+export interface CharacterProportions {
+  figure: CharacterFigureKind | ''
+  measures: Record<string, string>
+}
+
+/** How the body shows without an outfit: '' = not chosen, `nude`, or a grey base layer. */
+export type CharacterBase = '' | 'nude' | 'tshirt_leggings' | 'tshirt_shorts' | 'bodysuit'
+
+/** What the proportions and a nude base add to a prompt; the manager makes them, they are not stored. */
+export interface CharacterWords {
+  build_tags: string
+  build_text: string
+  base_tags: string
+  base_text: string
+}
+
+export interface BuildStep {
+  id: string
+  label: string
+  /** Where the step stands for the figure: -1 to 1 with 0 = average, head lengths for the height. */
+  amount: number
+  /** The tags it adds; '' = none. */
+  tags: string
+}
+
+export interface BuildMeasure {
+  label: string
+  /** The id of the step that adds nothing and is not stored. */
+  average: string
+  steps: BuildStep[]
+}
+
+/** The measures of the figures with their steps, the presets and the bases (GET characters/build). */
+export interface CharacterBuild {
+  figures: Record<CharacterFigureKind, { groups: string[][]; measures: Record<string, BuildMeasure> }>
+  presets: { id: string; label: string; measures: Record<CharacterFigureKind, Record<string, string>> }[]
+  bases: { id: Exclude<CharacterBase, ''>; label: string }[]
+}
+
 export interface CharacterOutfit {
   id: string
   name: string
   tags: string
   description: string
+  palette: CharacterPalette
 }
 
 export interface CharacterImage {
@@ -67,6 +114,11 @@ export interface Character {
   body: string
   description: string
   negative: string
+  proportions: CharacterProportions
+  palette: CharacterPalette
+  base: CharacterBase
+  /** The id of the design of the Studio it was saved from, '' for none; the design may be gone. */
+  design: string
   outfits: CharacterOutfit[]
   default_outfit: string
   loras: StackEntryDetail[]
@@ -75,10 +127,11 @@ export interface Character {
   missing: number
   /** Per outfit id; '' = without an outfit. */
   text: Record<string, CharacterText>
+  words: CharacterWords
 }
 
-/** An outfit without an id gets one from the manager. */
-export type NewOutfit = Omit<CharacterOutfit, 'id'> & { id?: string }
+/** An outfit without an id gets one from the manager, and one without colours keeps the ones it has. */
+export type NewOutfit = Omit<CharacterOutfit, 'id' | 'palette'> & { id?: string; palette?: CharacterPalette }
 
 /** The fields an update may carry; `images` names exactly the present images. */
 export interface CharacterFields {
@@ -90,6 +143,10 @@ export interface CharacterFields {
   body?: string
   description?: string
   negative?: string
+  proportions?: CharacterProportions
+  palette?: CharacterPalette
+  base?: CharacterBase
+  design?: string
   outfits?: NewOutfit[]
   default_outfit?: string
   loras?: StackEntry[]
@@ -129,6 +186,7 @@ const path = (id: string, action = '') => `characters/${encodeURIComponent(id)}$
 export const charactersApi = {
   list: () => request<Partial<CharacterList>>('characters').then((r): CharacterList => ({ characters: r.characters ?? [], unreadable: r.unreadable ?? [], folder: r.folder ?? '' })),
   get: (id: string) => request<{ character: Character }>(path(id)).then((r) => r.character),
+  build: () => request<CharacterBuild>('characters/build'),
   create: (body: CharacterFields & { name: string }) => request<{ character: Character }>('characters', { method: 'POST', body }).then((r) => r.character),
   update: (id: string, body: CharacterFields & { revision: number }) => request<{ character: Character }>(path(id, 'update'), { method: 'POST', body }).then((r) => r.character),
   add: (id: string, filePaths: string[]) =>

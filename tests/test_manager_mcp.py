@@ -375,12 +375,14 @@ class ToolAnswers(McpCase):
         answer = await self.tool("get_character", character=" mira VALE ")
         self.assertEqual(await self.tool("get_character", character=mira["id"]), answer)
         self.assertRegex(answer.pop("notes"), r"^See <root \d+>/styles for more\.$")
-        looks = "red hair, (green eyes:1.2), tall"
+        # The words of the proportions go in every prompt, those of the nude base only without an outfit.
+        looks, told = "red hair, (green eyes:1.2), tall, broad shoulders, toned", f"{mira['description']} The body has broad shoulders and a toned body."
         self.assertEqual(answer, {
             "id": mira["id"], "name": "Mira Vale", "pinned": True, "tags": ["private label"], **{key: mira[key] for key in ("face", "body", "description", "negative")}, "default_outfit": "22222222",
-            "prompt_without_outfit": {"tags": looks, "description": mira["description"]},
-            "outfits": [{**mira["outfits"][0], "prompt": {"tags": f"{looks}, yellow_raincoat, boots", "description": f"{mira['description']} She wears a raincoat."}},
-                        {"id": "22222222", "name": "Gala", "tags": "evening gown", "prompt": {"tags": f"{looks}, evening gown", "description": mira["description"]}}],
+            "prompt_without_outfit": {"tags": f"{looks}, nude", "description": f"{told} The character is nude."},
+            "outfits": [{"id": "11111111", "name": "Raincoat", "tags": "yellow_raincoat, boots", "description": "She wears a raincoat.",
+                         "prompt": {"tags": f"{looks}, yellow_raincoat, boots", "description": f"{told} She wears a raincoat."}},
+                        {"id": "22222222", "name": "Gala", "tags": "evening gown", "prompt": {"tags": f"{looks}, evening gown", "description": told}}],
             "loras": [{"name": "Ink Sketch", "path": "loras:styles/ink_sketch.safetensors", "loader_name": os.path.join("styles", "ink_sketch.safetensors"), "strength": 0.75, "clip_strength": 0.5, "active": True,
                        "base_model": "SDXL 1.0", "trigger_words": ["inksketch", "pen lines, hatching"], "words_off": ["inksketch"]},
                       {"name": "gone.safetensors", "missing": True, "strength": 1.0, "clip_strength": 1.0, "active": False}],

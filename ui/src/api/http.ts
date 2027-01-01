@@ -47,6 +47,9 @@ export function setFetch(impl: FetchLike | null): void {
   fetchImpl = impl ?? ((input, init) => fetch(input, init))
 }
 
+/** A request past the manager's routes, through the same fetch as they use: for ComfyUI's own routes (api/comfy.ts). */
+export const plainFetch: FetchLike = (input, init) => fetchImpl(input, init)
+
 export function apiUrl(path: string, query?: Record<string, QueryValue>): string {
   const clean = path.replace(/^\/+/, '')
   return withMountPrefix(`/api/lm/${clean}`) + (query ? buildQuery(query) : '')

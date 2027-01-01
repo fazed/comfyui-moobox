@@ -27,7 +27,7 @@ VERSION = 1
 RECORD = "character.json"
 ENDING = ".character.zip"
 IMAGE = re.compile(r"images/([0-9a-f]{16})\.(?:png|jpg|webp)")
-FIELDS = ("name", "tags", "notes", *TEXTS, "outfits", "default_outfit", "loras")
+FIELDS = ("name", "tags", "notes", *TEXTS, "proportions", "palette", "base", "outfits", "default_outfit", "loras")
 MAX_UPLOAD = 1 << 30
 MAX_TOTAL = 1 << 30
 MAX_RECORD = 8 << 20
@@ -100,7 +100,7 @@ def write_archive(record: dict, folder: str, target: str, metadata: bool) -> int
             archive.writestr(zipfile.ZipInfo(f"images/{sha[:16]}.{TYPES[previews.sniff(data[:16])]}"), data)
             images.append({"id": sha, **{key: image[key] for key in ("role", "outfit", "nsfw_level", "width", "height")}})
         character = {**{key: record[key] for key in FIELDS}, "loras": exported_loras(record["loras"]),
-                     "outfits": [{key: outfit[key] for key in ("id", "name", "tags", "description")} for outfit in record["outfits"]],
+                     "outfits": [{key: outfit[key] for key in ("id", "name", "tags", "description", "palette")} for outfit in record["outfits"]],
                      "images": images, "cover": cover_of(record["cover"], renamed, images)}
         content = json.dumps({"format": FORMAT, "version": VERSION, "character": character}, ensure_ascii=False, indent=2)
         archive.writestr(zipfile.ZipInfo(RECORD), content.encode("utf-8"), zipfile.ZIP_DEFLATED)

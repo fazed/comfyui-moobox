@@ -107,6 +107,38 @@ class CharacterImageTests(unittest.TestCase):
         self.assertEqual((combo, role, options["options"], options["default"]), ("Combo", "role", ["sheet", "face", "full body", "other"], "sheet"))
 
 
+class StudioImageTests(unittest.TestCase):
+    DESIGN, PICTURE = "cd" * 16, "6" * 64
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = os.path.join(folder.name, "user", "moobox")
+        self.folder = os.path.join(self.home, "studio", "designs", self.DESIGN)
+        os.makedirs(self.folder)
+        for item in (patch.object(paths, "get_user_directory", return_value=os.path.dirname(self.home)), patch.dict(os.environ, {"MOOBOX_MANAGER": "0"})):
+            item.start()
+            self.addCleanup(item.stop)
+
+    def test_the_picture_of_a_design_with_the_manager_off(self):
+        Image.new("RGB", (3, 2), (0, 255, 0)).save(os.path.join(self.folder, f"{self.PICTURE[:16]}.webp"), lossless=True)
+        image = pack.MooBoxStudioImage.execute(self.DESIGN, self.PICTURE).result[0]
+        self.assertEqual((tuple(image.shape), [round(value * 255) for value in image[0, 0, 0].tolist()]), ((1, 2, 3, 3), [0, 255, 0]))
+
+    def test_a_picture_that_is_not_there_and_ids_that_are_no_ids(self):
+        Image.new("RGB", (3, 2)).save(os.path.join(os.path.dirname(self.folder), "outside.png"))
+        for design, picture in ((self.DESIGN, "7" * 64), ("ef" * 16, self.PICTURE), ("", ""), ("..", "outside"), (self.DESIGN, "../outside")):
+            with self.assertRaisesRegex(ValueError, "not in a design of the Studio on this system"):
+                pack.MooBoxStudioImage.execute(design, picture)
+
+    def test_schema(self):
+        kind = lambda io_type: Mock(Input=lambda name, **options: (io_type, name, options), Output=lambda name: (io_type, name))
+        with patch.object(pack, "io", Mock(Schema=lambda **fields: fields, String=kind("String"), Image=kind("Image"))):
+            schema = pack.MooBoxStudioImage.define_schema()
+        self.assertEqual((schema["node_id"], schema["display_name"], schema["category"], schema["outputs"]), ("MooBoxStudioImage", "Studio Image (MooBox)", "MooBox/Prompt", [("Image", "image")]))
+        self.assertEqual([(kind, name) for kind, name, _ in schema["inputs"]], [("String", "design"), ("String", "picture")])
+
+
 class CharacterTokenTests(unittest.TestCase):
     @staticmethod
     def character(name):

@@ -31,7 +31,7 @@ export type CharacterEdits = Record<string, unknown>
 
 type PartList = 'outfits' | 'images'
 
-export const outfitKey = (id: string, field: 'name' | 'tags' | 'description') => `outfits.${id}.${field}`
+export const outfitKey = (id: string, field: 'name' | 'tags' | 'description' | 'palette') => `outfits.${id}.${field}`
 export const imageKey = (id: string, field: 'role' | 'outfit' | 'nsfw_level') => `images.${id}.${field}`
 
 function part(key: string): { list: PartList; id: string; field: string } | null {
@@ -41,7 +41,7 @@ function part(key: string): { list: PartList; id: string; field: string } | null
 
 /** Fields of free text: only there a change made elsewhere at the same time needs a choice of the user. */
 const TEXT_FIELDS = new Set(['notes', 'face', 'body', 'description', 'negative'])
-const isText = (key: string) => TEXT_FIELDS.has(key) || part(key)?.list === 'outfits'
+const isText = (key: string) => TEXT_FIELDS.has(key) || (part(key)?.list === 'outfits' && part(key)?.field !== 'palette')
 
 function readField(character: Character, key: string): unknown {
   const at = part(key)

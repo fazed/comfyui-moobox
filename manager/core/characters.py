@@ -18,8 +18,9 @@ from PIL import Image
 
 from . import previews
 from .characterdraft import divide, from_image, read
+from .characterbuild import base_of, minor_words, palette_of, proportions_of
 from .characterfiles import ID, ROLES, TYPES, characters_folder
-from .charactertext import character_text, tag_key
+from .charactertext import build_fields, character_text, tag_key
 from .entries import (MAX_ENTRIES, MAX_NAME, SHA256, append_models, check_revision, copy_name, details_of, entries_of, invalid, moment, name_of, paths_of, pinned_of,
                       relative_name, resolve, revision_of, syntax_of, tags_of)
 from .examples import IMAGE_LIMIT
@@ -40,9 +41,10 @@ MAX_NOTES = 4000
 MAX_OUTFITS = 50
 MAX_IMAGES = 50
 MAX_PROMPT = 50_000
-EDITABLE = ("name", "pinned", "tags", "notes", *TEXTS, "outfits", "default_outfit", "loras", "images", "cover")
-# Changes that no prompt, LoRA or image follows from: the revision stays, so no open editor or node reports a changed character.
-MARKS = ("pinned", "tags", "notes", "cover")
+EDITABLE = ("name", "pinned", "tags", "notes", *TEXTS, "proportions", "palette", "base", "design", "outfits", "default_outfit", "loras", "images", "cover")
+# Changes that no prompt, LoRA or image follows from: the revision stays, so no open editor or node reports a changed character. The colours of an outfit are
+# such a change too (`compared`).
+MARKS = ("pinned", "tags", "notes", "cover", "palette", "design")
 ENTRY_KEYS = ("sha256", "name", "strength", "clip_strength", "active", "selection")
 
 
@@ -74,6 +76,21 @@ def level_of(value) -> int:
     return value
 
 
+def design_of(value) -> str:
+    """The id of the design of the Studio a character was saved from, for **Continue in the Studio**; "" for none. The design may be gone."""
+    if value != "" and (not isinstance(value, str) or not ID.fullmatch(value)):
+        raise invalid("design must be the id of a design, or empty.")
+    return value
+
+
+def built(check, value):
+    """The answer of a check of `characterbuild`, which knows no HTTP errors."""
+    try:
+        return check(value)
+    except ValueError as error:
+        raise invalid(str(error)) from None
+
+
 def objects(value, key: str, limit: int) -> list[dict]:
     if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
         raise invalid(f"{key} must be a list of objects.")
@@ -93,8 +110,9 @@ def outfits_of(value, old: list[dict]) -> list[dict]:
         if any(outfit["id"] == outfit_id for outfit in result):
             raise invalid("An outfit is in the list twice.")
         taken.add(outfit_id)
-        result.append({**known.get(outfit_id, {}), "id": outfit_id, "name": name_of(item.get("name")), "tags": text_of(item.get("tags", ""), "tags"),
-                       "description": text_of(item.get("description", ""), "description")})
+        old_outfit = known.get(outfit_id, {})
+        result.append({**old_outfit, "id": outfit_id, "name": name_of(item.get("name")), "tags": text_of(item.get("tags", ""), "tags"),
+                       "description": text_of(item.get("description", ""), "description"), "palette": built(palette_of, item.get("palette", old_outfit.get("palette", {})))})
     return result
 
 
@@ -129,14 +147,21 @@ def images_of(value, old: list[dict], outfits: set[str], before: set[str]) -> li
 
 def blank(character_id: str, now: float) -> dict:
     return {"format": FORMAT, "id": character_id, "revision": 1, "name": "", "created": now, "modified": now, "pinned": False, "tags": [], "notes": "", "face": "", "body": "",
-            "description": "", "negative": "", "outfits": [], "default_outfit": "", "loras": [], "images": [], "cover": ""}
+            "description": "", "negative": "", "proportions": {"figure": "", "measures": {}}, "palette": {}, "base": "", "design": "", "outfits": [], "default_outfit": "", "loras": [],
+            "images": [], "cover": ""}
+
+
+def minors_of(record: dict) -> list[str]:
+    """The words in the texts of a character that say it is no adult."""
+    return minor_words(record["name"], *record["tags"], *(record[key] for key in (*TEXTS, "notes")), *(outfit[key] for outfit in record["outfits"] for key in ("name", "tags", "description")))
 
 
 def apply(record: dict, body: dict) -> bool:
     """Check the editable fields of `body` and put them in `record`. Answers whether more changed than the marks and the levels of the images."""
     before = copy.deepcopy(record)
     checks = {"name": name_of, "pinned": pinned_of, "tags": lambda value: tags_of(value, "character"), "notes": lambda value: text_of(value, "notes", MAX_NOTES),
-              **{key: lambda value, key=key: text_of(value, key) for key in TEXTS}, "outfits": lambda value: outfits_of(value, before["outfits"]),
+              **{key: lambda value, key=key: text_of(value, key) for key in TEXTS}, "proportions": lambda value: built(proportions_of, value),
+              "palette": lambda value: built(palette_of, value), "base": lambda value: built(base_of, value), "design": design_of, "outfits": lambda value: outfits_of(value, before["outfits"]),
               "loras": lambda value: loras_of(value, before["loras"])}
     for key, check in checks.items():
         if key in body:
@@ -145,11 +170,13 @@ def apply(record: dict, body: dict) -> bool:
     record["default_outfit"] = reference(body.get("default_outfit", record["default_outfit"]), "default_outfit", outfits, old)
     record["images"] = images_of(body.get("images", before["images"]), before["images"], outfits, old)
     record["cover"] = reference(body.get("cover", record["cover"]), "cover", ids_of(record["images"]))
+    if record["base"] == "nude" and (words := minors_of(record)):
+        raise invalid(f"A character whose texts name someone who is no adult ({', '.join(words[:3])}) cannot have a nude base. Choose a grey base layer, or change the texts.", "nude_base_refused")
     return compared(record) != compared(before)
 
 
 def compared(record: dict) -> dict:
-    return {**{key: record[key] for key in EDITABLE if key not in MARKS},
+    return {**{key: record[key] for key in EDITABLE if key not in MARKS}, "outfits": [{key: value for key, value in outfit.items() if key != "palette"} for outfit in record["outfits"]],
             "images": [{key: value for key, value in image.items() if key != "nsfw_level"} for image in record["images"]]}
 
 
@@ -187,7 +214,10 @@ def parse_record(content: bytes, character_id: str) -> dict | None:
         record["cover"] = record["cover"] if record["cover"] in ids_of(images) else ""
         # entries_of fills in what an entry lacks and leaves its unknown keys out, which the file keeps.
         record["loras"] = [{**kept, **entry} for kept, entry in zip(record["loras"], entries_of(record["loras"], "character"))]
-        apply(record, {key: record[key] for key in EDITABLE if key != "loras"})
+        # A file another system wrote keeps its texts; a nude base they rule out is not taken over.
+        base = built(base_of, record["base"])
+        apply(record, {**{key: record[key] for key in EDITABLE if key != "loras"}, "base": ""})
+        record["base"] = "" if base == "nude" and minors_of(record) else base
         return record
     except (ValueError, KeyError, TypeError, RecursionError, DetailError):
         return None
@@ -235,7 +265,7 @@ def summary_of(record: dict, missing: int) -> dict:
 def item_of(record: dict, connection) -> dict:
     loras = details_of(record["loras"], Matcher(connection, "loras"))
     return {**{key: record[key] for key in blank("", 0.0)}, "loras": loras, "images": [{key: value for key, value in image.items() if key != "file"} for image in record["images"]],
-            "missing": sum(entry["missing"] for entry in loras), "text": character_text(record)}
+            "missing": sum(entry["missing"] for entry in loras), "text": character_text(record), "words": build_fields(record)}
 
 
 def recipe_entries(loras: list[dict], matcher: Matcher) -> list[dict]:

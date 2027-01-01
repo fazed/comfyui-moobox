@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { characterRows, characterStatus, coverBlurred, coverPath, readCharacter, tagParts, takeCharacter } from "./characterstate.js";
+import { bareLabel, characterRows, characterStatus, coverBlurred, coverPath, readCharacter, tagParts, takeCharacter } from "./characterstate.js";
 import { followLibrary, libraryWidget } from "./librarywidget.js";
 import { showBlank, thumbnail } from "./loaders.js";
 import { content, element, readContent } from "./widgets.js";
@@ -19,7 +19,7 @@ export const coverThumb = (row) => thumbnail(coverUrl(row.id, row.cover), mature
 function outfitField(state, save) {
   const select = element("select", "mb-input");
   select.dataset.focus = "Outfit";
-  select.append(...[{ id: "", name: "No outfit" }, ...state.outfits].map(({ id, name }) => Object.assign(element("option", "", name), { value: id })));
+  select.append(...[{ id: "", name: bareLabel(state) }, ...state.outfits].map(({ id, name }) => Object.assign(element("option", "", name), { value: id })));
   select.value = state.outfit;
   select.addEventListener("change", () => save({ ...state, outfit: select.value }));
   const field = element("label", "mb-field mb-character-outfit");

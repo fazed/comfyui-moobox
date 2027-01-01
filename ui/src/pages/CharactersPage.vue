@@ -119,6 +119,7 @@ async function onCreated(character: Character): Promise<void> {
         <AppIcon name="upload" :size="16" />{{ importing ? t('characters.import.busy') : t('characters.import') }}
       </button>
       <input ref="importInput" type="file" class="hidden" accept=".zip,application/zip" :aria-label="t('characters.import')" data-testid="character-import-input" @change="onImport" />
+      <RouterLink :to="{ name: 'studio' }" class="lm-btn" data-testid="character-design"><AppIcon name="wand" :size="16" />{{ t('studio.design') }}</RouterLink>
       <button id="character-new" type="button" class="lm-btn lm-btn--primary" data-testid="character-new" @click="creating = true">
         <AppIcon name="plus" :size="16" />{{ t('characters.new') }}
       </button>

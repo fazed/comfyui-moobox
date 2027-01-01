@@ -7,19 +7,24 @@
 import { computed, ref, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import AppIcon from './AppIcon.vue'
+import CharacterBase from './CharacterBase.vue'
+import CharacterBuild from './CharacterBuild.vue'
 import CharacterExportDialog from './CharacterExportDialog.vue'
 import CharacterImages from './CharacterImages.vue'
 import CharacterLoras from './CharacterLoras.vue'
 import CharacterOutfits from './CharacterOutfits.vue'
 import CharacterOutput from './CharacterOutput.vue'
+import CharacterPalette from './CharacterPalette.vue'
 import CharacterSaveNotice from './CharacterSaveNotice.vue'
 import CharacterTextField from './CharacterTextField.vue'
 import InputDialog from './InputDialog.vue'
 import StackTagsEditor from './StackTagsEditor.vue'
 import type { Character, CharacterText } from '@/api/characters'
+import { useCharacterBuild } from '@/composables/useCharacterBuild'
 import type { CharactersState } from '@/composables/useCharacters'
 import { copyText, useToasts } from '@/composables/useFeedback'
 import { useSendToWorkflow } from '@/composables/useSendToWorkflow'
+import { bodySwatches, withColour } from '@/utils/characterColours'
 import { CHARACTER_MAX_NOTES, CHARACTER_MAX_TEXT } from '@/utils/characters'
 import { rekaLayerOpen } from '@/utils/dismiss'
 import { formatDateTime } from '@/utils/format'
@@ -32,6 +37,7 @@ defineEmits<{ back: []; delete: [] }>()
 const toasts = useToasts()
 const workflow = useSendToWorkflow()
 const { saving, dirty } = props.state
+const { catalog: build } = useCharacterBuild()
 
 const renaming = ref(false)
 const exporting = ref(false)
@@ -41,6 +47,7 @@ const outfit = ref(props.character.default_outfit || props.character.outfits[0]?
 
 const outfitName = computed(() => props.character.outfits.find((entry) => entry.id === outfit.value)?.name ?? '')
 const text = computed(() => props.character.text[outfit.value])
+const swatches = computed(() => bodySwatches(props.character.face, props.character.body, props.character.palette))
 const knownTags = computed(() => stackTags(props.state.characters.value).map((entry) => entry.tag))
 const status = computed(() => (saving.value ? t('characters.saving') : dirty.value ? t('characters.waiting') : savedOnce.value ? t('characters.saved') : ''))
 
@@ -52,6 +59,7 @@ watch(
 )
 
 const commit = () => void (dirty.value && props.state.flush())
+const setColour = (part: string, colour: string | null, typing: boolean) => void props.state.edit({ palette: withColour(props.character.palette, part, colour) }, typing)
 
 // --- Images: drop and paste ---------------------------------------------------
 
@@ -153,6 +161,9 @@ async function startExport(): Promise<void> {
         <AppIcon name="send" :size="16" />{{ t('characters.send.loras') }}
       </button>
       <button type="button" class="lm-btn" :disabled="!character.loras.length" data-testid="character-copy-syntax" @click="state.copySyntax()"><AppIcon name="copy" :size="16" />{{ t('stacks.copySyntax') }}</button>
+      <RouterLink class="lm-btn" :to="{ name: 'studio', query: { character: character.id, ...(outfit ? { outfit } : {}) } }" :title="t('studio.drawSheetHint')" data-testid="character-studio">
+        <AppIcon name="wand" :size="16" />{{ character.design ? t('studio.continueStudio') : t('studio.drawSheet') }}
+      </RouterLink>
       <span class="flex-1" aria-hidden="true"></span>
       <button type="button" class="lm-btn lm-btn--ghost" data-testid="character-duplicate" @click="state.duplicate()"><AppIcon name="files" :size="16" />{{ t('characters.duplicate') }}</button>
       <button type="button" class="lm-btn lm-btn--ghost" data-testid="character-export" @click="startExport"><AppIcon name="download" :size="16" />{{ t('characters.export') }}</button>
@@ -174,6 +185,13 @@ async function startExport(): Promise<void> {
         @commit="commit"
       />
     </div>
+
+    <CharacterPalette id="character-colours" :label="t('characters.colours.body')" :swatches="swatches" :hint="t('characters.colours.hint')" @update="setColour" />
+
+    <template v-if="build">
+      <CharacterBuild :character="character" :state="state" :build="build" :outfit="outfit" />
+      <CharacterBase :character="character" :state="state" :build="build" />
+    </template>
 
     <CharacterOutfits v-model:outfit="outfit" :character="character" :state="state" @commit="commit" />
 

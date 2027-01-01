@@ -51,7 +51,7 @@ onMounted(() => void backups.load())
       <p class="mt-1">{{ t('set.section.backups.insideList') }}</p>
     </details>
     <template v-if="status?.contents">
-      <p class="text-sm tabular-nums" data-testid="backups-contents">{{ t('set.section.backups.size', { recipes: status.contents.recipes, characters: status.contents.characters, size: formatBytes(status.contents.bytes) }) }}</p>
+      <p class="text-sm tabular-nums" data-testid="backups-contents">{{ t('set.section.backups.size', { recipes: status.contents.recipes, characters: status.contents.characters, designs: status.contents.designs, styles: status.contents.styles, size: formatBytes(status.contents.bytes) }) }}</p>
       <p v-if="status.contents.over" class="flex items-start gap-2 text-sm text-warning" role="status" data-testid="backups-over">
         <AppIcon name="alert" :size="16" class="mt-[2px] flex-none" />{{ t('set.section.backups.over', { limit: formatBytes(status.contents.limit) }) }}
       </p>
