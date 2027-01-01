@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type Component, defineComponent, h } from 'vue'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+import { createModelApi } from '@/api/endpoints'
 import { setFetch } from '@/api/http'
-import type { RecipeItem } from '@/api/types'
+import type { ModelItem, RecipeItem } from '@/api/types'
 import ActivityPanel from '@/components/ActivityPanel.vue'
 import CharacterCreateDialog from '@/components/CharacterCreateDialog.vue'
 import GlobalSearchDialog from '@/components/GlobalSearchDialog.vue'
+import ModelDrawer from '@/components/ModelDrawer.vue'
 import RecipeCard from '@/components/RecipeCard.vue'
 import RecipeDrawer from '@/components/RecipeDrawer.vue'
 import SearchCombobox from '@/components/SearchCombobox.vue'
@@ -52,6 +54,15 @@ async function type(selector: string, text: string) {
   return field
 }
 
+async function pick(id: string, file: File) {
+  const input = get(id)
+  Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+  await input.trigger('change')
+  await flushPromises()
+}
+
+const lastToast = () => useToasts().toasts.value.at(-1)!
+
 async function answerConfirm(yes: boolean) {
   await flushPromises()
   useConfirm().confirmState.value!.resolve(yes)
@@ -62,6 +73,8 @@ beforeEach(() => {
   localStorage.clear()
   useAppSettings().settings.value = {}
   useToasts().toasts.value = []
+  URL.createObjectURL = vi.fn(() => 'blob:picture')
+  URL.revokeObjectURL = vi.fn()
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn(async () => undefined) } })
 })
 
@@ -298,6 +311,74 @@ describe('Characters page', () => {
     expect(document.activeElement?.id).toBe('character-new')
   })
 
+  it('exports after saving, without image metadata unless asked, under its real name and without leaving the page', async () => {
+    const backend = installCharacters()
+    const downloads: [string, string][] = []
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push([this.getAttribute('href')!, this.download])
+    })
+    await openPage()
+    await type('#character-notes', 'remember')
+    await click('character-export')
+    expect(backend.stored.notes).toBe('remember')
+    expect(get('character-export-dialog').text()).toContain('Your notes go along')
+    const box = get('character-export-metadata')
+    expect((box.element as HTMLInputElement).checked).toBe(false)
+    expect(document.activeElement).toBe(box.element)
+    const submit = async () => {
+      await get('character-export-dialog').trigger('submit')
+      await flushPromises()
+    }
+    backend.intercept = (call) => (call.path.endsWith('/export') ? json({ success: false, error: 'disk full' }, 500) : undefined)
+    await submit()
+    expect(get('character-export-dialog').get('[role="alert"]').text()).toContain('disk full')
+    backend.intercept = null
+    await submit()
+    expect(downloads).toEqual([['blob:picture', 'Mirá 100%.character.zip']])
+    expect(find('character-export-dialog').exists()).toBe(false)
+    expect(lastToast().kind).toBe('success')
+
+    backend.skipped = 2
+    await click('character-export')
+    await get('character-export-metadata').setValue(true)
+    await submit()
+    const exports = backend.calls.filter((call) => call.path.endsWith('/export'))
+    expect(exports.map((call) => [call.method, call.query.get('metadata')])).toEqual([['GET', '0'], ['GET', '0'], ['GET', '1']])
+    expect(lastToast()).toMatchObject({ kind: 'warning', message: expect.stringContaining('Images left out: 2') })
+    clicked.mockRestore()
+  })
+
+  it('does not export while the last change cannot be saved', async () => {
+    const backend = installCharacters()
+    await openPage()
+    backend.intercept = (call) => (call.path.endsWith('/update') ? json({ success: false, error: 'no' }, 500) : undefined)
+    await type('#character-notes', 'x')
+    await click('character-export')
+    expect(find('character-export-dialog').exists()).toBe(false)
+    expect(lastToast().message).toContain('not saved yet')
+  })
+
+  it('imports a file, saves the open character first, opens the new one and names what was left out', async () => {
+    const backend = installCharacters()
+    const router = await openPage()
+    backend.importErrors = ['images/1.png: broken']
+    // The helper stores one character; the save of the first one comes after the import replaced it.
+    backend.intercept = (entry) => (entry.path === `characters/${ID}/update` ? json({ success: true, character: character({ notes: String(entry.body!.notes), revision: 4 }) }) : undefined)
+    await type('#character-notes', 'last words')
+    await pick('character-import-input', new File(['zip'], 'm.character.zip'))
+    const call = backend.calls.find((entry) => entry.path === 'characters/import')!
+    expect((call.form!.get('file') as File).name).toBe('m.character.zip')
+    expect(backend.calls.some((entry) => entry.path === `characters/${ID}/update`)).toBe(true)
+    expect(router.currentRoute.value.query.open).toBe('c'.repeat(32))
+    expect(body().get('#character-title').text()).toBe('Imported')
+    expect(lastToast()).toMatchObject({ kind: 'warning', message: expect.stringContaining('images/1.png: broken') })
+
+    backend.intercept = (entry) => (entry.path === 'characters/import' ? json({ success: false, error: 'not a zip' }, 400) : undefined)
+    await pick('character-import-input', new File(['x'], 'x.zip'))
+    expect(lastToast()).toMatchObject({ kind: 'error', message: expect.stringContaining('not a zip') })
+    expect(get('character-import').text()).toBe('Import')
+  })
+
   it('names every control of the editor', async () => {
     installCharacters({ images: [image('one')] })
     await openPage()
@@ -365,6 +446,77 @@ describe('New character dialog', () => {
     expect(get('character-no-catalog').get('a').attributes('href')).toBe('/tags')
   })
 
+  const png = (name = 'a.png') => new File(['1'], name, { type: 'image/png' })
+  const chooseImage = async () => {
+    await show(CharacterCreateDialog)
+    await body().get('input[value="image"]').setValue(true)
+  }
+
+  it('divides the prompt of a picked image and adds the image to the character', async () => {
+    const backend = installCharacters()
+    await chooseImage()
+    await pick('character-create-image', new File(['1'], 'a.gif', { type: 'image/gif' }))
+    expect(body().get('.lm-error-text[role="alert"]').text()).toContain('a.gif')
+    await pick('character-create-image', png())
+    expect((backend.calls.at(-1)!.form!.get('image') as File).name).toBe('a.png')
+    expect(get('character-draft-face').text()).toContain('blue eyes')
+    expect(get('character-create-picture').get('img').attributes('src')).toBe('blob:picture')
+    expect(document.activeElement?.id).toBe('character-create-name')
+    await body().get('#character-create-name').setValue('Anna')
+    await submit()
+    expect(backend.stored.images).toMatchObject([{ id: 'hash-a.png', role: 'other', outfit: '' }])
+    expect(wrapper!.emitted('created')).toMatchObject([[{ name: 'Anna', images: [{ id: 'hash-a.png' }] }]])
+  })
+
+  it('takes a dropped or pasted image, and starts empty with an image that holds no prompt', async () => {
+    const backend = installCharacters()
+    backend.draft = { catalog: false, found: false, draft: { name: '', face: '', body: '', outfit: '', description: '', negative: '', loras: [], left_out: [] } }
+    const send = async (kind: string, data: object) => {
+      const event = new Event(kind, { bubbles: true, cancelable: true })
+      document.body.dispatchEvent(Object.assign(event, data))
+      await flushPromises()
+      return event
+    }
+    await chooseImage()
+    const drop = await send('drop', { dataTransfer: { types: ['Files'], files: [png('drop.png')] } })
+    expect(drop.defaultPrevented).toBe(true)
+    expect(get('character-create-picture').text()).toContain('holds no prompt')
+    expect(find('character-no-catalog').exists()).toBe(false)
+    expect(find('character-draft-tags').exists()).toBe(false)
+    await body().findAll('button').find((button) => button.text() === 'Back')!.trigger('click')
+    await send('paste', { clipboardData: { types: ['Files'], files: [png('paste.png')] } })
+    await body().get('#character-create-name').setValue('Anna')
+    await submit()
+    expect(backend.stored.images.map((entry) => entry.id)).toEqual(['hash-paste.png'])
+  })
+
+  it.each(['empty', 'prompt'])('does not add an image the user went back from to start with: %s', async (source) => {
+    const backend = installCharacters()
+    await chooseImage()
+    await pick('character-create-image', png())
+    await body().findAll('button').find((button) => button.text() === 'Back')!.trigger('click')
+    await body().get(`input[value="${source}"]`).setValue(true)
+    if (source === 'prompt') {
+      await body().get('#character-create-prompt').setValue('blue eyes')
+      await submit()
+    }
+    await body().get('#character-create-name').setValue('Anna')
+    await submit()
+    expect(wrapper!.emitted('created')).toHaveLength(1)
+    expect(backend.stored.images).toEqual([])
+  })
+
+  it('keeps the character when its image cannot be added, and says so', async () => {
+    const backend = installCharacters()
+    await chooseImage()
+    await pick('character-create-image', png())
+    await body().get('#character-create-name').setValue('Anna')
+    backend.intercept = (call) => (call.path.endsWith('/images') ? json({ success: true, character: backend.stored, errors: ['a.png: too many pixels'], added: [] }) : undefined)
+    await submit()
+    expect(wrapper!.emitted('created')).toMatchObject([[{ name: 'Anna' }]])
+    expect(lastToast()).toMatchObject({ kind: 'warning', message: 'Created Anna, but the image was not added: a.png: too many pixels' })
+  })
+
   it('finds a recipe by title', async () => {
     const backend = installCharacters()
     backend.intercept = (call) => (call.path === 'recipes' ? json({ items: [{ id: 'r1', title: 'Sunset' }], total: 1 }) : undefined)
@@ -402,6 +554,76 @@ describe('characters elsewhere in the app', () => {
     await show(RecipeDrawer, '/recipes', { item: recipe, actions: {} as RecipeActions })
     await click('recipe-create-character')
     expect(wrapper!.emitted('character')![0][0]).toMatchObject({ id: 'r1' })
+  })
+
+  const MODEL = { model_name: 'Style A', file_name: 'a', file_path: 'D:/loras/a.safetensors', folder: '', preview_url: '/api/lm/previews?v=1&path=D%3A%2Floras%2Fa.png', preview_nsfw_level: 8, base_model: '', tags: [], sha256: '', civitai: {} } as unknown as ModelItem
+  const openDrawer = (item: Partial<ModelItem> = {}) => show(ModelDrawer, '/loras', { item: { ...MODEL, ...item }, api: createModelApi('loras') })
+  const newFromLora = async () => {
+    await body().get('button[aria-label="More actions"]').trigger('click')
+    await flushPromises()
+    await body().findAll('[role="menuitem"]').find((entry) => entry.text() === 'New character from this LoRA')!.trigger('click')
+    await flushPromises()
+  }
+
+  it('lists the characters of a LoRA in its details, only when there are any, and asks about unsaved notes before it opens one', async () => {
+    const router = await openDrawer()
+    const link = get('drawer-character')
+    expect(link.text()).toBe('Mira')
+    expect(link.attributes('href')).toBe(`/characters?open=${ID}`)
+    await body().get('#drawer-notes').setValue('draft')
+    await link.trigger('click')
+    await answerConfirm(false)
+    expect(router.currentRoute.value.path).toBe('/loras')
+    await link.trigger('click')
+    await answerConfirm(true)
+    expect(router.currentRoute.value.fullPath).toBe(`/characters?open=${ID}`)
+    wrapper!.unmount()
+
+    await openDrawer({ file_path: 'D:/loras/other.safetensors' })
+    expect(find('drawer-characters').exists()).toBe(false)
+  })
+
+  it('asks for the characters of the next LoRA after a pause, and says when that failed', async () => {
+    await openDrawer()
+    const asked = () => backend.calls.filter((call) => call.path === 'characters/by-lora').map((call) => call.query.get('file_path'))
+    backend.intercept = (call) => (call.path === 'characters/by-lora' ? json({ success: false, error: 'busy' }, 500) : undefined)
+    await wrapper!.setProps({ item: { ...MODEL, file_path: 'D:/loras/b.safetensors' } })
+    expect(find('drawer-characters').exists()).toBe(false)
+    await wrapper!.setProps({ item: { ...MODEL, file_path: 'D:/loras/c.safetensors' } })
+    await vi.waitFor(() => expect(get('drawer-characters').get('[role="alert"]').text()).toContain('busy'))
+    expect(asked()).toEqual(['D:/loras/a.safetensors', 'D:/loras/c.safetensors'])
+  })
+
+  it('makes a character from a LoRA with its preview picture and the rating of it', async () => {
+    useAppSettings().settings.value = { blur_mature_content: true }
+    backend.draft = { catalog: false, found: true, draft: { name: 'Style A', face: '', body: '', outfit: '', description: '', negative: '', loras: [lora('a.safetensors')], left_out: [] } }
+    const router = await openDrawer()
+    await newFromLora()
+    expect(backend.posts('/draft')).toEqual([{ file_path: 'D:/loras/a.safetensors' }])
+    expect((body().get('#character-create-name').element as HTMLInputElement).value).toBe('Style A')
+    expect(get('character-create-loras').text()).toContain('a')
+    expect(get('character-create-picture').get('img').classes()).toContain('blur-[18px]')
+    await get('character-create').trigger('submit')
+    await flushPromises()
+    expect(backend.calls.find((call) => call.path === 'previews')!.query.get('path')).toBe('D:/loras/a.png')
+    expect(backend.stored).toMatchObject({ name: 'Style A', loras: [{ name: 'a.safetensors' }], images: [{ role: 'other', nsfw_level: 8 }] })
+    expect(router.currentRoute.value.fullPath).toBe(`/characters?open=${'b'.repeat(32)}`)
+  })
+
+  it.each(['a.mp4', 'a.gif'])('leaves the preview %s out, offers another try after a failed draft, and gives the focus back', async (file) => {
+    await openDrawer({ preview_url: `/api/lm/previews?path=D%3A%2Floras%2F${file}&v=1` })
+    backend.intercept = (call) => (call.path === 'characters/draft' ? json({ success: false, error: 'gone' }, 404) : undefined)
+    await newFromLora()
+    expect(get('character-create').get('[role="alert"]').text()).toContain('gone')
+    expect(body().find('input[name="character-source"]').exists()).toBe(false)
+    backend.intercept = null
+    await get('character-create').trigger('submit')
+    await flushPromises()
+    expect(body().find('#character-create-name').exists()).toBe(true)
+    expect(find('character-create-picture').exists()).toBe(false)
+    await get('character-create').findAll('button').find((button) => button.text() === 'Cancel')!.trigger('click')
+    await flushPromises()
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('More actions')
   })
 
   it('finds characters by name and tag in the global search', async () => {

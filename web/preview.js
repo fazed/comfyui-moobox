@@ -1,7 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { glyph } from "./icons.js";
-import { counterText, outputKey, stepIndex } from "./previewstate.js";
+import { counterText, outputKey, stepIndex, viewPath } from "./previewstate.js";
 import "./styles.js";
 
 function element(tag, className, text) {
@@ -11,11 +11,7 @@ function element(tag, className, text) {
   return el;
 }
 
-function imageUrl(file, thumbnail) {
-  const params = new URLSearchParams({ filename: file.name, subfolder: file.subfolder, type: file.type });
-  if (thumbnail) params.set("preview", "webp;80");
-  return api.apiURL(`/view?${params}`);
-}
+const imageUrl = (file, thumbnail) => api.apiURL(viewPath(file, thumbnail));
 
 function previewWidget(node) {
   let files = [];
@@ -73,6 +69,8 @@ function previewWidget(node) {
   // New nodes start large enough to show an image. No minimum: it would stretch smaller saved sizes on load.
   node.setSize([Math.max(node.size[0], 400), Math.max(node.size[1], 460)]);
   show();
+  // For "Add to character…": the index of the enlarged image, -1 while the thumbnails show.
+  node.enlargedImage = () => (enlarged ? index : -1);
   return (images) => { files = images; index = 0; enlarged = images.length === 1; fillGrid(); show(); };
 }
 

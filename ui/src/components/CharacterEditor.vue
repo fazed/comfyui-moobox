@@ -7,6 +7,7 @@
 import { computed, ref, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import AppIcon from './AppIcon.vue'
+import CharacterExportDialog from './CharacterExportDialog.vue'
 import CharacterImages from './CharacterImages.vue'
 import CharacterLoras from './CharacterLoras.vue'
 import CharacterOutfits from './CharacterOutfits.vue'
@@ -33,6 +34,7 @@ const workflow = useSendToWorkflow()
 const { saving, dirty } = props.state
 
 const renaming = ref(false)
+const exporting = ref(false)
 const dropping = ref(false)
 const savedOnce = ref(false)
 const outfit = ref(props.character.default_outfit || props.character.outfits[0]?.id || '')
@@ -101,6 +103,10 @@ async function sendTags(): Promise<void> {
 async function sendLoras(): Promise<void> {
   if (await props.state.allSaved()) await workflow.sendCharacterLoras(props.character.id, props.character.name)
 }
+
+async function startExport(): Promise<void> {
+  exporting.value = await props.state.allSaved()
+}
 </script>
 
 <template>
@@ -149,6 +155,7 @@ async function sendLoras(): Promise<void> {
       <button type="button" class="lm-btn" :disabled="!character.loras.length" data-testid="character-copy-syntax" @click="state.copySyntax()"><AppIcon name="copy" :size="16" />{{ t('stacks.copySyntax') }}</button>
       <span class="flex-1" aria-hidden="true"></span>
       <button type="button" class="lm-btn lm-btn--ghost" data-testid="character-duplicate" @click="state.duplicate()"><AppIcon name="files" :size="16" />{{ t('characters.duplicate') }}</button>
+      <button type="button" class="lm-btn lm-btn--ghost" data-testid="character-export" @click="startExport"><AppIcon name="download" :size="16" />{{ t('characters.export') }}</button>
       <button type="button" class="lm-btn lm-btn--ghost text-danger" data-testid="character-delete" @click="$emit('delete')"><AppIcon name="trash" :size="16" />{{ t('characters.delete') }}</button>
     </div>
 
@@ -199,5 +206,6 @@ async function sendLoras(): Promise<void> {
       :submit="state.rename"
       @close="renaming = false"
     />
+    <CharacterExportDialog v-if="exporting" :character="character" @close="exporting = false" />
   </section>
 </template>

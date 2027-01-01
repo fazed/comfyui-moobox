@@ -17,6 +17,7 @@ from PIL import Image, ImageOps
 
 from . import genmeta, netfetch
 from .detail import DetailService
+from .genmeta import SOURCE_ORDER
 from .library import normalise_path, path_key
 from .previews import PREVIEW_WIDTH, WEBP_QUALITY, sniff
 from .provider import INTERACTIVE, ProviderError
@@ -30,7 +31,6 @@ MAX_LOOKUPS = 20
 SLOTS = 4
 NO_METADATA = "No metadata found in this image"
 UNSUPPORTED = "Use a JPEG, PNG or WebP image."
-SOURCE_ORDER = ("recipe", "a1111", "civitai", "comfyui")
 DIAGNOSTIC_NAMES = {"a1111": "parameters", "comfyui": "prompt"}
 BASE64_LIMIT = 28_000_000
 CIVITAI_PAGE = re.compile(r"^/images/(\d+)(?:[/?#].*)?$")

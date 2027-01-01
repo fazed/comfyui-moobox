@@ -1,28 +1,37 @@
 <script setup lang="ts">
 /**
- * New character: empty, from a pasted prompt or from a recipe. The last two are divided by the manager
- * (`characters/draft`) and shown for review first: name, tags per section (CharacterDraftTags.vue), description,
- * negative and LoRAs. Nothing is stored before Create. With `recipe` the dialog starts at the review of that recipe.
+ * New character: empty, or from a pasted prompt, an image, a recipe or a LoRA. All but the first are divided by the
+ * manager (`characters/draft`) and shown for review first: name, tags per section (CharacterDraftTags.vue), description,
+ * negative and LoRAs. Nothing is stored before Create. With `recipe` or `lora` the dialog starts at the review of it.
+ * The image, or the preview picture of the LoRA, is added after Create; when that fails the character stays.
  */
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { useTimeoutFn } from '@vueuse/core'
+import { useObjectUrl, useTimeoutFn } from '@vueuse/core'
 import AppIcon from './AppIcon.vue'
 import CharacterDraftTags from './CharacterDraftTags.vue'
+import CharacterImagePicker from './CharacterImagePicker.vue'
+import LazyMedia from './LazyMedia.vue'
 import ModalShell from './ModalShell.vue'
 import { charactersApi, type Character, type CharacterDraftAnswer } from '@/api/characters'
+import { requestBlob } from '@/api/http'
 import { recipesApi } from '@/api/recipes'
 import { errorCode } from '@/api/stacks'
-import type { RecipeItem } from '@/api/types'
+import type { ModelItem, RecipeItem } from '@/api/types'
+import { useAppSettings } from '@/composables/useAppSettings'
+import { useToasts } from '@/composables/useFeedback'
 import { recipeTitle } from '@/composables/useRecipeActions'
-import { CHARACTER_MAX_NAME, CHARACTER_MAX_TEXT, draftTags, sectionText, type DraftTag } from '@/utils/characters'
+import { withMountPrefix } from '@/utils/basePath'
+import { CHARACTER_MAX_NAME, CHARACTER_MAX_TEXT, checkImages, draftTags, sectionText, type DraftTag } from '@/utils/characters'
+import { isVideoUrl } from '@/utils/format'
+import { isBlurred } from '@/utils/mature'
 import { entryLabel, nameError, storedEntry } from '@/utils/stacks'
 import { t } from '@/i18n'
 
-const props = defineProps<{ recipe?: RecipeItem }>()
+const props = defineProps<{ recipe?: RecipeItem; lora?: ModelItem }>()
 const emit = defineEmits<{ close: []; created: [character: Character] }>()
 
-const SOURCES = ['empty', 'prompt', 'recipe'] as const
+const SOURCES = ['empty', 'prompt', 'image', 'recipe'] as const
 /** Limit of the manager for a pasted prompt. */
 const MAX_PROMPT = 50_000
 const source = ref<(typeof SOURCES)[number]>(props.recipe ? 'recipe' : 'empty')
@@ -34,13 +43,53 @@ const error = ref<string | null>(null)
 
 const draft = ref<CharacterDraftAnswer | null>(null)
 const catalog = ref(true)
+const found = ref(true)
 const tags = ref<DraftTag[]>([])
 const description = ref('')
 const negative = ref('')
 const nameField = ref<HTMLInputElement | null>(null)
 
 const invalidName = computed(() => nameError(name.value))
-const title = computed(() => (props.recipe ? t('characters.create.titleRecipe', { name: recipeTitle(props.recipe) }) : t('characters.create.title')))
+const title = computed(() => {
+  const from = props.recipe ? recipeTitle(props.recipe) : props.lora && (props.lora.model_name || props.lora.file_name)
+  return from ? t('characters.create.titleFrom', { name: from }) : t('characters.create.title')
+})
+
+// --- The picture that is added after Create ------------------------------------
+
+const toasts = useToasts()
+const { settings } = useAppSettings()
+const image = shallowRef<File>()
+const imageUrl = useObjectUrl(image)
+/** The preview of the LoRA, unless it is a video or a GIF: a character takes neither. */
+const preview = computed(() => {
+  const url = props.lora?.preview_url ?? ''
+  return isVideoUrl(url) || /\.gif(?=[?#&]|$)/i.test(url) ? '' : url
+})
+const pictureUrl = computed(() => imageUrl.value || (preview.value && withMountPrefix(preview.value)))
+const level = computed(() => props.lora?.preview_nsfw_level ?? 0)
+const blurred = computed(() => isBlurred(level.value, !!settings.value?.blur_mature_content || settings.value?.show_only_sfw === true))
+
+/** Adds the picture to the new character; the character as it is then. */
+async function addPicture(character: Character): Promise<Character> {
+  let added = character
+  try {
+    const file = image.value ?? new File([(await requestBlob(preview.value.replace(/^\/api\/lm\//, ''), { method: 'GET' })).blob], props.lora!.file_name)
+    const answer = await charactersApi.addImage(character.id, character.revision, file)
+    if (answer.errors.length) throw new Error(answer.errors.join('\n'))
+    added = answer.character
+  } catch (err) {
+    toasts.warning(t('characters.create.pictureFailed', { name: character.name, error: (err as Error).message }))
+    return character
+  }
+  if (!level.value) return added
+  try {
+    return await charactersApi.update(added.id, { revision: added.revision, images: added.images.map(({ id, role, outfit }) => ({ id, role, outfit, nsfw_level: level.value })) })
+  } catch (err) {
+    toasts.warning(t('characters.create.ratingFailed', { name: character.name, error: (err as Error).message }))
+    return added
+  }
+}
 
 // --- Recipe search -----------------------------------------------------------
 
@@ -69,20 +118,23 @@ watch(source, (value) => {
 
 // --- Divide and create -------------------------------------------------------
 
-async function divide(from: { text: string } | { recipe_id: string }): Promise<void> {
+async function divide(from: Parameters<typeof charactersApi.draft>[0] | File): Promise<void> {
   if (busy.value) return
   busy.value = true
   error.value = null
   try {
-    const answer = await charactersApi.draft(from)
+    const answer = await (from instanceof File ? charactersApi.draftImage(from) : charactersApi.draft(from))
+    image.value = from instanceof File ? from : undefined
     draft.value = answer.draft
     catalog.value = answer.catalog
+    found.value = answer.found
     tags.value = draftTags(answer.draft)
     name.value = answer.draft.name || name.value
     description.value = answer.draft.description
     negative.value = answer.draft.negative
   } catch (err) {
-    error.value = t('characters.create.draftFailed', { error: (err as Error).message })
+    const failed = from instanceof File ? 'characters.create.imageFailed' : 'file_path' in from ? 'characters.create.loraFailed' : 'characters.create.draftFailed'
+    error.value = t(failed, { error: (err as Error).message })
   } finally {
     busy.value = false
   }
@@ -93,6 +145,12 @@ async function divide(from: { text: string } | { recipe_id: string }): Promise<v
   await nextTick()
   nameField.value?.focus()
   nameField.value?.select()
+}
+
+function onImage(file: File): void {
+  const { files, errors } = checkImages([file])
+  if (files.length) void divide(files[0])
+  else error.value = errors[0]
 }
 
 function back(): void {
@@ -120,7 +178,7 @@ async function create(): Promise<void> {
         loras: draft.value.loras.map(storedEntry),
       }),
     })
-    emit('created', character)
+    emit('created', draft.value && pictureUrl.value ? await addPicture(character) : character)
   } catch (err) {
     error.value = errorCode(err) === 'name_taken' ? t('characters.nameTaken') : (err as Error).message
   } finally {
@@ -129,11 +187,13 @@ async function create(): Promise<void> {
 }
 
 function onSubmit(): void {
-  if (draft.value || source.value === 'empty') void create()
+  if (props.lora && !draft.value) void divide({ file_path: props.lora.file_path })
+  else if (draft.value || source.value === 'empty') void create()
   else if (source.value === 'prompt' && prompt.value.trim()) void divide({ text: prompt.value })
 }
 
 onMounted(async () => {
+  if (props.lora) return divide({ file_path: props.lora.file_path })
   if (props.recipe) return divide({ recipe_id: props.recipe.id })
   await nextTick()
   nameField.value?.focus()
@@ -144,7 +204,8 @@ onMounted(async () => {
   <ModalShell :title="title" title-id="character-create-title" :busy="busy" :wide="!!draft" @close="emit('close')">
     <form class="flex min-h-0 flex-1 flex-col" novalidate data-testid="character-create" @submit.prevent="onSubmit">
       <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-4">
-        <fieldset v-if="!draft" class="flex flex-col">
+        <p v-if="lora && !draft && busy" class="lm-hint" role="status">{{ t('common.loading') }}</p>
+        <fieldset v-if="!draft && !lora" class="flex flex-col">
           <legend class="lm-label">{{ t('characters.create.start') }}</legend>
           <div class="lm-seg">
             <label v-for="option in SOURCES" :key="option">
@@ -154,7 +215,7 @@ onMounted(async () => {
           </div>
         </fieldset>
 
-        <div v-if="draft || source === 'empty'" class="flex flex-col">
+        <div v-if="draft || (source === 'empty' && !lora)" class="flex flex-col">
           <label class="lm-label" for="character-create-name">{{ t('characters.nameLabel') }}</label>
           <input
             id="character-create-name"
@@ -176,6 +237,8 @@ onMounted(async () => {
           <textarea id="character-create-prompt" v-model="prompt" class="lm-textarea" rows="8" :maxlength="MAX_PROMPT" :placeholder="t('characters.create.promptPlaceholder')" spellcheck="false"></textarea>
         </div>
 
+        <CharacterImagePicker v-if="!draft && source === 'image'" :busy="busy" @pick="onImage" />
+
         <div v-if="!draft && source === 'recipe'" class="flex min-h-0 flex-col gap-2">
           <p v-if="recipe && busy" class="lm-hint" role="status">{{ t('common.loading') }}</p>
           <template v-else>
@@ -196,12 +259,18 @@ onMounted(async () => {
         </div>
 
         <template v-if="draft">
-          <p v-if="!catalog" class="flex items-start gap-2 text-sm text-warning" role="status" data-testid="character-no-catalog">
+          <div v-if="pictureUrl" class="flex items-center gap-3" data-testid="character-create-picture">
+            <LazyMedia class="h-[6rem] w-[4.5rem] flex-none rounded-sm bg-sunken" :media-class="['size-full object-contain', blurred && 'scale-110 blur-[18px]']" :src="pictureUrl" kind="image" aria-hidden="true" />
+            <p class="min-w-0 text-sm text-muted" role="status">{{ found ? t('characters.create.picture') : t('characters.create.noPrompt') }}</p>
+          </div>
+          <p v-if="!catalog && tags.length" class="flex items-start gap-2 text-sm text-warning" role="status" data-testid="character-no-catalog">
             <AppIcon name="alert" :size="16" class="mt-[2px] flex-none" />
             <span>{{ t('characters.create.noCatalog') }} <RouterLink to="/tags" class="underline" @click="emit('close')">{{ t('characters.create.openTags') }}</RouterLink></span>
           </p>
-          <p class="text-sm text-muted">{{ t('characters.create.draftHint') }}</p>
-          <CharacterDraftTags v-model="tags" />
+          <template v-if="tags.length">
+            <p class="text-sm text-muted">{{ t('characters.create.draftHint') }}</p>
+            <CharacterDraftTags v-model="tags" />
+          </template>
           <div>
             <label class="lm-label" for="character-create-description">{{ t('characters.field.description') }}</label>
             <textarea id="character-create-description" v-model="description" class="lm-textarea" rows="3" :maxlength="CHARACTER_MAX_TEXT"></textarea>
@@ -223,9 +292,10 @@ onMounted(async () => {
         <p v-if="error" class="lm-error-text" role="alert">{{ error }}</p>
       </div>
       <div class="lm-dialog-footer">
-        <button v-if="draft" type="button" class="lm-btn mr-auto" :disabled="busy" @click="back">{{ t('characters.create.back') }}</button>
+        <button v-if="draft && !lora" type="button" class="lm-btn mr-auto" :disabled="busy" @click="back">{{ t('characters.create.back') }}</button>
         <button type="button" class="lm-btn" :disabled="busy" @click="emit('close')">{{ t('common.cancel') }}</button>
-        <button v-if="draft || source === 'empty'" type="submit" class="lm-btn lm-btn--primary" :disabled="busy || !name.trim()" data-testid="character-create-submit">{{ t('characters.create.submit') }}</button>
+        <button v-if="lora && !draft" type="submit" class="lm-btn lm-btn--primary" :disabled="busy">{{ t('common.retry') }}</button>
+        <button v-else-if="draft || source === 'empty'" type="submit" class="lm-btn lm-btn--primary" :disabled="busy || !name.trim()" data-testid="character-create-submit">{{ t('characters.create.submit') }}</button>
         <button v-else-if="source === 'prompt'" type="submit" class="lm-btn lm-btn--primary" :disabled="busy || !prompt.trim()" data-testid="character-create-divide">{{ t('characters.create.divide') }}</button>
       </div>
     </form>

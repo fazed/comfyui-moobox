@@ -12,6 +12,9 @@ const WIDGET = "character_data";
 const coverUrl = (id, cover) => { const path = coverPath(id, cover); return path && api.apiURL(path); };
 const mature = (cover) => coverBlurred(content("characters").policy, cover);
 
+// The cover of a character in a list, by its row {id, cover}.
+export const coverThumb = (row) => thumbnail(coverUrl(row.id, row.cover), mature(row.cover));
+
 // A change of the outfit is one undo step and needs no manager.
 function outfitField(state, save) {
   const select = element("select", "mb-input");
@@ -58,7 +61,7 @@ function characterWidget(node, name) {
     },
     controls: (state, save) => (state.outfits.length ? [outfitField(state, save)] : []),
     intro: tagLines,
-    thumb: (row) => thumbnail(coverUrl(row.id, row.cover), mature(row.cover)),
+    thumb: coverThumb,
   });
 }
 

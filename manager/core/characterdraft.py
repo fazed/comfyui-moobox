@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from . import genmeta
 from .charactertext import bare, sentences, split, tag_key, tags_of, unique
 from .tagcatalog import slot_label
 
@@ -68,6 +69,28 @@ def read(text: str) -> tuple[list[str], list[str]]:
                 # The full stop after a list of tags is no part of the last one.
                 tags += tags_of(re.sub(r"(?<=\w)\.\s*$", "", sentence))
     return unique(tags), prose
+
+
+def from_image(path: str) -> tuple[str, str, list[dict]]:
+    """(prompt, negative prompt, LoRAs as a recipe holds them) in the metadata of an image; all empty without a prompt."""
+    try:
+        sources = genmeta.collect(genmeta.read_image(path))["sources"]
+    except Exception:
+        # The metadata can have any shape: what cannot be read is no prompt.
+        return "", "", []
+    used = [sources[name] for name in genmeta.SOURCE_ORDER if name in sources]
+
+    def text(key: str) -> str:
+        return next((value for source in used if isinstance(value := source["gen"].get(key), str) and value.strip()), "")
+    if not text("prompt"):
+        return "", "", []
+    loras = next((source["loras"] for source in used if source["loras"]), [])
+    return text("prompt"), text("negative_prompt"), [{"file_name": known(lora["name"]), "modelName": known(lora["model_name"]), "hash": lora["hash"], "modelVersionId": lora["version_id"],
+                                                      "strength": 1.0 if lora["strength"] is None else lora["strength"], "exclude": False} for lora in loras]
+
+
+def known(value) -> str:
+    return value if isinstance(value, str) else ""
 
 
 def divide(tags: list[str], prose: list[str], known: dict[str, tuple[str, str | None]]) -> dict:

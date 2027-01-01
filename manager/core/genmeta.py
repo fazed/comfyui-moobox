@@ -33,6 +33,8 @@ def load_pack_metadata():
 
 meta = load_pack_metadata()
 
+# Which source counts first where several say something.
+SOURCE_ORDER = ("recipe", "a1111", "civitai", "comfyui")
 LORA_TYPES = ("lora", "lycoris", "locon", "dora")
 CHECKPOINT_TYPES = ("checkpoint", "diffusionmodel")
 SETTING_KEYS = ("steps", "sampler", "cfg scale", "seed", "size", "model", "model hash", "clip skip", "schedule type", "denoising strength", "vae", "hashes", "lora hashes",

@@ -8,16 +8,17 @@ import os
 import unittest
 from pathlib import Path
 from unittest import mock
+from urllib.parse import quote
 
 from aiohttp import FormData
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 from library_support import fixture
 from recipes_support import RecipeCase
 from manager.core import characters, tagcatalog
 from manager.core.characterdraft import divide, read
 from manager.core.charactertext import character_text, tag_key, tags_of
-from manager.http import example_routes
+from manager.http import character_routes, example_routes
 
 SHA_A, SHA_B = "a" * 64, "b" * 64
 FOREIGN = {"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site", "X-LM-Client": ""}
@@ -225,6 +226,21 @@ class Loras(CharacterCase):
         self.assertEqual(answer["character"]["revision"], 2)
 
 
+    async def test_the_characters_of_a_lora(self):
+        await self.create(name="bram", loras=[{"name": "other system/film_grain.safetensors"}, {"name": "gone.safetensors"}])
+        await self.create(name="Ayla", loras=[{"name": "renamed.safetensors", "sha256": SHA_A, "active": False}])
+        await self.create(name="Cleo", loras=[{"name": "styles/detail_tweaker.safetensors"}])
+        _, everyone = await self.get("characters")
+        _, body = await self.get(f"characters/by-lora?file_path={quote(self.L)}/film_grain.safetensors")
+        self.assertEqual(body["characters"], everyone["characters"][:2])
+        self.assertEqual([item["name"] for item in body["characters"]], ["Ayla", "bram"])
+        _, body = await self.get(f"characters/by-lora?file_path={quote(self.L)}/styles/ink_wash.safetensors")
+        self.assertEqual(body["characters"], [])
+        for query, status, code in (("", 400, "invalid_parameter"), (f"?file_path={quote(self.L)}/no.safetensors", 404, "not_found")):
+            response, body = await self.get(f"characters/by-lora{query}")
+            self.assertEqual((response.status, body["code"]), (status, code))
+
+
 class Images(CharacterCase):
     async def test_upload_serve_and_delete(self):
         character = await self.create()
@@ -403,8 +419,76 @@ class Draft(CharacterCase):
                          [("film_grain.safetensors", SHA_A, 0.7, 0.7, True, False), ("styles/ink_wash.safetensors", "c" * 64, 0.5, 0.5, False, False), ("gone.safetensors", "", 1.0, 1.0, True, True)])
         await self.create(loras=draft["loras"], face=draft["face"], name=draft["name"])
         self.assertEqual((await self.post("characters/draft", {"recipe_id": "nope"}, 404))["code"], "not_found")
-        for body in ({}, {"text": " "}, {"text": 3}, {"text": "a", "recipe_id": "r1"}):
+        for body in ({}, {"text": " "}, {"text": 3}, {"text": "a", "recipe_id": "r1"}, {"text": "a", "file_path": f"{self.L}/film_grain.safetensors"}, {"file_path": ""}, {"file_path": 3}):
             await self.post("characters/draft", body, 400)
+
+    async def test_from_a_lora(self):
+        answer = await self.post("characters/draft", {"file_path": f"{self.L}/styles/detail_tweaker.safetensors"})
+        draft = answer["draft"]
+        self.assertEqual((answer["found"], draft["name"], draft["face"], draft["body"], draft["outfit"], draft["description"], draft["negative"], draft["left_out"]),
+                         (True, "Detail Tweaker", "", "", "", "", "", []))
+        self.assertEqual([(entry["name"], entry["sha256"], entry["strength"], entry["clip_strength"], entry["active"], entry["missing"]) for entry in draft["loras"]],
+                         [("styles/detail_tweaker.safetensors", SHA_B, 1.0, 1.0, True, False)])
+        for path in (f"{self.L}/no.safetensors", "/etc/passwd"):
+            self.assertEqual((await self.post("characters/draft", {"file_path": path}, 404))["code"], "not_found")
+
+    async def image(self, data, status=200, part="image", **kw):
+        form = FormData()
+        form.add_field(part, data, filename="a.png", content_type="application/octet-stream")
+        response, body = await self.call("POST", "/api/lm/characters/draft-image", data=form, **kw)
+        self.assertEqual(response.status, status, body)
+        self.assertEqual(os.listdir(self.context.detail.tmp_dir) if os.path.isdir(self.context.detail.tmp_dir) else [], [])
+        return body
+
+    @staticmethod
+    def png(**texts):
+        info = PngImagePlugin.PngInfo()
+        for key, value in texts.items():
+            info.add_text(key, value)
+        return picture("red", pnginfo=info)
+
+    async def test_from_an_image(self):
+        text = ("silver hair, white dress, outdoors <lora:film_grain:0.7> <lora:styles/ink_wash:inf> <lora:gone:0.4>\nNegative prompt: lowres\n"
+                f"Steps: 20, Sampler: Euler, Seed: 1, Lora hashes: \"other: {SHA_B[:10]}\"")
+        exif = Image.Exif()
+        exif.get_ifd(0x8769)[0x9286] = b"UNICODE\x00" + text.encode("utf-16-be")
+        for data in (self.png(parameters=text), picture("red", kind="JPEG", exif=exif), picture("red", kind="WEBP", exif=exif)):
+            answer = await self.image(data)
+            draft = answer["draft"]
+            self.assertEqual((answer["found"], answer["catalog"], draft["name"], draft["face"], draft["outfit"], draft["negative"]), (True, False, "", "silver hair", "white dress", "lowres"))
+            self.assertEqual([item["tag"] for item in draft["left_out"]], ["outdoors"])
+            self.assertEqual([(entry["name"], entry["strength"], entry["missing"]) for entry in draft["loras"]],
+                             [("film_grain.safetensors", 0.7, False), ("styles/ink_wash.safetensors", 1.0, False), ("gone.safetensors", 0.4, True), ("styles/detail_tweaker.safetensors", 1.0, False)])
+        self.assertEqual((self.names(), self.fake.requests), ([], []))
+
+    async def test_the_sources_go_in_the_order_of_the_recipes(self):
+        graph = {"1": {"class_type": "KSampler", "inputs": {"positive": ["2", 0], "negative": ["3", 0], "model": ["4", 0], "seed": 1, "steps": 2}},
+                 "2": {"class_type": "CLIPTextEncode", "inputs": {"text": "blue eyes", "clip": ["4", 1]}}, "3": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry", "clip": ["4", 1]}},
+                 "4": {"class_type": "LoraLoaderModelOnly", "inputs": {"lora_name": "film_grain.safetensors", "strength_model": 0.5}}, "9": {"class_type": "SaveImage", "inputs": {"images": ["1", 0]}}}
+        draft = (await self.image(self.png(prompt=json.dumps(graph))))["draft"]
+        self.assertEqual((draft["face"], draft["negative"], [(entry["name"], entry["strength"]) for entry in draft["loras"]]), ("blue eyes", "blurry", [("film_grain.safetensors", 0.5)]))
+        block = json.dumps({"gen_params": {"prompt": "freckles"}, "loras": []})
+        draft = (await self.image(self.png(prompt=json.dumps(graph), parameters=f"silver hair\nSteps: 20, Sampler: Euler, Seed: 1\nRecipe metadata: {block}")))["draft"]
+        self.assertEqual((draft["face"], draft["negative"], len(draft["loras"])), ("freckles", "blurry", 1))
+
+    async def test_images_without_a_prompt(self):
+        empty = {"name": "", "face": "", "body": "", "outfit": "", "description": "", "left_out": [], "negative": "", "loras": []}
+        strange = [{"1": []}, {"1": {"inputs": []}}, {"1": {"class_type": [], "inputs": {"images": [1, 2]}}}, {"1": {"class_type": "SaveImage", "inputs": {"images": ["1", 0]}}}]
+        blocks = [{"gen_params": {"prompt": 5}}, {"loras": [{"file_name": 3, "hash": 4}], "gen_params": {"prompt": "a"}}]
+        for data in (RED, BLUE, self.png(parameters="  "), self.png(prompt="[" * 100_000), *(self.png(prompt=json.dumps(graph)) for graph in strange),
+                     *(self.png(parameters=f"Recipe metadata: {json.dumps(block)}") for block in blocks), self.png(parameters="Negative prompt: a\nSteps: 20, Sampler: Euler, Seed: 1, Model: <lora:a:1>")):
+            answer = await self.image(data)
+            self.assertEqual((answer["draft"], answer["found"]), (empty, False))
+
+    async def test_refused_images(self):
+        for data in (b"plain text", b"", RED[:40], picture("red", kind="GIF")):
+            self.assertRegex((await self.image(data, 400))["error"], r"^[A-Z].*\.$")
+        await self.image(RED, 400, part="files")
+        await self.post("characters/draft-image", {}, 400)
+        await self.image(self.png(parameters="a, " * 20_000), 400)
+        self.assertEqual((await self.image(RED, 403, headers=FOREIGN))["code"], "csrf_blocked")
+        with mock.patch.object(character_routes, "IMAGE_LIMIT", 10):
+            self.assertEqual((await self.image(RED, 413))["code"], "too_large")
 
 
 class RecipeFiles(RecipeCase):

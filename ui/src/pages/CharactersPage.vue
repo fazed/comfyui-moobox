@@ -29,6 +29,8 @@ const state = useCharacters()
 const { characters, unreadable, loading, error, current, detailLoading, detailError } = state
 
 const creating = ref(false)
+const importing = ref(false)
+const importInput = ref<HTMLInputElement | null>(null)
 const openId = computed(() => queryParam(route.query.open))
 
 /** The character that was open last, when it still exists and the list and the editor fit side by side. */
@@ -90,6 +92,17 @@ async function onDelete(): Promise<void> {
   document.getElementById(characters.value.length ? 'character-filter' : 'character-new')?.focus()
 }
 
+async function onImport(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  importing.value = true
+  const character = await state.importFile(file)
+  importing.value = false
+  if (character) await onCreated(character)
+}
+
 /** The open character is saved before the new one takes its place. */
 async function onCreated(character: Character): Promise<void> {
   creating.value = false
@@ -102,6 +115,10 @@ async function onCreated(character: Character): Promise<void> {
   <PageShell :title="t('nav.characters')">
     <template #description>{{ t('characters.description') }}</template>
     <template #actions>
+      <button type="button" class="lm-btn" :aria-busy="importing" :title="t('characters.import.hint')" data-testid="character-import" @click="importing || importInput?.click()">
+        <AppIcon name="upload" :size="16" />{{ importing ? t('characters.import.busy') : t('characters.import') }}
+      </button>
+      <input ref="importInput" type="file" class="hidden" accept=".zip,application/zip" :aria-label="t('characters.import')" data-testid="character-import-input" @change="onImport" />
       <button id="character-new" type="button" class="lm-btn lm-btn--primary" data-testid="character-new" @click="creating = true">
         <AppIcon name="plus" :size="16" />{{ t('characters.new') }}
       </button>

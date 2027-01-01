@@ -319,6 +319,13 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] Edit the character in MooBox LM and reload the workflow: **changed in library** shows and the run is the same until **Refresh**.
 - [ ] `LORA_STACK` into a LoRA loader applies the LoRAs of the character and gives their trigger words.
 - [ ] With `MOOBOX_MANAGER=0` the node says that the saved copy is used, the outfit can be changed and the workflow runs.
+- [ ] **Character Image** with each role, in two outfits, also with `MOOBOX_MANAGER=0`; a role without a picture stops the run with a message that says what to do.
+- [ ] `%character%/%date%` as file name in Save Image puts the picture in a folder with the name of the character, and without a character in the output folder itself.
+- [ ] Right-click a node with pictures of the last run, **Add to character…**: also with several pictures, for ComfyUI's own Save Image, and inside a subgraph. The picture
+      is in the character with its role and outfit; adding it again says that it is already there.
+- [ ] **New character** from an image with a prompt, from one without, and from the details of a LoRA. The picture is added to the new character.
+- [ ] The details of a LoRA list the characters that use it.
+- [ ] **Export** a character and **Import** the file: everything is back under a new name, and the pictures hold no prompt or workflow unless you kept them.
 
 ## Known limits to expect
 

@@ -17,7 +17,7 @@ from comfy_api.latest import io
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
-from .image_metadata import (MANIFEST, TEMP_PREFIX, embedding_names, existing_stems, expand_tokens, extract_generation, format_parameters, model_details,
+from .image_metadata import (MANIFEST, TEMP_PREFIX, character_names, embedding_names, existing_stems, expand_tokens, extract_generation, format_parameters, model_details,
                              model_stem, output_folder, parse_lora_tags, plan_names, recipe_metadata as build_recipe, shorten_embeddings, split_prefix, strip_lora_tags,
                              token_values, with_recipe, write_sidecars)
 from .logic import resolve_lora_name, resolve_model_name
@@ -248,7 +248,8 @@ def save_images(hidden, images, filename_prefix: str, file_format: str, options:
     workflow = extra.get("workflow") if save_workflow_as_json else None
 
     now = datetime.now()
-    parts, name, digits = split_prefix(expand_tokens(filename_prefix, token_values(gen), now), now)
+    values = {**token_values(gen), "character": character_names(hidden.prompt, str(hidden.unique_id))}
+    parts, name, digits = split_prefix(expand_tokens(filename_prefix, values, now), now)
     extension = EXTENSIONS[file_format]
     if save:
         folder = output_folder(folder_paths.get_output_directory(), parts)
@@ -285,7 +286,7 @@ class MooBoxSaveImage(io.ComfyNode):
             is_output_node=True,
             inputs=[
                 io.Image.Input("images"),
-                io.String.Input("filename_prefix", default="ComfyUI", tooltip="File name, may contain subfolders. Tokens: %date%, %date:yyyy-MM-dd%, %time%, %seed%, %width%, %height%, %steps%, %cfg%, %sampler%, %scheduler%, %model%, %model:N%, %pprompt:N%, %nprompt:N%, %batch_num%, %counter%, %counter:N%."),
+                io.String.Input("filename_prefix", default="ComfyUI", tooltip="File name, may contain subfolders. Tokens: %date%, %date:yyyy-MM-dd%, %time%, %seed%, %width%, %height%, %steps%, %cfg%, %sampler%, %scheduler%, %model%, %model:N%, %character%, %character:N%, %pprompt:N%, %nprompt:N%, %batch_num%, %counter%, %counter:N%."),
                 io.Combo.Input("file_format", options=list(EXTENSIONS)),
                 io.Boolean.Input("save", default=True, tooltip="On: save to the output folder. Off: only preview in the temp folder, with the same metadata; the Save button on the node saves the last run later."),
                 io.Boolean.Input("embed_workflow", default=True, tooltip="Embed the ComfyUI prompt and workflow, so dragging a PNG or WebP into ComfyUI restores the graph. ComfyUI does not read it from a JPEG."),
@@ -343,7 +344,7 @@ class MooBoxSaveImageSimple(io.ComfyNode):
             is_output_node=True,
             inputs=[
                 io.Image.Input("images"),
-                io.String.Input("filename_prefix", default="ComfyUI", tooltip="File name, may contain subfolders. Tokens: %date%, %date:yyyy-MM-dd%, %time%, %seed%, %width%, %height%, %steps%, %cfg%, %sampler%, %scheduler%, %model%, %model:N%, %pprompt:N%, %nprompt:N%, %batch_num%, %counter%, %counter:N%."),
+                io.String.Input("filename_prefix", default="ComfyUI", tooltip="File name, may contain subfolders. Tokens: %date%, %date:yyyy-MM-dd%, %time%, %seed%, %width%, %height%, %steps%, %cfg%, %sampler%, %scheduler%, %model%, %model:N%, %character%, %character:N%, %pprompt:N%, %nprompt:N%, %batch_num%, %counter%, %counter:N%."),
                 # Each format shows only its own options; ComfyUI keeps the values of the others while the node is open.
                 io.DynamicCombo.Input("file_format", options=[
                     io.DynamicCombo.Option("png", [compress_level_input()]),

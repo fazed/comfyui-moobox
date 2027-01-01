@@ -392,6 +392,23 @@ def extract_generation(prompt: dict, node_id: str, categories: dict[str, int], f
     return {key: value for key, value in result.items() if value is not None and value != []}
 
 
+def character_names(prompt: dict, node_id: str) -> str:
+    """The names of the Character nodes that the images of a save node depend on, nearest first."""
+    graph = Graph(prompt, {})
+    own = graph.node([node_id, 0])
+    queue, seen, names = deque([own["inputs"].get("images")] if own else []), set(), []
+    while queue:
+        link = queue.popleft()
+        node = graph.node(link)
+        if node is None or link[0] in seen:
+            continue
+        seen.add(link[0])
+        if node.get("class_type") == "MooBoxCharacter":
+            names.append(saved_character(graph.value(node["inputs"].get("character_data", "")))["name"].strip())
+        queue.extend(node["inputs"].values())
+    return ", ".join(dict.fromkeys(name for name in names if name))
+
+
 def model_stem(name: str) -> str:
     base = name.replace("\\", "/").rsplit("/", 1)[-1]
     return base[:-len(ext)] if (ext := os.path.splitext(base)[1].lower()) in MODEL_EXTENSIONS else base
@@ -592,7 +609,9 @@ def expand_tokens(template: str, values: dict, now: datetime) -> str:
         text = sanitize(values[key] if values[key] is not None else "")
         return text[:int(argument)].strip() if argument and argument.isdigit() else text
 
-    return TOKEN.sub(replace, template)
+    text = TOKEN.sub(replace, template)
+    # An empty token as the first folder leaves a slash in front; that is a folder less, not an absolute path.
+    return text if template.startswith(("/", "\\")) else text.lstrip("/\\")
 
 
 # Splits an expanded prefix into safe subfolder parts, the file name and the counter width.
