@@ -162,24 +162,20 @@ test('the menu starts no timer and keeps its document listener only while it is 
 
 // launcher.js in a realm of its own, with ComfyUI's app and api replaced.
 async function launcher({ found = true, mode, reopen } = {}) {
-  const registered = [], tabs = [], opened = [], apiListeners = [], toggled = [];
+  const registered = [], tabs = [], opened = [], openings = [], toggled = [];
   const menu = document.createElement('div');
   const app = {
     registerExtension: (extension) => registered.push(extension),
     ui: { menuContainer: menu, settings: { getSettingValue: (id) => (id === 'MooBox.Manager.Reopen' ? reopen : mode) } },
     extensionManager: { registerSidebarTab: (tab) => tabs.push(tab), sidebarTab: { toggleSidebarTab: (id) => toggled.push(id) } },
   };
-  const api = {
-    addEventListener: (type, listener) => apiListeners.push({ type, listener }),
-    removeEventListener: (type, listener) => apiListeners.splice(apiListeners.findIndex((item) => item.type === type && item.listener === listener), 1),
-  };
+  const onWorkflowOpening = (listener) => { openings.push(listener); return () => openings.splice(openings.indexOf(listener), 1); };
   const context = vm.createContext({ document, window: { open: (...args) => opened.push(args) }, URL });
   const url = new URL('../web/launcher.js', import.meta.url);
   const module = new vm.SourceTextModule(await readFile(url, 'utf8'), { context, initializeImportMeta: (meta) => { meta.url = MODULE; } });
   const mocks = {
     '../../scripts/app.js': { app },
-    '../../scripts/api.js': { api },
-    './bridge.js': { managerAvailable: async () => found },
+    './bridge.js': { managerAvailable: async () => found, onWorkflowOpening },
     './embedpanel.js': embedpanel,
     './launchermenu.js': launchermenu,
     './modernui.js': { managerAppUrl: (moduleUrl) => new URL('../../lm-ui/', moduleUrl).href },
@@ -192,7 +188,7 @@ async function launcher({ found = true, mode, reopen } = {}) {
   registered[0].setup();
   await new Promise((resolve) => setTimeout(resolve, 0));
   const [main, options] = registered[1]?.actionBarButtons ?? [];
-  return { app, registered, tabs, opened, apiListeners, toggled, menu, main, options, exports: module.namespace };
+  return { app, registered, tabs, opened, openings, toggled, menu, main, options, exports: module.namespace };
 }
 
 test('without the manager there is no button, panel, command or setting', async () => {
@@ -230,35 +226,35 @@ test('with the manager: the button and its options button, classic ones too, a s
 
 test('the button opens the overlay by default and listens for an opened workflow only while it is open', async () => {
   for (const mode of ['Overlay', undefined, 'something else']) {
-    const { main, opened, apiListeners, toggled } = await launcher({ mode });
+    const { main, opened, openings, toggled } = await launcher({ mode });
     main.onClick();
     assert.equal(overlayOpen(), true);
     assert.equal(frames(document.body)[0].src, URL_ROOT);
-    assert.deepEqual(apiListeners.map((item) => item.type), ['moobox_lm.open_workflow']);
+    assert.equal(openings.length, 1);
     main.onClick();
     assert.equal(overlayOpen(), false);
-    assert.equal(apiListeners.length, 0);
+    assert.equal(openings.length, 0);
     assert.equal(opened.length + toggled.length, 0);
   }
 });
 
 test('a workflow that the manager opens in this tab closes the overlay', async () => {
-  const { registered, apiListeners } = await launcher();
+  const { registered, openings } = await launcher();
   registered[1].commands[0].function();
   assert.equal(overlayOpen(), true);
-  apiListeners[0].listener({ detail: { request_id: 'r1' } });
+  openings[0]();
   assert.equal(overlayOpen(), false);
-  assert.equal(apiListeners.length, 0);
+  assert.equal(openings.length, 0);
   assert.equal(find(document.body, (item) => item.attributes.role === 'dialog').length, 0);
 });
 
 test('with the setting on "New tab" the buttons open lm-ui/ in a browser tab and leave the canvas alone', async () => {
-  const { registered, main, opened, apiListeners, toggled, menu } = await launcher({ mode: 'New tab' });
+  const { registered, main, opened, openings, toggled, menu } = await launcher({ mode: 'New tab' });
   main.onClick();
   find(menu, (item) => item.tagName === 'button')[0].dispatch('click');
   assert.deepEqual(opened, [TAB_ARGS, TAB_ARGS]);
   assert.equal(overlayOpen(), false);
-  assert.equal(apiListeners.length + toggled.length, 0);
+  assert.equal(openings.length + toggled.length, 0);
   registered[1].commands[1].function();
   assert.equal(opened.length, 3);
 });
@@ -293,7 +289,7 @@ test('the options button offers all three ways, whatever the setting, and marks 
 });
 
 test('each entry of the options menu opens the manager its own way, independent of the setting', async () => {
-  const { options, opened, toggled, apiListeners } = await launcher({ mode: 'New tab' });
+  const { options, opened, toggled, openings } = await launcher({ mode: 'New tab' });
   const anchor = anchorAt({ right: 1200, bottom: 36 });
   const choose = (index) => { options.onClick({ currentTarget: anchor }); items()[index].dispatch('click'); };
 
@@ -303,7 +299,7 @@ test('each entry of the options menu opens the manager its own way, independent 
   // The sidebar panel sits behind the overlay, so choosing it closes the overlay and its listener.
   choose(1);
   assert.equal(overlayOpen(), false);
-  assert.equal(apiListeners.length, 0);
+  assert.equal(openings.length, 0);
   assert.deepEqual(toggled, ['moobox-lm']);
   choose(2);
   assert.deepEqual(opened, [TAB_ARGS]);
@@ -406,17 +402,17 @@ const EMBEDDED = `${LINK}&embed=1`;
 
 test('a link opens the overlay on its page, an open overlay only gets the new frame, and an opened workflow still closes it', async () => {
   for (const mode of ['Overlay', undefined]) {
-    const { exports, apiListeners, opened, toggled } = await launcher({ mode });
+    const { exports, openings, opened, toggled } = await launcher({ mode });
     exports.openManagerLink(LINK);
     assert.equal(overlayOpen(), true);
     assert.deepEqual(frames(document.body).map((frame) => frame.src), [EMBEDDED]);
     exports.openManagerLink(`${LINK}x`);
     assert.equal(overlayOpen(), true);
     assert.deepEqual(frames(document.body).map((frame) => frame.src), [`${LINK}x&embed=1`]);
-    assert.equal(apiListeners.length, 1);
-    apiListeners[0].listener({});
+    assert.equal(openings.length, 1);
+    openings[0]();
     assert.equal(overlayOpen(), false);
-    assert.equal(apiListeners.length + opened.length + toggled.length, 0);
+    assert.equal(openings.length + opened.length + toggled.length, 0);
   }
 });
 
@@ -437,11 +433,11 @@ test('a link in Sidebar mode opens the sidebar tab on its page, or shows the pag
 });
 
 test('a link in New tab mode opens a browser tab and leaves the canvas alone', async () => {
-  const { exports, opened, toggled, apiListeners } = await launcher({ mode: 'New tab' });
+  const { exports, opened, toggled, openings } = await launcher({ mode: 'New tab' });
   exports.openManagerLink(LINK);
   assert.deepEqual(opened, [[LINK, '_blank', 'noopener']]);
   assert.equal(overlayOpen(), false);
-  assert.equal(frames(document.body).length + toggled.length + apiListeners.length, 0);
+  assert.equal(frames(document.body).length + toggled.length + openings.length, 0);
 });
 
 test('an anchor keeps its tab for modified clicks and in New tab mode; a plain click follows the setting', async () => {

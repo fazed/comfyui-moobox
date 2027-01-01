@@ -89,7 +89,7 @@ async function harness(fetchApi, manager = false, { fit, nodeOutputs = {} } = {}
   };
   const navigator = { copied: [], clipboard: { writeText: async (text) => { navigator.copied.push(text); } } };
   const localStorage = { items: {}, getItem(name) { return this.items[name] ?? null; }, setItem(name, value) { this.items[name] = String(value); } };
-  const context = vm.createContext({ document, window, navigator, localStorage, URL, AbortController, Event, structuredClone, setTimeout, clearTimeout, console, Node: { DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4 } });
+  const context = vm.createContext({ document, window, navigator, localStorage, URL, AbortController, AbortSignal, Event, structuredClone, queueMicrotask, setTimeout, clearTimeout, console, Node: { DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4 } });
   const synthetic = (exports) => new vm.SyntheticModule(Object.keys(exports), function () {
     for (const [name, value] of Object.entries(exports)) this.setExport(name, value);
   }, { context });
@@ -573,13 +573,68 @@ async function addByWords(manager, answers) {
   find(widget.element, (el) => el.className === 'mb-results').children[0].click();
   await settle();
   widget.onRemove();
-  return { words: JSON.parse(widget.value)[0].words, paths: paths.filter((path) => !path.includes('/search')) };
+  const [{ words, strength, clipStrength, linked }] = JSON.parse(widget.value);
+  return { words, strengths: [strength, clipStrength, linked], paths: paths.filter((path) => !path.includes('/search')) };
 }
 
 test('added LoRAs take their trigger words from a reachable manager', async () => {
   const { words, paths } = await addByWords(true, () => ok({ success: true, trigger_words: ['managed'] }));
   assert.deepEqual(words, ['managed']);
-  assert.deepEqual(withoutContent(paths), ['/lm/loras/get-trigger-words?name=alpha']);
+  assert.deepEqual(withoutContent(paths), ['/lm/loras/details?name=alpha', '/lm/loras/get-trigger-words?name=alpha']);
+});
+
+test('added LoRAs start at the strengths MooBox LM recommends, else at 1 / 1', async () => {
+  const withTips = (usage_tips) => (path) => (path.includes('/details') ? ok({ success: true, metadata: { usage_tips } }) : ok({ success: true, trigger_words: [] }));
+  const strengths = async (manager, answers) => (await addByWords(manager, answers)).strengths;
+  assert.deepEqual(await strengths(true, withTips('{"strength": 0.8, "clip_strength": 0.4}')), [0.8, 0.4, false]);
+  assert.deepEqual(await strengths(true, withTips('{"strength": "0.7"}')), [0.7, 0.7, true]);
+  for (const tips of ['{}', '', undefined, '{broken']) assert.deepEqual(await strengths(true, withTips(tips)), [1, 1, true]);
+  // A failing request for the tips costs neither the LoRA nor its words.
+  const failed = await addByWords(true, (path) => (path.includes('/details') ? { ok: false, status: 500 } : ok({ success: true, trigger_words: ['managed'] })));
+  assert.deepEqual([failed.strengths, failed.words], [[1, 1, true], ['managed']]);
+  assert.deepEqual(await strengths(false, () => { throw new Error('no manager'); }), [1, 1, true]);
+});
+
+test('a manager that does not answer does not keep a LoRA from being added', async () => {
+  const waits = [];
+  const original = AbortSignal.timeout;
+  AbortSignal.timeout = (wait) => { waits.push(wait); return original.call(AbortSignal, 1); };
+  try {
+    const { node, extension } = await harness((path, options) => {
+      if (path.startsWith('/moobox-lora/words')) return Promise.resolve(ok({ words: ['native'] }));
+      if (path.startsWith('/lm/loras/relative-paths')) return Promise.resolve(ok({ relative_paths: ['alpha.safetensors'] }));
+      if (!options?.signal || !/details|trigger-words/.test(path)) return Promise.resolve({ ok: false });
+      return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason)));
+    }, true);
+    const { widget } = extension.getCustomWidgets().MOOBOX_LORAS(node, 'loras');
+    const search = find(widget.element, (el) => el.type === 'search');
+    search.value = 'alpha'; search.dispatchEvent(new Event('input'));
+    await new Promise((resolve) => setTimeout(resolve, 220));
+    find(widget.element, (el) => el.className === 'mb-results').children[0].click();
+    for (let index = 0; index < 200 && widget.value === '[]'; index++) await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.deepEqual(JSON.parse(widget.value), [{ name: 'alpha.safetensors', strength: 1, clipStrength: 1, linked: true, active: true, words: ['native'] }]);
+    assert.deepEqual(waits, [2000]);
+    widget.onRemove();
+  } finally {
+    AbortSignal.timeout = original;
+  }
+});
+
+test('a CLIP strength that differs shows in the row, in a slot that every card then has', async () => {
+  const { node, extension } = await harness();
+  const { widget } = extension.getCustomWidgets().MOOBOX_LORAS(node, 'loras');
+  const slots = () => every(widget.element, 'mb-clip-slot').map((slot) => slot.children.map((child) => child.textContent).join(' '));
+  const entry = (name, strength, clipStrength) => ({ name, strength, clipStrength, active: true, words: [] });
+  widget.value = JSON.stringify([entry('a', 0.8, 0.8), entry('b', 1, 1)]);
+  assert.deepEqual(slots(), []);
+  widget.value = JSON.stringify([entry('a', 0.8, 0.8), entry('b', 1, 1 / 3), entry('c', 1, 0)]);
+  assert.deepEqual(slots(), ['', 'CLIP 0.333', 'CLIP 0']);
+  // Linking again makes them equal, and the slots go.
+  widget.value = JSON.stringify([entry('a', 0.8, 0.4)]);
+  labelled(widget.element, 'Show link and CLIP settings for a').click();
+  labelled(widget.element, 'Link model and CLIP for a').click();
+  assert.deepEqual([slots(), JSON.parse(widget.value)[0].clipStrength], [[], 0.8]);
+  widget.onRemove();
 });
 
 test('added LoRAs fall back to the native words when the manager cannot read them or is unreachable', async () => {
@@ -737,7 +792,7 @@ test('Quick Pick lists recent and flat results, keeps open with Shift+Enter and 
   key(input, 'ArrowDown');
   input.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Enter', shiftKey: true }));
   await settle();
-  assert.deepEqual(JSON.parse(widget.value).map((entry) => [entry.name, entry.strength, entry.active, entry.words]), [['styles\\ink.safetensors', 0.4, true, []], ['new.safetensors', 1, true, ['fresh']]]);
+  assert.deepEqual(JSON.parse(widget.value).map((entry) => [entry.name, entry.strength, entry.active, entry.words]), [['styles\\ink.safetensors', 0.4, true, []], ['new.safetensors', 0.8, true, ['fresh']]]);
   assert.equal(document.body.children.length, 1);
   assert.equal(find(again, (el) => el.attributes.role === 'status').textContent, 'Added New');
   assert.equal(badgeOf(find(again, (el) => el.attributes['aria-label'] === 'Add new.safetensors')), 'Added');
@@ -1069,6 +1124,19 @@ test('a sent LoRA code is added at once and then completes its file name and tri
   assert.equal(steps.length, 1);
   handler.applyLoraCode(node, '<lora:ink:0.9>', 'replace');
   assert.deepEqual(JSON.parse(widget.value), [{ name: 'style\\ink.safetensors', words: ['inked'], strength: 0.9, clipStrength: 0.9, linked: true, active: true }]);
+  widget.onRemove();
+});
+
+test('a sent LoRA code with a whole file name keeps that name and reads its words', async () => {
+  const { node, extension, loraHandlers } = await harness(async (path) => {
+    if (path.includes('/words?name=one.safetensors')) return { ok: true, json: async () => ({ words: ['first'] }) };
+    throw new Error(`unexpected ${path}`);
+  });
+  const { widget } = extension.getCustomWidgets().MOOBOX_LORAS(node, 'loras');
+  widget.value = JSON.stringify([{ name: 'twins/one.safetensors', strength: 1, clipStrength: 1, linked: true, active: true, words: [] }]);
+  loraHandlers.get('MooBoxLoraLoader').applyLoraCode(node, '<lora:one.safetensors:0.6:0.6>', 'append');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(JSON.parse(widget.value).map((entry) => [entry.name, entry.words]), [['twins/one.safetensors', []], ['one.safetensors', ['first']]]);
   widget.onRemove();
 });
 
@@ -1509,6 +1577,17 @@ test('the cards show the size labels and the size of the connected model, with o
     assert.equal(paths.filter((path) => path.startsWith('/moobox-model/')).length, 2, 'one request per model name');
     widget.onRemove();
   }
+});
+
+test('No CLIP shows only for a LoRA that is known to have no text encoder part', async () => {
+  const parts = { a: false, b: true, c: null };
+  const { widget } = await connected({ fit: (body) => answered({ loras: Object.fromEntries(body.names.map((name) => [name, { ...FIT, text_encoder: parts[name] }])) }) });
+  widget.value = JSON.stringify([LORA('a'), LORA('b'), LORA('c'), LORA('d')]);
+  const hidden = () => [0, 1, 2, 3].map((index) => every(widget.element, 'mb-lora-details')[index].children.find((el) => el.className?.endsWith('mb-no-clip')).hidden);
+  assert.deepEqual(hidden(), [true, true, true, true], 'nothing before the answer');
+  await settle();
+  assert.deepEqual(hidden(), [false, true, true, true]);
+  widget.onRemove();
 });
 
 test('a failing label request and a model that is not Anima leave the cards without labels', async () => {
@@ -2054,4 +2133,85 @@ test('the focus stays in Quick Pick when the pointer selects another row', async
   await settle();
   assert.equal(document.activeElement, recent);
   widget.onRemove();
+});
+
+const shownValues = (root) => [root.value, root.textContent, root.attributes?.['aria-label'], ...root.children.flatMap(shownValues)];
+
+test('a LoRA list in API format with only names and strengths shows and sends complete entries in both loaders', async () => {
+  const { node, extension } = await harness();
+  for (const factory of ['MOOBOX_LORAS', 'MOOBOX_LORATRIGGERS']) {
+    const { widget } = extension.getCustomWidgets()[factory](node, 'loras');
+    widget.value = '[{"name":"ink.safetensors","strength":0.8},{"name":"film.safetensors"},null,{"strength":1},{"name":"neon.safetensors","strength":null,"words":null,"selection":null}]';
+    labelled(widget.element, 'Show link and CLIP settings for ink.safetensors').click();
+    assert.equal(labelled(widget.element, 'CLIP strength ink.safetensors').value, 0.8);
+    assert.equal(labelled(widget.element, 'Link model and CLIP for ink.safetensors').attributes['aria-pressed'], 'true');
+    assert.ok(!shownValues(widget.element).some((value) => value === undefined ? false : /undefined|null|NaN/.test(String(value))));
+    const sent = () => JSON.parse(widget.serializeValue()).map((entry) => [entry.name, entry.strength, entry.clipStrength, entry.active]);
+    assert.deepEqual(sent(), [['ink.safetensors', 0.8, 0.8, true], ['film.safetensors', 1, 1, true], ['neon.safetensors', 1, 1, true]]);
+    const strength = labelled(widget.element, 'Model strength ink.safetensors');
+    strength.value = '0.5';
+    strength.dispatchEvent(new Event('change'));
+    assert.deepEqual(sent()[0], ['ink.safetensors', 0.5, 0.5, true]);
+    for (const junk of ['no json', 'null', '{}']) { widget.value = junk; assert.equal(widget.serializeValue(), '[]'); }
+    widget.onRemove();
+  }
+});
+
+test('word choices in API format count as on where they say nothing, as in the node', async () => {
+  const { widget, output } = await combined();
+  widget.value = JSON.stringify([{ name: 'ink.safetensors', strength: 1, words: ['pen lines, hatching, mono', 'inksketch'],
+    selection: { groups: [{ text: 'pen lines, hatching, mono', items: [{ text: 'hatching', active: false }, { text: 'mono', strength: 1.2 }] }, { text: 'inksketch' }] } }]);
+  assert.equal(output(), 'pen lines, (mono:1.2), inksketch');
+  assert.equal(labelled(widget.element, 'Toggle word pen lines of ink.safetensors').attributes['aria-pressed'], 'true');
+  widget.onRemove();
+});
+
+// Trigger Words with its default_active, as ComfyUI makes the node.
+const triggerNode = async () => {
+  const result = await harness();
+  const type = { prototype: {} };
+  result.extension.beforeRegisterNodeDef(type, { name: 'MooBoxTriggerWords' });
+  const { widget } = result.extension.getCustomWidgets().MOOBOX_TRIGGERS(result.node, 'selection');
+  const defaultActive = { name: 'default_active', value: false };
+  result.node.widgets.push(defaultActive);
+  result.node.comfyClass = 'MooBoxTriggerWords';
+  type.prototype.onNodeCreated.call(result.node);
+  const setDefault = (value) => { defaultActive.value = value; defaultActive.callback(value); };
+  const on = () => JSON.parse(widget.serializeValue()).groups.map((group) => [group.text, group.active]);
+  return { ...result, type, widget, defaultActive, setDefault, on };
+};
+
+test('a Trigger Words selection in API format lists the words of its source, which follow default_active until one is chosen', async () => {
+  const { widget, setDefault, on, type, node, defaultActive } = await triggerNode();
+  widget.value = '{"source":"pen lines, hatching,, mono"}';
+  const pressed = () => labelled(widget.element, 'Toggle word mono').attributes['aria-pressed'];
+  assert.equal(pressed(), 'false');
+  setDefault(true);
+  assert.equal(pressed(), 'true');
+  assert.deepEqual(on(), [], 'the node still decides about words that nobody chose');
+  // Opening it again as a saved workflow sets default_active without a callback.
+  defaultActive.value = false;
+  type.prototype.onConfigure.call(node);
+  assert.equal(pressed(), 'false');
+  labelled(widget.element, 'Toggle word mono').click();
+  assert.deepEqual(on(), [['pen lines, hatching', false], ['mono', true]]);
+  widget.value = '{"groups":[{"text":"pen lines, hatching"}]}';
+  assert.equal(labelled(widget.element, 'Group strength pen lines, hatching').value, 1);
+  assert.equal(labelled(widget.element, 'Toggle word hatching').attributes['aria-pressed'], 'true');
+  for (const junk of ['no json', 'null', '[]', '{"groups":[null,{}]}']) { widget.value = junk; assert.deepEqual(JSON.parse(widget.serializeValue()), { source: '', groups: [] }); }
+});
+
+test('words that a link brings before default_active is set start as it says, later ones keep their state', async () => {
+  const { node, extension, setDefault, on } = await triggerNode();
+  const loader = { mode: 0, widgets: [{ name: 'loras', value: JSON.stringify([{ name: 'ink.safetensors', words: ['mono'] }]) }], outputs: [{}, {}, { links: [1] }],
+    graph: { links: { 1: { target_id: 7 } }, getNodeById: () => node } };
+  const type = { prototype: {} };
+  extension.beforeRegisterNodeDef(type, { name: 'MooBoxLoraLoader' });
+  type.prototype.onConnectionsChange.call(loader);
+  assert.deepEqual(on(), [['mono', false]]);
+  setDefault(true);
+  assert.deepEqual(on(), [['mono', true]]);
+  await tick();
+  setDefault(false);
+  assert.deepEqual(on(), [['mono', true]]);
 });

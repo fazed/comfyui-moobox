@@ -70,6 +70,8 @@ export const stacksMessages = {
   'stacks.addPlaceholder': 'Search LoRAs to add…',
   'stacks.full': 'A stack holds at most {max} LoRAs.',
   'stacks.missing': 'Not in the library',
+  'stacks.noClip': 'No CLIP',
+  'stacks.noClipHint': 'This LoRA has no text encoder part: its CLIP strength does nothing.',
   'stacks.missingHint': 'No LoRA in the library matches this entry. It is left out when the LoRAs are sent; remove it or add the file again.',
   'stacks.strength': 'Model strength',
   'stacks.clipStrength': 'CLIP strength',

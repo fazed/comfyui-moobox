@@ -5,18 +5,22 @@ import asyncio
 import copy
 import json
 import os
+import re
 import sys
 import tempfile
 from typing import Any
 from urllib.parse import urlsplit
 
-SECRET_KEYS = ("civitai_api_key", "huggingface_api_key", "llm_api_key", "proxy_password")
+SECRET_KEYS = ("civitai_api_key", "huggingface_api_key", "llm_api_key", "proxy_password", "mcp_token_hash")
+# Written by the server's own code only (`store`); a request that names one is refused.
+INTERNAL_KEYS = ("mcp_token_hash",)
 DELETE_MARKER = "__DELETE__"
 # A client that only echoes a masked value must not overwrite the stored secret.
 MASK = "••••••"
 OTHER_SUB_TYPES = ("vae", "upscaler", "text_encoder", "clip_vision", "controlnet")
 EXTRA_FOLDER_KEYS = ("loras", "checkpoints", "unet", "embeddings", *OTHER_SUB_TYPES)
 ARIA2_NAMES =("aria2c", "aria2c.exe")
+SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 class SettingsError(ValueError):
@@ -125,6 +129,13 @@ def _aria2c_path(key: str, value: Any) -> Any:
     return value
 
 
+def _sha256(key: str, value: Any) -> Any:
+    value = _text(key, value)
+    if value and not SHA256.fullmatch(value):
+        raise SettingsError(f"{key} must be a SHA-256 in hex, or empty.")
+    return value
+
+
 def _lower_list(key: str, value: Any) -> Any:
     return [item.lower() for item in _list(key, value)]
 
@@ -208,6 +219,9 @@ SCHEMA: dict[str, tuple[Any, Any]] = {
     "model_name_display": ("model_name", _choice("model_name", "file_name")),
     "sidecar_storage_mode": ("alongside", _choice("alongside", "centralized")),
     "sidecar_storage_path": ("", _text),
+    "mcp_enabled": (False, _bool),
+    "mcp_canvas": (False, _bool),
+    "mcp_token_hash": ("", _sha256),
 }
 
 DELETABLE = ("proxy_username", "proxy_password")
@@ -217,14 +231,17 @@ def defaults() -> dict[str, Any]:
     return {key: copy.deepcopy(default) for key, (default, _) in SCHEMA.items()}
 
 
-def validate_patch(patch: Any) -> dict[str, Any]:
-    """Return the cleaned patch, or raise SettingsError naming the first problem. Nothing is applied here."""
+def validate_patch(patch: Any, internal: bool = False) -> dict[str, Any]:
+    """Return the cleaned patch, or raise SettingsError naming the first problem. Nothing is applied here. `internal`: the values come from the
+    server itself or from a backup, which may hold INTERNAL_KEYS."""
     if not isinstance(patch, dict):
         raise SettingsError("Send an object of settings.")
     cleaned: dict[str, Any] = {}
     for key, value in patch.items():
         if key not in SCHEMA:
             raise SettingsError(f"Unknown setting: {key}.")
+        if key in INTERNAL_KEYS and not internal:
+            raise SettingsError(f"{key} cannot be set here.")
         if key in DELETABLE and value == DELETE_MARKER:
             cleaned[key] = SCHEMA[key][0]
         elif key in SECRET_KEYS and value == MASK:
@@ -283,7 +300,14 @@ class SettingsStore:
         return {**defaults(), **copy.deepcopy(values if values is not None else self._read())}
 
     async def update(self, patch: Any) -> None:
-        cleaned = validate_patch(patch)
+        """Save changes that come from a request."""
+        await self._merge(validate_patch(patch))
+
+    async def store(self, values: dict[str, Any]) -> None:
+        """Save changes of the server itself, INTERNAL_KEYS included."""
+        await self._merge(validate_patch(values, internal=True))
+
+    async def _merge(self, cleaned: dict[str, Any]) -> None:
         async with self._lock:
             if self._values is None:
                 self._values = await asyncio.to_thread(self._read)
@@ -300,7 +324,7 @@ class SettingsStore:
 
     async def replace(self, values: Any) -> None:
         """Make `values` the whole saved settings (a restored backup); keys left out take their defaults."""
-        cleaned = validate_patch(values)
+        cleaned = validate_patch(values, internal=True)
         async with self._lock:
             await asyncio.to_thread(self._write, cleaned)
             self._values = cleaned

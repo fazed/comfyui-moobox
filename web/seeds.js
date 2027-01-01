@@ -1,11 +1,10 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { glyph } from "./icons.js";
-import { afterRun, randomSeed, savedNode, stepSeed, validSeed } from "./seedstate.js";
+import { MAX_SEEDS, afterRun, randomSeed, readSeeds, savedNode, stepSeed, validSeed } from "./seedstate.js";
 import "./styles.js";
 
 const SEEDS = "MooBoxSeeds";
-const MAX_SEEDS = 16;
 const ROW_HEIGHT = 38;
 const MODES = {
   fixed: { icon: "pin", label: "Fixed", info: "Leaves the value unchanged" },
@@ -76,7 +75,7 @@ function syncOutputs(node, count) {
 
 function seedsWidget(node, name) {
   const root = element("div", "mb mb-seeds");
-  let state = [{ seed: -1, last: null }];
+  let state = readSeeds([]);
   let widget;
 
   // One undo step: ComfyUI's undo listens to the canvas events.
@@ -152,7 +151,7 @@ function seedsWidget(node, name) {
   widget = node.addDOMWidget(name, "custom", root, {
     getValue: () => JSON.stringify(state),
     setValue: (value) => {
-      state = typeof value === "string" ? JSON.parse(value) : value;
+      state = readSeeds(value);
       render();
       syncOutputs(node, state.length);
       node.graph?.setDirtyCanvas(true, true);

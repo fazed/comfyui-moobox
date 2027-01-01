@@ -1,21 +1,18 @@
+import { readEntries, readJson } from "./state.js";
+
 // Pure logic of the Load LoRA Stack widget. The saved value is a snapshot {id, name, revision, loras}; its entries use the
 // keys of the LoRA Loader's list (name, strength, clipStrength, active, and `selection` when trigger words were chosen in
 // MooBox LM), so the node loads them the same way.
 export const EMPTY_STACK = { id: "", name: "", revision: 0, loras: [] };
 
 export function readStack(value) {
-  let state;
-  try {
-    state = typeof value === "string" ? JSON.parse(value) : value;
-  } catch {
-    return { ...EMPTY_STACK };
-  }
+  const state = readJson(value);
   if (!state || typeof state !== "object" || Array.isArray(state)) return { ...EMPTY_STACK };
   return {
     id: typeof state.id === "string" ? state.id : "",
     name: typeof state.name === "string" ? state.name : "",
     revision: Number.isInteger(state.revision) ? state.revision : 0,
-    loras: Array.isArray(state.loras) ? state.loras.filter((entry) => entry && typeof entry.name === "string") : [],
+    loras: readEntries(state.loras),
   };
 }
 

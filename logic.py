@@ -201,6 +201,13 @@ LORA_FAMILY_KEYS = (
     ("Anima", re.compile(r"(diffusion_model\.|lora_unet_)blocks[._]\d+[._](self|cross)_attn[._]q_proj\.(lora_A\.weight|lora_down\.weight|hada_w1_b|lokr_w1|lokr_w1_b)$"), 2048),
 )
 SD_UNET_PARTS = ("lora_unet_input_blocks", "lora_unet_middle_block", "lora_unet_output_blocks", "lora_unet_down_blocks", "lora_unet_up_blocks", "lora_unet_mid_block")
+SD_FAMILY = "SD 1.x/2.x"
+SD_CONTEXT_WIDTHS = {768, 1024}
+# What tells SDXL from the older Stable Diffusion models under the shared names: the input of the cross-attention keys and values is 2048 wide, a block has
+# more than one transformer, and there are two text encoders. Only the older models have attention at the highest resolution.
+SD_CONTEXT = re.compile(r"lora_unet_\w+_attn2_to_[kv]\.(lora_down\.weight|hada_w1_b|lokr_w1|lokr_w1_b)$")
+SDXL_LAYOUT = re.compile(r"lora_unet_\w+_transformer_blocks_[1-9]|lora_te[12]_")
+SD_LAYOUT = re.compile(r"lora_unet_(input_blocks_[12]_1|output_blocks_(9|10|11)_1|down_blocks_0_attentions|up_blocks_3_attentions)_")
 
 
 def input_width(header: dict, key: str) -> int:
@@ -213,12 +220,20 @@ def input_width(header: dict, key: str) -> int:
     return shape[1] * (input_width(header, layer + ".lokr_w2") or input_width(header, layer + ".lokr_w2_b")) if lokr else shape[1]
 
 
+def sd_family(header: dict) -> str:
+    """SDXL or an older Stable Diffusion model, for a LoRA with their shared UNet names; SDXL when its tensors do not tell."""
+    widths = {input_width(header, key) for key in header if SD_CONTEXT.match(key)}
+    if 2048 in widths or any(SDXL_LAYOUT.match(key) for key in header):
+        return "SDXL"
+    return SD_FAMILY if widths & SD_CONTEXT_WIDTHS or any(SD_LAYOUT.match(key) for key in header) else "SDXL"
+
+
 def lora_family(header: dict) -> str:
     for family, pattern, width in LORA_FAMILY_KEYS:
         if any(pattern.search(key) and input_width(header, key) == width for key in header):
             return family
     if any(part in key for key in header for part in SD_UNET_PARTS):
-        return "SDXL"
+        return sd_family(header)
     return "Unknown"
 
 
@@ -235,6 +250,22 @@ def anima_model_blocks(keys) -> int | None:
             if (not prefix or prefix.endswith(".")) and prefix + "blocks.0.mlp.layer1.weight" in keys:
                 block = re.compile(re.escape(prefix) + r"blocks\.(\d+)\.")
                 return 1 + max(int(match[1]) for match in map(block.match, keys) if match)
+    return None
+
+
+def model_family(header: dict) -> str | None:
+    """The family of a model in the terms of lora_family, None when its tensors do not say. SDXL is told from the older
+    Stable Diffusion models, which share its layer names, by the width of its size and pooled text embedding; those have no such embedding, but attention
+    in the first block. Their relatives with another embedding, such as Stable Video Diffusion, stay None."""
+    if anima_model_blocks(header) is not None:
+        return "Anima"
+    if any(re.search(r"(^|\.)blocks\.0\.attn\.wq\.weight$", key) and input_width(header, key) == 6144 for key in header):
+        return "Krea 2"
+    if any(re.match(r"(model\.diffusion_model\.)?label_emb\.0\.0\.weight$", key) and input_width(header, key) == 2816 for key in header):
+        return "SDXL"
+    first = re.compile(r"(model\.diffusion_model\.)?input_blocks\.1\.1\.transformer_blocks\.0\.attn2\.to_k\.weight$")
+    if any(first.match(key) and input_width(header, key) in SD_CONTEXT_WIDTHS for key in header) and not any("label_emb." in key for key in header):
+        return SD_FAMILY
     return None
 
 
@@ -551,9 +582,14 @@ def lora_stack_entries(lora_stack) -> list[dict]:
     return [{"name": name, "strength": strength, "clipStrength": clip_strength, "selection": selection} for name, strength, clip_strength, selection in lora_stack or []]
 
 
+def family_match(found: str, family: str) -> bool:
+    """Whether a loader of `family` takes a file of the family `found`. SDXL has always taken the older Stable Diffusion LoRAs too, and saved workflows rely on it."""
+    return found == family or (family == "SDXL" and found == SD_FAMILY)
+
+
 def family_entries(entries: list[dict], family: str, file_family) -> list[dict]:
     """The entries of an incoming LORA_STACK a loader of this family applies: with a family chosen, those of that family and files of no known family."""
-    return entries if family == "Any" else [entry for entry in entries if file_family(entry["name"]) in (family, "Unknown")]
+    return entries if family == "Any" else [entry for entry in entries if family_match(found := file_family(entry["name"]), family) or found == "Unknown"]
 
 
 # The trigger_words outputs. Each entry comes with the words found for it; those of an incoming LORA_STACK go first and follow the word choices of the stack.

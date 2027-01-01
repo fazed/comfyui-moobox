@@ -84,6 +84,29 @@ panel or a browser tab each time; **Settings > MooBox > MooBox LM > The MooBox L
 links to MooBox LM on nodes follow that setting. [Open it](https://github.com/fazed/comfyui-moobox/wiki/MooBox-LM-Web-UI#open-it) in the wiki has the details, and
 [Troubleshooting](https://github.com/fazed/comfyui-moobox/wiki/Troubleshooting) helps when the panel stays empty behind a reverse proxy.
 
+### Let an agent use your library
+
+Agents such as Claude Code and Codex can look up your models, trigger words, notes, recipes, Preset Stacks and characters through an MCP
+server in MooBox LM. It also explains the MooBox nodes to the agent, writes the value of the LoRA loaders and the Character node, and
+checks the MooBox nodes in a workflow. An agent cannot change, download or delete anything in your library with it. It is off until you switch it on.
+
+1. Open **Settings > Integrations > MCP server** in MooBox LM, switch it on and save.
+2. Press **Create token** and copy the command that appears. For Claude Code it looks like this:
+
+   ```bash
+   claude mcp add --transport http moobox http://127.0.0.1:8188/api/lm/mcp --header "Authorization: Bearer <token>"
+   ```
+
+3. To let the agent work in the ComfyUI tab you have open, also switch on **Let agents use the open ComfyUI tab**. It can then read
+   that workflow, send LoRAs and prompt text to its nodes (one Ctrl+Z takes that back) and open a workflow in a new tab. It never
+   saves or runs anything: you do that yourself. Reading the whole workflow uses ComfyUI's own conversion, which for a few of ComfyUI's
+   nodes (webcam, audio recording, Load3D, Painter) uploads a temporary file or stops a running recording.
+4. To let the agent also run workflows, add Comfy-Org's own `comfy-mcp` next to it.
+
+[skills/moobox/SKILL.md](skills/moobox/SKILL.md) teaches an agent how to use both; for Claude Code, copy the folder `skills/moobox` to
+`~/.claude/skills/`. Anyone with the token can read your library, and your open workflow when you allowed that, so treat it like a password: **Replace token** or **Revoke token**
+stops the old one right away.
+
 ## The nodes
 
 You find all nodes under **MooBox** when you add a node in ComfyUI. Every node has its own page in the [wiki](https://github.com/fazed/comfyui-moobox/wiki) with its inputs, outputs and settings.
@@ -93,6 +116,7 @@ MooBox also adds eight schedulers to the scheduler list of ComfyUI's samplers (w
 
 The LoRA nodes show for which size of Anima (2B, 2.9B or 3.8B) a LoRA was made and how it fits the connected model. With the advanced
 option `auto_remap` (on by default) a LoRA of another size is renumbered for that model while it loads; the file is never changed.
+They also show **No CLIP** on a LoRA without a text encoder part, whose CLIP strength does nothing. A LoRA you add starts with the strengths recommended in MooBox LM.
 See [Anima sizes](docs/nodes.md#anima-sizes).
 
 <!-- generated:nodes -->

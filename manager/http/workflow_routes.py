@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from aiohttp import web
 
+from ..core.bridge import invalid
 from .common import success
 from .detail_routes import json_body, posts
 from .library_routes import answers
@@ -26,9 +27,13 @@ def register_workflows(routes: web.RouteTableDef, context) -> None:
     @posts(routes, "/lm/workflows/send-to-comfy")
     async def send_to_comfy(request: web.Request) -> web.Response:
         bridge.require()
-        item = await service.resolve((await json_body(request)).get("file_path"))
+        body = await json_body(request)
+        discard = body.get("discard", False)
+        if not isinstance(discard, bool):
+            raise invalid("discard must be true or false.")
+        item = await service.resolve(body.get("file_path"))
         data = await service.read(item)
-        await bridge.open_workflow(data["document"], data["format"], data["name"], item["file_path"], data["sha256"])
+        await bridge.open_workflow(data["document"], data["format"], data["name"], item["file_path"], data["sha256"], discard)
         return success(sent=True)
 
     @posts(routes, "/lm/workflows/update-from-comfy")

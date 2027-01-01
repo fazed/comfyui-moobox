@@ -269,6 +269,11 @@
     {"method": "POST", "path": "stacks/{id}/used", "state": "built", "client": "none"},
     {"method": "POST", "path": "stacks/{id}/duplicate", "state": "built", "client": "none"},
     {"method": "POST", "path": "stacks/{id}/delete", "state": "built", "client": "none"},
+    {"method": "POST", "path": "mcp", "state": "built", "client": "none"},
+    {"method": "GET", "path": "mcp", "state": "built", "client": "none"},
+    {"method": "DELETE", "path": "mcp", "state": "built", "client": "none"},
+    {"method": "POST", "path": "mcp/token", "state": "built", "client": "ui"},
+    {"method": "POST", "path": "mcp/token/delete", "state": "built", "client": "ui"},
     {"method": "GET", "path": "check-updates", "state": "never", "client": "ui"}
   ]
 }

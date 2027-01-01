@@ -123,7 +123,7 @@ async function harness({ clientId = 'tab-a', available = true, respond } = {}) {
   const bridge = module.namespace.createBridge(available);
   await settle();
   const sent = (path) => requests.filter((request) => request.path === path);
-  return { api, app, window, timers, requests, sent, extension, bridge, handler, handlerCalls, loads, undo, reports: () => sent('/lm/register-nodes') };
+  return { api, app, onWorkflowOpening: module.namespace.onWorkflowOpening, window, timers, requests, sent, extension, bridge, handler, handlerCalls, loads, undo, reports: () => sent('/lm/register-nodes') };
 }
 
 const byKey = (nodes) => [...nodes].sort((a, b) => `${a.graph_id}:${a.id}`.localeCompare(`${b.graph_id}:${b.id}`));
@@ -396,6 +396,265 @@ for (const item of fixture.open_workflow) {
     assert.deepEqual(reports().at(-1).body.workflow, item.marker_after);
   });
 }
+
+// A workflow store as ComfyUI has it: a load with a name makes that tab active, and a name that is in use takes the tab or file of that name.
+function withStore(app, names, active) {
+  const entry = (name) => ({ path: `workflows/${name}.json`, filename: name.split('/').pop() });
+  const workflows = names.map(entry);
+  const store = { workflows, openWorkflows: workflows.slice(), activeWorkflow: workflows.find((item) => item.path === entry(active).path) };
+  app.extensionManager = { workflow: store };
+  app.activate = (name) => { store.activeWorkflow = entry(name); };
+  return store;
+}
+
+test('a free name: cleaned, unused among open and saved workflows, and never empty', () => {
+  const known = [{ filename: 'Lighthouse' }, { filename: 'lighthouse (2)' }, {}];
+  for (const [name, expected] of [['lighthouse', 'lighthouse (3)'], ['Harbour.json', 'Harbour'], ['../../etc/pass:wd', 'etc pass wd'], ['a\\b', 'a b'], ['.JSON', 'Workflow'], ['  ', 'Workflow'], [null, 'Workflow'],
+    ['v1.5 test', 'v1.5 test'], ['tab\u0007\nname', 'tab name'], ['x'.repeat(300), 'x'.repeat(80)]]) assert.equal(bridgestate.freeName(name, known), expected);
+});
+
+test('missing types: names and objects, each once and at most 100', () => {
+  assert.deepEqual(bridgestate.missingTypes(['Gone', { type: 'Gone' }, { type: 'Lost', nodeId: '5:3' }]), ['Gone', 'Lost']);
+  assert.deepEqual(bridgestate.missingTypes(undefined), []);
+  assert.equal(bridgestate.missingTypes(Array.from({ length: 300 }, (_, index) => `n${index}`)).length, 100);
+});
+
+for (const format of ['ui', 'api']) {
+  test(`a workflow without a library file opens under a free name and reports missing nodes (${format})`, async () => {
+    const { api, app, extension, loads, sent } = await harness();
+    withStore(app, ['Lighthouse', 'sub/Lighthouse (2)'], 'Lighthouse');
+    const load = (name) => { extension.afterConfigureGraph(['Gone', { type: 'Gone' }]); app.activate(name); };
+    app.loadApiJson = async (...args) => { loads.push(['loadApiJson', args]); load(args[1]); };
+    app.loadGraphData = async (...args) => { loads.push(['loadGraphData', args]); load(args[3]); return {}; };
+    const workflow = format === 'api' ? { 1: { class_type: 'Gone', inputs: {} } } : { nodes: [], links: [], extra: { ds: 1, moobox_lm: { file_path: 'D:/wf/other.json' } } };
+    api.dispatch('moobox_lm.open_workflow', { request_id: 'n1', workflow, format, name: 'lighthouse.json', file_path: null, sha256: null });
+    await settle();
+    const [[name, args]] = loads;
+    if (format === 'api') assert.deepEqual([name, plain(args)], ['loadApiJson', [workflow, 'lighthouse (3)', { newWorkflow: true }]]);
+    else assert.deepEqual([name, plain(args)], ['loadGraphData', [{ nodes: [], links: [], extra: { ds: 1 } }, true, true, 'lighthouse (3)', { newWorkflow: true }]]);
+    assert.deepEqual(sent('/lm/bridge/reply')[0].body, { request_id: 'n1', client_id: 'tab-a', opened: true, name: 'lighthouse (3)', missing_nodes: ['Gone'] });
+    assert.equal(app.rootGraph.extra.moobox_lm, undefined);
+  });
+}
+
+test('the nodes of an opened workflow are reported before the answer, so a canvas read right after it is not of the tab before', async () => {
+  const { api, app, requests } = await harness();
+  withStore(app, ['Lighthouse'], 'Lighthouse');
+  app.loadGraphData = async (...args) => { app.activate(args[3]); return {}; };
+  const before = requests.length;
+  api.dispatch('moobox_lm.open_workflow', { request_id: 'n3', workflow: { nodes: [], links: [] }, format: 'ui', name: 'Harbour', file_path: null, sha256: null });
+  await settle();
+  const [report, reply] = requests.slice(before);
+  assert.deepEqual([report.path, report.body.workflow_name, reply.path], ['/lm/register-nodes', 'Harbour', '/lm/bridge/reply']);
+});
+
+test('a load that ComfyUI gives up on is an error, which says when a tab was left behind', async () => {
+  for (const [load, expected] of [
+    [async () => false, /^ComfyUI could not load this workflow\.$/],
+    [async () => undefined, /^ComfyUI could not load this workflow\.$/],
+    [async (app, name) => { app.activate(name); throw new Error('Broken link.'); }, /^Broken link\. A new tab was opened, but .* incomplete\.$/],
+  ]) {
+    const { api, app, sent } = await harness();
+    withStore(app, ['Lighthouse'], 'Lighthouse');
+    app.loadGraphData = (workflow, clean, view, name) => load(app, name);
+    api.dispatch('moobox_lm.open_workflow', { request_id: 'n2', workflow: { nodes: [], links: [] }, format: 'ui', name: 'Harbour', file_path: null, sha256: null });
+    await settle();
+    assert.match(sent('/lm/bridge/reply')[0].body.error, expected);
+  }
+});
+
+const LIBRARY_FILE = 'D:/wf/lighthouse.json';
+const markerOf = (file_path, dirty = false) => ({ file_path, sha256: D64, dirty });
+const libraryEvent = (extra = {}) => ({ request_id: 'l1', workflow: { nodes: [], links: [] }, format: 'ui', name: 'Lighthouse', file_path: LIBRARY_FILE, sha256: D64, discard: false, ...extra });
+
+test('where a library file opens: its own tab, a question, a free name or its name', () => {
+  const tab = (filename, link, isTemporary = true, path = `workflows/${filename}.json`) => ({ filename, path, isTemporary, link });
+  const target = (open, saved = [], discard) => bridgestate.libraryTarget({ name: 'Lighthouse', file_path: LIBRARY_FILE, discard }, open, saved, (item) => item.link ?? null);
+  const own = (unsaved) => tab('lighthouse', { file_path: LIBRARY_FILE, unsaved });
+  const clean = own(false), edited = own(true);
+  const free = { name: 'Lighthouse (2)', fresh: true };
+  assert.deepEqual(target([tab('Harbour')]), { name: 'Lighthouse' });
+  assert.equal(target([tab('Harbour'), clean]).tab, clean);
+  assert.deepEqual(target([edited]), { conflict: true });
+  assert.deepEqual(target([edited], [], 'yes'), { conflict: true });
+  assert.equal(target([edited], [], true).tab, edited);
+  // Another file of that name, the user's own workflow, one saved in ComfyUI, a frontend that does not say whether it is saved, and a saved workflow that is not open.
+  assert.deepEqual(target([tab('Lighthouse', { file_path: 'D:/wf/sub/lighthouse.json', unsaved: true })], [], true), free);
+  assert.deepEqual(target([tab('Lighthouse')]), free);
+  assert.deepEqual(target([tab('Lighthouse', { file_path: LIBRARY_FILE, unsaved: false }, false)]), free);
+  assert.deepEqual(target([{ filename: 'Lighthouse', link: { file_path: LIBRARY_FILE, unsaved: false } }]), free);
+  assert.deepEqual(target([], [tab('Lighthouse', null, false)]), free);
+  assert.deepEqual(bridgestate.libraryTarget({ name: 'sea/Lighthouse', file_path: LIBRARY_FILE }, [], [tab('Lighthouse', null, false, 'workflows/sea/Lighthouse.json')], () => null), { name: 'sea Lighthouse', fresh: true });
+});
+
+// Opens the library file Lighthouse in a ComfyUI whose tabs are `tabs`: {name, marker, temporary, state}; the first one is active. A load shows
+// the tab it names, as ComfyUI does: with a new graph that has no marker, or with the given tab's own content.
+async function openLibraryFile(tabs, event = {}, edit = () => {}) {
+  const context = await harness();
+  const { app, api, extension, loads, sent, timers } = context;
+  const store = withStore(app, tabs.map((item) => item.name), tabs[0].name);
+  store.workflows.forEach((item, index) => Object.assign(item, { isTemporary: tabs[index].temporary !== false, activeState: tabs[index].unread ? null : { nodes: [], extra: { moobox_lm: tabs[index].marker } } }, tabs[index].extra));
+  store.openWorkflows = store.workflows.filter((_, index) => tabs[index].open !== false);
+  app.rootGraph = buildGraph(tabs[0].marker ? { moobox_lm: tabs[0].marker } : {});
+  extension.afterLoadGraph();
+  await timers.advance(300);
+  const show = (workflow, name) => {
+    const tab = typeof name === 'object' ? name : null;
+    app.rootGraph = buildGraph(tab ? plain(workflow.extra) : {});
+    if (tab) store.activeWorkflow = tab;
+    else app.activate(name);
+    extension.afterLoadGraph();
+  };
+  app.loadGraphData = async (...args) => { loads.push(['loadGraphData', args]); show(args[0], args[3]); };
+  app.loadApiJson = async (...args) => { loads.push(['loadApiJson', args]); show(args[0], args[1]); };
+  edit(app);
+  const before = app.rootGraph;
+  api.dispatch('moobox_lm.open_workflow', libraryEvent(event));
+  await settle();
+  return { ...context, store, before, answer: sent('/lm/bridge/reply').at(-1).body, names: loads.map(([, args]) => (args.length > 2 && typeof args[1] === 'boolean' ? args[3] : args[1])).map((name) => name.filename ?? name) };
+}
+
+test('a library file opens under a free name next to a tab or saved workflow that is not its own, with its marker', async () => {
+  for (const [tabs, name] of [
+    [[{ name: 'Lighthouse' }], 'Lighthouse (2)'],
+    [[{ name: 'Lighthouse', marker: markerOf('D:/wf/sub/lighthouse.json', true) }], 'Lighthouse (2)'],
+    [[{ name: 'Lighthouse', marker: markerOf(LIBRARY_FILE), temporary: false }], 'Lighthouse (2)'],
+    [[{ name: 'Harbour' }, { name: 'Lighthouse', temporary: false, open: false }], 'Lighthouse (2)'],
+    [[{ name: 'Harbour' }, { name: 'Lighthouse', unread: true, extra: { load: async () => { throw new Error('gone'); } } }], 'Lighthouse (2)'],
+    [[{ name: 'Harbour', marker: markerOf(LIBRARY_FILE, true) }], 'Lighthouse'],
+  ]) {
+    for (const format of ['ui', 'api']) {
+      const { app, answer, names, loads, api, sent } = await openLibraryFile(tabs, { format });
+      assert.deepEqual([names, answer.opened], [[name], true]);
+      assert.deepEqual(plain(loads[0][1].at(-1)), name === 'Lighthouse' ? name : { newWorkflow: true });
+      assert.deepEqual(plain(app.rootGraph.extra.moobox_lm), markerOf(LIBRARY_FILE));
+      // The marker, not the name of the tab, leads an update back to the file.
+      api.dispatch('moobox_lm.capture_workflow', { request_id: 'l2', file_path: LIBRARY_FILE });
+      await settle();
+      assert.ok(sent('/lm/bridge/reply').at(-1).body.workflow);
+    }
+  }
+});
+
+test('the tab of a library file without unsaved changes is used again, also when another tab is active', async () => {
+  const own = { name: 'Lighthouse', marker: markerOf(LIBRARY_FILE) };
+  assert.deepEqual((await openLibraryFile([own])).names, ['Lighthouse']);
+  for (const format of ['ui', 'api']) {
+    const { names, app, loads, store } = await openLibraryFile([{ name: 'Harbour' }, own], { format });
+    assert.deepEqual(names, ['Lighthouse', 'Lighthouse']);
+    assert.equal(loads[0][1][3], store.workflows[1]);
+    assert.deepEqual(plain(app.rootGraph.extra.moobox_lm), markerOf(LIBRARY_FILE));
+  }
+});
+
+test('unsaved changes of a library file are kept until the user agrees to discard them', async () => {
+  const own = (dirty, extra) => ({ name: 'Lighthouse', marker: markerOf(LIBRARY_FILE, dirty), ...extra });
+  const unread = { unread: true, extra: { load() { this.activeState = { extra: { moobox_lm: markerOf(LIBRARY_FILE, true) } }; return Promise.resolve(this); } } };
+  const unrecorded = (app) => { app.rootGraph.getNodeById(2).widgets[0].value = 'not recorded yet'; };
+  for (const [tabs, edit] of [[[own(true)]], [[own(false)], unrecorded], [[own(null)]], [[{ name: 'Harbour' }, own(true)]], [[{ name: 'Harbour' }, own(false, unread)]]]) {
+    const { app, before, answer, loads } = await openLibraryFile(tabs, {}, edit);
+    assert.deepEqual(answer, { request_id: 'l1', client_id: 'tab-a', conflict: true });
+    assert.equal(loads.length, 0);
+    assert.equal(app.rootGraph, before);
+    const again = await openLibraryFile(tabs, { discard: true }, edit);
+    assert.equal(again.answer.opened, true);
+    assert.equal(again.names.at(-1), 'Lighthouse');
+    assert.deepEqual(plain(again.app.rootGraph.extra.moobox_lm), markerOf(LIBRARY_FILE));
+  }
+});
+
+test('a tab that ComfyUI does not bring to the front is not replaced', async () => {
+  const { api, app, sent, loads } = await openLibraryFile([{ name: 'Harbour' }, { name: 'Lighthouse', marker: markerOf(LIBRARY_FILE, true) }]);
+  app.loadGraphData = async (...args) => { loads.push(args); return false; };
+  api.dispatch('moobox_lm.open_workflow', libraryEvent({ discard: true }));
+  await settle();
+  assert.equal(loads.length, 1);
+  assert.match(sent('/lm/bridge/reply').at(-1).body.error, /could not show the tab/);
+  assert.equal(app.rootGraph.extra.moobox_lm, undefined);
+});
+
+test('the state ComfyUI keeps of a tab says that it was edited, so the tab is asked about when it is not active', async () => {
+  const { api, app, extension } = await harness();
+  app.rootGraph = buildGraph({ moobox_lm: markerOf(LIBRARY_FILE) });
+  extension.afterLoadGraph();
+  app.rootGraph.getNodeById(2).widgets[0].value = 'a dog';
+  const kept = plain(app.rootGraph.serialize());
+  api.dispatch('graphChanged', kept);
+  assert.equal(kept.extra.moobox_lm.dirty, true);
+});
+
+test('a moved reroute is a change, another view is not', () => {
+  const key = (extra) => bridgestate.contentKey({ nodes: [], links: [], extra });
+  assert.equal(key({ ds: { scale: 2 }, moobox_lm: markerOf(LIBRARY_FILE) }), key({}));
+  assert.notEqual(key({ reroutes: [{ id: 1, pos: [0, 0] }] }), key({ reroutes: [{ id: 1, pos: [9, 0] }] }));
+});
+
+test('listeners hear of a workflow that opens, not of one held back for a question', async () => {
+  const { api, app, onWorkflowOpening } = await harness();
+  let opened = 0;
+  const stop = onWorkflowOpening(() => { opened++; });
+  const open = async (event) => { api.dispatch('moobox_lm.open_workflow', libraryEvent(event)); await settle(); };
+  await open();
+  assert.equal(opened, 1);
+  const store = withStore(app, ['Lighthouse'], 'Lighthouse');
+  store.workflows[0].isTemporary = true;
+  app.rootGraph.extra.moobox_lm.dirty = true;
+  await open();
+  assert.equal(opened, 1);
+  await open({ discard: true });
+  assert.equal(opened, 2);
+  stop();
+  await open({ file_path: null, sha256: null });
+  assert.equal(opened, 2);
+});
+
+test('switching to another workflow tab, which configures no graph, reports that workflow', async () => {
+  const { app, extension, reports, timers } = await harness();
+  const store = withStore(app, ['Lighthouse', 'Harbour'], 'Lighthouse');
+  await timers.advance(300);
+  app.rootGraph = buildGraph({ moobox_lm: { file_path: 'D:/wf/harbour.json', sha256: '', dirty: false } });
+  app.rootGraph.nodes = app.rootGraph.nodes.slice(0, 1);
+  store.activeWorkflow = store.workflows[1];
+  extension.afterLoadGraph();
+  await timers.advance(300);
+  const { body } = reports().at(-1);
+  assert.deepEqual([body.workflow_name, body.nodes.length, body.workflow.file_path], ['Harbour', 1, 'D:/wf/harbour.json']);
+});
+
+test('a library file that does not load leaves the workflow of the tab untracked', async () => {
+  const { api, app, sent } = await harness();
+  app.loadGraphData = async () => false;
+  api.dispatch('moobox_lm.open_workflow', fixture.open_workflow[0].event);
+  await settle();
+  assert.equal(app.rootGraph.extra.moobox_lm, undefined);
+  assert.match(sent('/lm/bridge/reply')[0].body.error, /could not load/);
+});
+
+test('reading the canvas answers with the prompt and changes nothing', async () => {
+  const { api, app, sent, undo, timers } = await harness();
+  await timers.advance(300);
+  const output = { '5:3': { class_type: 'MooBoxSeeds', inputs: { seeds: '[-1]' } } };
+  app.graphToPrompt = async () => ({ workflow: {}, output });
+  const before = JSON.stringify(app.rootGraph.serialize().nodes);
+  api.dispatch('moobox_lm.read_canvas', { request_id: 'c1' });
+  await settle();
+  assert.deepEqual(sent('/lm/bridge/reply').map((item) => item.body), [{ request_id: 'c1', client_id: 'tab-a', prompt: output }]);
+  assert.equal(JSON.stringify(app.rootGraph.serialize().nodes), before);
+  assert.deepEqual([undo.length, timers.pending.size], [0, 0]);
+});
+
+test('a canvas without a valid prompt, or one the manager refuses, gives an error instead of silence', async () => {
+  const { api, app, sent } = await harness();
+  app.graphToPrompt = async () => { throw new Error('No webcam image captured'); };
+  api.dispatch('moobox_lm.read_canvas', { request_id: 'c2' });
+  await settle();
+  assert.deepEqual(sent('/lm/bridge/reply').at(-1).body, { request_id: 'c2', client_id: 'tab-a', error: 'No webcam image captured' });
+  app.graphToPrompt = async () => ({ output: {} });
+  api.respond = () => ({ ok: false, status: 413 });
+  api.dispatch('moobox_lm.read_canvas', { request_id: 'c3' });
+  await settle();
+  assert.match(sent('/lm/bridge/reply').at(-1).body.error, /too large/);
+});
 
 test('dirty tracking and W4 write-back follow the fixture steps 1-8', async () => {
   const { api, app, sent, reports, timers } = await harness();

@@ -207,16 +207,21 @@ def component_labels(folder: str | None) -> dict[str, dict]:
     return {name: {"kind": info.get("label"), "precision": info.get("precision")} for name, info in infos.items()}
 
 
-def log_misfits(family: str, clip_name: str, vae_name: str) -> None:
-    """Names the chosen files whose header says they do not fit the family; nothing is blocked."""
-    misfits = []
+def misfits(family: str, clip_name: str, vae_name: str) -> list[str]:
+    """The chosen files whose header says they do not fit the family, each with what it needs."""
+    found = []
     for part, folder, name in (("text_encoder", "text_encoders", clip_name), ("vae", "vae", vae_name)):
         wanted, label = COMPONENTS[family][part]
         info = listed_info(folder, name)
         if info is not None and info["kind"] != wanted:
-            misfits.append(f"{name} (needs {label})")
-    if misfits:
-        logging.warning("MooBox Load Combined: does not fit %s: %s", family, ", ".join(misfits))
+            found.append(f"{name} (needs {label})")
+    return found
+
+
+def log_misfits(family: str, clip_name: str, vae_name: str) -> None:
+    """Names the files that do not fit in the log; nothing is blocked."""
+    if found := misfits(family, clip_name, vae_name):
+        logging.warning("MooBox Load Combined: does not fit %s: %s", family, ", ".join(found))
 
 
 def runs_connector(unet_name: str, clip_name: str, qwen35_name: str) -> bool:

@@ -333,6 +333,13 @@ test('removing the node with the chooser open leaves no listener, popup or reque
   assert.deepEqual(saved(), SNAPSHOT);
 });
 
+test('a character value written for an agent is what choosing it in the node would save', async () => {
+  const { character: item, value } = JSON.parse(await readFile(new URL('./fixtures/agent_character_value.json', import.meta.url), 'utf8'));
+  assert.deepEqual(characterstate.takeCharacter(item, characterstate.readCharacter('')).snapshot, value);
+  assert.deepEqual(characterstate.readCharacter(JSON.stringify(value)), value);
+  for (const outfit of ['', ...item.outfits.map(({ id }) => id)]) assert.deepEqual(characterstate.takeCharacter(item, { ...value, outfit }).snapshot, { ...value, outfit });
+});
+
 test('usage counts the LoRAs of a character only through its LORA_STACK output, and the embeddings of the chosen outfit', () => {
   const data = (extra = {}) => JSON.stringify({ ...SNAPSHOT, ...extra });
   const body = (inputs, character_data = data()) => usageBody('run', { '5:2': { class_type: 'MooBoxCharacter', inputs: { character_data } }, 9: { class_type: 'Any', inputs } });

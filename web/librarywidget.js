@@ -29,7 +29,7 @@ function loraRow(entry, size, status) {
   const name = element("span", "mb-name", title);
   name.title = entry.name;
   const details = element("div", "mb-lora-details");
-  details.append(size.el);
+  details.append(size.el, size.clip);
   if (folder) details.append(element("span", "mb-muted mb-lora-folder", folder));
   label.append(name, details);
   const strength = element("span", "mb-stack-strength", strengthText(entry));

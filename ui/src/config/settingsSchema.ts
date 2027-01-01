@@ -9,7 +9,7 @@ import type { Draft, FieldDef, FieldOption } from '@/utils/settingsModel'
 import { splitList } from '@/utils/settingsModel'
 import { validatePriorityTags } from '@/utils/tags'
 
-export type PanelId = 'appearance' | 'exampleImagesDownload' | 'metadataArchive' | 'backups' | 'about' | 'sidecarStorage'
+export type PanelId = 'appearance' | 'exampleImagesDownload' | 'metadataArchive' | 'backups' | 'about' | 'sidecarStorage' | 'mcpServer'
 
 export interface SectionDef {
   id: string
@@ -121,6 +121,16 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
       { key: 'llm_api_key', type: 'secret', label: 'set.llm_api_key', secretFlag: 'llm_api_key_set', keywords: 'key token ai' },
       { key: 'llm_model', type: 'text', label: 'set.llm_model', hint: 'set.llm_model.hint', default: '' },
     ],
+  },
+  {
+    id: 'mcp',
+    title: 'set.section.mcp',
+    description: 'set.section.mcp.desc',
+    fields: [
+      toggle('mcp_enabled', 'set.mcp_enabled', { default: false, hint: 'set.mcp_enabled.hint' }),
+      toggle('mcp_canvas', 'set.mcp_canvas', { default: false, hint: 'set.mcp_canvas.hint', ...on('mcp_enabled') }),
+    ],
+    panels: ['mcpServer'],
   },
   {
     id: 'proxy',

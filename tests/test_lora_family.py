@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from logic import ANIMA_NEXT_SIZE, ANIMA_SIZES, anima_block_map, anima_lora_blocks, anima_lora_fit, anima_lora_size, lora_family, remap_anima_lora
+from logic import ANIMA_NEXT_SIZE, ANIMA_SIZES, SD_FAMILY, anima_block_map, anima_lora_blocks, anima_lora_fit, anima_lora_size, lora_family, model_family, remap_anima_lora
 
 
 def tensor(*shape):
@@ -17,7 +17,30 @@ class LoraFamilyTests(unittest.TestCase):
         self.assertEqual(lora_family({"lora_unet_blocks_7_self_attn_q_proj.lora_down.weight": tensor(32, 2048)}), "Anima")
         self.assertEqual(lora_family({"lora_unet_blocks_7_cross_attn_q_proj.lora_down.weight": tensor(32, 2048)}), "Anima")
         self.assertEqual(lora_family({"lora_unet_input_blocks_4_1_proj_in.lora_down.weight": tensor(8, 640)}), "SDXL")
-        self.assertEqual(lora_family({"lora_unet_down_blocks_0_attentions_0_proj_in.lora_down.weight": tensor(8, 320)}), "SDXL")
+        self.assertEqual(lora_family({"lora_unet_down_blocks_1_attentions_0_proj_in.lora_down.weight": tensor(8, 640)}), "SDXL")
+
+    def test_older_stable_diffusion_by_its_text_width_in_every_lora_format(self):
+        for layer in ("lora_unet_input_blocks_4_1_transformer_blocks_0_attn2_to_k", "lora_unet_down_blocks_1_attentions_0_transformer_blocks_0_attn2_to_v"):
+            for width, family in ((768, SD_FAMILY), (1024, SD_FAMILY), (2048, "SDXL"), (1280, "SDXL")):
+                for header in ({layer + ".lora_down.weight": tensor(8, width)}, {layer + ".hada_w1_b": tensor(8, width)}, {layer + ".lokr_w1": tensor(8, 8), layer + ".lokr_w2": tensor(160, width // 8)},
+                               {layer + ".lokr_w1_b": tensor(2, 8), layer + ".lokr_w2_a": tensor(160, 4), layer + ".lokr_w2_b": tensor(4, width // 8)}):
+                    self.assertEqual(lora_family(header), family, (width, header))
+
+    def test_older_stable_diffusion_by_attention_where_sdxl_has_none(self):
+        for block in ("input_blocks_1_1", "input_blocks_2_1", "output_blocks_9_1", "output_blocks_11_1", "down_blocks_0_attentions_0", "up_blocks_3_attentions_2"):
+            self.assertEqual(lora_family({f"lora_unet_{block}_proj_in.lora_down.weight": tensor(8, 320)}), SD_FAMILY, block)
+
+    def test_sdxl_by_any_sign_of_its_own(self):
+        for key in ("lora_unet_input_blocks_7_1_transformer_blocks_9_ff_net_2.lora_down.weight", "lora_unet_mid_block_attentions_0_transformer_blocks_1_attn1_to_q.lora_down.weight",
+                    "lora_te2_text_model_encoder_layers_0_mlp_fc1.lora_down.weight"):
+            self.assertEqual(lora_family({key: tensor(8, 1280), "lora_unet_mid_block_attentions_0_transformer_blocks_0_attn2_to_k.lora_down.weight": tensor(8, 768)}), "SDXL", key)
+
+    def test_a_header_that_does_not_tell_stays_sdxl(self):
+        layer = "lora_unet_mid_block_attentions_0_transformer_blocks_0_"
+        for header in ({layer + "attn1_to_q.lora_down.weight": tensor(8, 1280)}, {layer + "attn2_to_k.lokr_w1": tensor(8, 96)}, {layer + "attn2_to_k.lora_down.weight": "broken"},
+                       {"lora_unet_input_blocks_1_0_in_layers_2.lora_down.weight": tensor(8, 320, 3, 3)}, {"lora_unet_up_blocks_0_resnets_0_conv1.lora_down.weight": tensor(8, 2560, 3, 3)},
+                       {layer + "attn2_to_q.lora_down.weight": tensor(8, 1024), "lora_te_text_model_encoder_layers_0_mlp_fc1.lora_down.weight": tensor(8, 768)}):
+            self.assertEqual(lora_family(header), "SDXL", header)
 
     def test_anima_in_every_lora_format(self):
         for key, shape in (
@@ -53,6 +76,19 @@ class LoraFamilyTests(unittest.TestCase):
     def test_empty_and_unrelated_headers_are_unknown(self):
         self.assertEqual(lora_family({}), "Unknown")
         self.assertEqual(lora_family({"lora_te_text_model_encoder_layers_0_mlp_fc1.lora_down.weight": tensor(8, 768)}), "Unknown")
+
+    def test_the_family_of_a_model(self):
+        for prefix in ("", "model.diffusion_model.", "net."):
+            self.assertEqual(model_family({prefix + "llm_adapter.blocks.0.cross_attn.q_proj.weight": tensor(1024, 1024), prefix + "blocks.0.mlp.layer1.weight": tensor(8192, 2048)}), "Anima", prefix)
+            self.assertEqual(model_family({prefix + "blocks.0.attn.wq.weight": tensor(6144, 6144)}), "Krea 2", prefix)
+        self.assertEqual(model_family({"model.diffusion_model.label_emb.0.0.weight": tensor(1280, 2816)}), "SDXL")
+        self.assertIsNone(model_family({"blocks.0.attn.wq.weight": tensor(2048, 2048)}))
+        attention = "input_blocks.1.1.transformer_blocks.0.attn2.to_k.weight"
+        for prefix in ("", "model.diffusion_model."):
+            self.assertEqual([model_family({prefix + attention: tensor(320, width)}) for width in (768, 1024, 2048)], [SD_FAMILY, SD_FAMILY, None])
+        # Stable Video Diffusion has the same layers and another size embedding.
+        self.assertIsNone(model_family({"model.diffusion_model." + attention: tensor(320, 1024), "model.diffusion_model.label_emb.0.0.weight": tensor(1280, 768)}))
+        self.assertIsNone(model_family({"model.diffusion_model.input_blocks.0.0.weight": tensor(320, 4, 3, 3)}))
 
 
 FROM_2B_TO_3_8B = [0, 1, 4, 5, 8, 9, 12, 13, 16, 17, 20, 21, 24, 25, 26, 29, 30, 33, 34, 37, 38, 41, 42, 45, 46, 49, 50, 51]

@@ -129,6 +129,9 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] A recipe: **Send workflow** opens the embedded workflow as a **new tab** and does not replace the one you were working in.
 - [ ] Workflows library: **Open in ComfyUI** opens a saved workflow in a new tab; edit it in ComfyUI, then **Update from ComfyUI** in the library: the file on
       disk changes, the card shows the new node count. Reload the workflow in ComfyUI: it is still linked (no stray data in the saved file).
+- [ ] Workflows library, a file that is already open in ComfyUI, from the overlay, the sidebar panel and a browser tab: without edits its tab is used again. With an edit,
+      also in a tab that is not active, MooBox LM asks; Cancel changes nothing, **Discard changes and open** loads the file in that tab. The overlay stays open for the question.
+- [ ] Workflows library, a file with the name of your own open or saved ComfyUI workflow: it opens as "name (2)", and **Update from ComfyUI** writes to the library file.
 - [ ] Undo (Ctrl+Z) after a send undoes the send.
 
 ## 4. Mark as menu
@@ -225,6 +228,9 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] After a ComfyUI restart: Load LoRA Stack, **Refresh** (or **Choose**) that stack: the row shows **N words off**; run it and check that `trigger_words` lacks the
       switched-off words and holds all words of a LoRA you never opened. Same with `MOOBOX_MANAGER=0` (the saved copy still filters). An older workflow with a Load
       LoRA Stack node opens and runs unchanged (all words).
+- [ ] LoRA Loader and LoRA Loader + Triggers, Nodes 2.0 and classic, dark and light: add a LoRA with the usage tips strength 0.8 and CLIP 0.4: it starts at 0.8 with
+      **CLIP 0.4** beside it. **Link** makes CLIP equal and the value goes away; one Ctrl+Z brings it back. The strength fields of all cards stay in one column. A LoRA without
+      a text encoder part says **No CLIP**, also in Load LoRA Stack, Character and the LoRA rows of MooBox LM. With `MOOBOX_MANAGER=0` the label stays and a new LoRA starts at 1.
 - [ ] After a ComfyUI restart, with central metadata storage on: a LoRA Loader + Triggers or Load LoRA Stack with a LoRA whose sidecar sits only in the central
       folder outputs its trigger words.
 - [ ] An older workflow with LoRA Loaders opens unchanged; the new `lora_stack` socket is empty and the saved lists and **family** are intact.

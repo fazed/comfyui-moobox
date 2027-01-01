@@ -24,6 +24,7 @@ from ..core.usage import UsageService
 from ..core.example_downloads import ExampleDownloads
 from ..core.examples import ExampleService, check_root
 from ..core.fileops import FileOps
+from ..core.mcp import McpServer
 from ..core.service import LibraryService
 from ..core.sidecar import DetailError
 from ..core.sidecar_migration import SidecarService
@@ -47,6 +48,7 @@ from .detail_routes import register_detail
 from .doctor_routes import register_doctor
 from .download_routes import register_downloads
 from .hostcheck import checked
+from .mcp_routes import register_mcp
 from .recipe_routes import register_recipes
 from .recipe_secondary_routes import register_recipe_secondary
 from .sidecar_routes import register_sidecars
@@ -95,6 +97,7 @@ class Context:
     agent: AgentService
     stacks: StackService
     tags: TagCatalog
+    mcp: McpServer
     characters: CharacterService
     studio: StudioService
     background: asyncio.Task | None = None
@@ -184,6 +187,7 @@ def register(target: web.RouteTableDef, context: Context) -> None:
     register_archive(routes, context)
     register_tags(routes, context)
     register_agent(routes, context)
+    register_mcp(routes, context)
 
     @routes.get("/lm/ui/themes")
     async def themes(request: web.Request) -> web.Response:

@@ -21,6 +21,8 @@ from .core.example_downloads import ExampleDownloads
 from .core.examples import ExampleService
 from .core.download import DownloadService
 from .core.fileops import FileOps
+from .core.mcp import McpServer
+from .core.mcp_canvas import McpCanvasTools
 from .core.recipe_analysis import RecipeAnalysis
 from .core.recipes_secondary import RecipeSecondary
 from .core.recipes import RecipeService
@@ -71,11 +73,14 @@ def make_context(user_dir: str, folders: Callable[[str], list[str]], standalone:
     backups.active = lambda: work_in_progress(library, recipes, downloads, sync, example_downloads, fileops, secondary, sidecars)
     backups.after_restore = downloads.poke
     doctor = DoctorService(library, detail, fileops, sync, downloads, recipes, logring.install(logging.getLogger(__name__)))
-    agent = AgentService(library, detail, sync, Tools(library, detail, fileops, sync, downloads, recipes, updates, doctor))
-    return Context(settings, themes, os.path.join(PACK_DIR, "ui", "dist"), library, detail, fileops, sync, downloads, recipes, analysis, updates, usage, examples, example_downloads, secondary, bridge=Bridge(bridge_transport),
+    tool_services = (library, detail, fileops, sync, downloads, recipes, updates, doctor)
+    agent = AgentService(library, detail, sync, Tools(*tool_services))
+    stacks = StackService(library, lambda: fileops.clock())
+    bridge = Bridge(bridge_transport)
+    return Context(settings, themes, os.path.join(PACK_DIR, "ui", "dist"), library, detail, fileops, sync, downloads, recipes, analysis, updates, usage, examples, example_downloads, secondary, bridge=bridge,
                    workflows=WorkflowService(library, fileops, sync, downloads), wildcards=WildcardService(library, fileops, detail.temp_path),
-                   sidecars=sidecars, backups=backups, doctor=doctor, agent=agent, stacks=StackService(library, lambda: fileops.clock()), tags=tags,
-                   characters=characters, studio=studio)
+                   sidecars=sidecars, backups=backups, doctor=doctor, agent=agent, stacks=stacks, tags=tags, characters=characters, studio=studio,
+                   mcp=McpServer(McpCanvasTools(bridge, stacks, characters, *tool_services)))
 
 
 def clear_folder(folder: str) -> None:
@@ -140,6 +145,12 @@ def install(prompt_server, get_user_dir: Callable[[], str], folders: Callable[[s
 
 # The context install() built in this process; the Wildcards node reads the active packs through it.
 _installed: Context | None = None
+
+
+def offer_nodes(guide) -> None:
+    """Hand the pack's knowledge of its nodes (`NodeGuide`) to the MCP server, which offers the tools about nodes from then on. Nothing happens without the manager."""
+    if _installed:
+        _installed.mcp.tools.guide = guide
 
 
 def active_wildcards() -> Mapping[str, list[str]] | None:

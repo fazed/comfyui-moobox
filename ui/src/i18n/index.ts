@@ -15,6 +15,7 @@ import { drawerMessages } from './drawerMessages'
 import { extrasMessages } from './extrasMessages'
 import { cleanupMessages } from './cleanupMessages'
 import { libraryMessages } from './libraryMessages'
+import { mcpMessages } from './mcpMessages'
 import { operationsMessages } from './operationsMessages'
 import { pickerMessages } from './pickerMessages'
 import { priorityTagMessages } from './priorityTagMessages'
@@ -44,6 +45,7 @@ export const messages = {
   ...drawerMessages,
   ...extrasMessages,
   ...libraryMessages,
+  ...mcpMessages,
   ...operationsMessages,
   ...pickerMessages,
   ...priorityTagMessages,

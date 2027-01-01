@@ -186,6 +186,38 @@ describe('useWorkflowLibrary', () => {
     expect(lastToast()?.message).toBe(t('workflows.open.notAWorkflow'))
   })
 
+  it('asks before unsaved changes in ComfyUI are discarded; declining leaves it at that', async () => {
+    const backend = installBackend({ 'send-to-comfy': json({ success: false, error: 'unsaved_changes', message: 'x' }, 409) })
+    const { confirmState } = useConfirm()
+    const shown = useToasts().toasts.value.length
+    const run = useWorkflowLibrary(() => undefined).open(FLOW)
+    await flushPromises()
+    expect(confirmState.value).toMatchObject({ danger: true, confirmLabel: 'Discard changes and open', message: 'Portrait flow is open in ComfyUI with changes that are not saved. Opening it again discards them.' })
+    confirmState.value!.resolve(false)
+    await run
+    expect(backend.calls.map((call) => call.body)).toEqual([{ file_path: FLOW.file_path, discard: false }])
+    expect(useToasts().toasts.value).toHaveLength(shown)
+  })
+
+  it('opens after the user agreed, and reports a failure without asking again', async () => {
+    const { confirmState } = useConfirm()
+    for (const [answer, message] of [
+      [json({ success: true, sent: true }), t('workflows.open.done')],
+      [json({ success: false, error: 'Broken link.', code: 'send_failed' }, 400), t('workflows.open.failed', { message: 'Broken link.' })],
+      [json({ success: false, error: 'unsaved_changes' }, 409), t('workflows.open.failed', { message: 'unsaved_changes' })],
+    ] as const) {
+      const backend = installBackend({ 'send-to-comfy': json({ success: false, error: 'unsaved_changes' }, 409) })
+      const run = useWorkflowLibrary(() => undefined).open(FLOW)
+      await flushPromises()
+      backend.answers['send-to-comfy'] = answer
+      confirmState.value!.resolve(true)
+      await run
+      expect(backend.calls.map((call) => call.body)).toEqual([{ file_path: FLOW.file_path, discard: false }, { file_path: FLOW.file_path, discard: true }])
+      expect(lastToast()?.message).toBe(message)
+      expect(confirmState.value).toBeNull()
+    }
+  })
+
   it('copies the workflow JSON to the clipboard', async () => {
     const writeText = vi.fn(async () => undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
@@ -278,7 +310,7 @@ describe('Workflows page', () => {
     expect(body.text()).not.toContain(t('download.open'))
     await body.get('[data-testid="open-comfy"]').trigger('click')
     await flushPromises()
-    expect(backend.calls.find((call) => call.url.includes('send-to-comfy'))).toMatchObject({ method: 'POST', body: { file_path: FLOW.file_path } })
+    expect(backend.calls.find((call) => call.url.includes('send-to-comfy'))).toMatchObject({ method: 'POST', body: { file_path: FLOW.file_path, discard: false } })
     wrapper.unmount()
   })
 

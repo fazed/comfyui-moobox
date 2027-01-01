@@ -6,7 +6,7 @@ import { managerAvailable, managerFound, registerLoraHandler } from "./bridge.js
 import { glyph } from "./icons.js";
 import { followButtonSetting } from "./launcher.js";
 import { STACK_MODES, skippedNote, stackRows } from "./stackstate.js";
-import { activeWords, addLora, allWords, blockGroups, blurred, filterCount, filterIndex, filterLabel, folderRows, hidden, indexItems, infoTabs, levelOf, libraryRows, loraBlurred, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, nsfwLevels, nsfwPolicy, parentFolder, pathKey, pickerRows, pickLora, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, searchRows, sfwIndex, splitWords, triggerOutput } from "./state.js";
+import { activeWords, addLora, allWords, blockGroups, blurred, clipText, filterCount, filterIndex, filterLabel, folderRows, hidden, indexItems, infoTabs, isLoraFile, levelOf, libraryRows, loraBlurred, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, nsfwLevels, nsfwPolicy, parentFolder, pathKey, pickerRows, pickLora, recipeEntries, recipeMeta, recipeRows, readEntries, readSelection, reconcileWords, rememberRecent, removeWords, sameLora, searchRows, sfwIndex, splitWords, startStrengths, triggerOutput } from "./state.js";
 import "./styles.js";
 import { closeEditor, textField } from "./textfield.js";
 
@@ -138,12 +138,17 @@ function wordPills(group, mutate, scope = "") {
   });
 }
 
+const startsActive = (node) => node.widgets?.find((item) => item.name === "default_active")?.value ?? false;
+
 function setTriggerSource(node, source) {
   const widget = node.widgets?.find((item) => item.name === "selection");
   if (!widget) return;
-  const state = JSON.parse(widget.value);
-  const defaultActive = node.widgets.find((item) => item.name === "default_active")?.value ?? false;
-  widget.value = JSON.stringify(reconcileWords(state, source, defaultActive));
+  const before = widget.value;
+  widget.value = JSON.stringify(reconcileWords(JSON.parse(before), source, startsActive(node)));
+  // Opening a workflow in API format can set default_active after the words, in the same go; refreshWords then lists the new groups again.
+  const sync = { before, source, after: widget.value };
+  widget.lastSync = sync;
+  queueMicrotask(() => { if (widget.lastSync === sync) widget.lastSync = undefined; });
 }
 
 function syncConnected(node, source) {
@@ -290,13 +295,14 @@ export function keepFocus(root, rebuild, fallback = root) {
   if (!root.contains(document.activeElement)) fallback.focus({ preventScroll: true });
 }
 
-function makeWidget(node, name, root, initial, render) {
-  let state = initial;
+// `read` completes a value that is loaded: a workflow in API format may leave out what the server fills in.
+function makeWidget(node, name, root, read, render) {
+  let state = read(undefined);
   captureWheel(root);
   const widget = addWidget(node, name, root, {
     getValue: () => JSON.stringify(state),
     setValue: (value) => {
-      state = typeof value === "string" ? JSON.parse(value) : value;
+      state = read(value);
       render(state);
     },
     serialize: true,
@@ -469,6 +475,14 @@ function showTabs(tabs, body, names, panels) {
   select(0);
 }
 
+function clipSlot(text, entry) {
+  const slot = element("span", "mb-clip-slot");
+  if (!text) return slot;
+  slot.title = `CLIP strength ${entry.clipStrength}, other than the model strength`;
+  slot.append(element("span", "mb-clip-label", "CLIP"), element("span", "mb-clip-value", text));
+  return slot;
+}
+
 function showPreview(anchor, name) {
   if (!previewBox) {
     previewBox = element("img", "mb-popup mb-preview");
@@ -490,16 +504,35 @@ function hidePreview() {
 }
 
 // A reachable manager is the source of trigger words; without it, or when it cannot read the LoRA, the sidecar and header words.
-async function loraWords(name) {
+async function loraWords(name, signal) {
   if (managerFound()) {
     try {
-      const data = await json(`/lm/loras/get-trigger-words?name=${encodeURIComponent(stem(name))}`);
+      const data = await json(`/lm/loras/get-trigger-words?name=${encodeURIComponent(stem(name))}`, { signal });
       if (data.success !== false) return data.trigger_words || [];
     } catch {
       // The native words below still apply.
     }
   }
   return (await json(`/moobox-lora/words?name=${encodeURIComponent(name)}`)).words;
+}
+
+// How long adding a LoRA waits for the manager, in milliseconds.
+const MANAGER_WAIT = 2000;
+
+async function recommended(name, signal) {
+  if (!managerFound()) return startStrengths();
+  try {
+    return startStrengths((await json(`/lm/loras/details?name=${encodeURIComponent(stem(name))}`, { signal })).metadata?.usage_tips);
+  } catch {
+    return startStrengths();
+  }
+}
+
+// What a LoRA that is new in a list starts with: the strengths MooBox LM recommends, else 1 / 1, and its trigger words.
+async function newLora(name) {
+  const signal = AbortSignal.timeout(MANAGER_WAIT);
+  const [strengths, words] = await Promise.all([recommended(name, signal), loraWords(name, signal)]);
+  return { name, ...strengths, active: true, words };
 }
 
 // MooBox's names may lack the extension or the folder; the loader needs ComfyUI's own file name.
@@ -668,8 +701,10 @@ function openQuickPick(node, widget, anchor) {
       const resolved = [];
       for (const pick of picks) {
         const name = await comfyName(pick.name, signal);
-        const words = loraIndex(JSON.parse(widget.value), name, widget.fits.file) < 0 ? await loraWords(name) : [];
-        resolved.push({ ...pick, name, words });
+        // A LoRA that is in the list already keeps its strengths and words (pickLora); one of a recipe brings its own strengths.
+        const listed = loraIndex(JSON.parse(widget.value), name, widget.fits.file) >= 0;
+        const fresh = listed ? undefined : await newLora(name);
+        resolved.push({ ...fresh, ...pick, name, words: fresh?.words ?? [] });
       }
       if (signal.aborted) return;
       change(node, widget, resolved.reduce((entries, pick) => pickLora(entries, pick, widget.fits.file), JSON.parse(widget.value)));
@@ -720,7 +755,7 @@ function openQuickPick(node, widget, anchor) {
       const entries = recipeEntries(row);
       if (entries.length) add(entries, row.title, keepOpen);
       else status.textContent = "No LoRAs of this recipe are in the library";
-    } else add([{ name: row.path, strength: 1, clipStrength: 1, linked: true, active: true }], row.title, keepOpen, () => {
+    } else add([{ name: row.path }], row.title, keepOpen, () => {
       recent = rememberRecent(recent, row);
       writeRecent(recent);
     });
@@ -1045,9 +1080,8 @@ function loaderWidget(node, name, triggers = false) {
     try {
       const listed = isListed(name);
       if (!listed) {
-        const words = await loraWords(name);
+        const entry = await newLora(name);
         if (disposed) return;
-        const entry = { name, strength: 1, clipStrength: 1, linked: true, active: true, words };
         change(node, widget, addLora(JSON.parse(widget.value), entry));
       }
       search.value = "";
@@ -1138,7 +1172,7 @@ function loaderWidget(node, name, triggers = false) {
   const render = (entries) => keepFocus(root, () => build(entries));
   const build = (entries) => {
     const scroll = list.scrollTop;
-    const defaultActive = node.widgets?.find((item) => item.name === "default_active")?.value ?? false;
+    const defaultActive = startsActive(node);
     const hideWords = app.ui.settings.getSettingValue(HIDE_WORDS_SETTING);
     hidePreview();
     list.replaceChildren();
@@ -1154,6 +1188,9 @@ function loaderWidget(node, name, triggers = false) {
         : "Search above and choose a result to add your first LoRA."));
       list.append(empty);
     }
+    // A CLIP strength that differs shows beside the model strength. Then every card has the slot, so the controls stay in columns.
+    const clips = entries.map(clipText);
+    const clipSlots = clips.some(Boolean);
     const sizes = fits.tags(entries.map((entry) => entry.name));
     entries.forEach((entry, index) => {
       const card = element("div", "mb-card mb-lora");
@@ -1215,7 +1252,7 @@ function loaderWidget(node, name, triggers = false) {
       label.title = entry.name;
       const identity = element("div", "mb-identity");
       const details = element("div", "mb-lora-details");
-      details.append(sizes[index].el, sizes[index].missing);
+      details.append(sizes[index].el, sizes[index].clip, sizes[index].missing);
       identity.append(label, details);
       const thumb = element("img", "mb-thumb mb-lora-thumb");
       thumb.addEventListener("pointerenter", () => showPreview(thumb, entry.name));
@@ -1254,7 +1291,7 @@ function loaderWidget(node, name, triggers = false) {
       const row = element("div", "mb-card-head");
       row.append(handle, order, toggle(entry.active !== false, `Enable ${entry.name}`, (active) => update({ active })), thumb, identity,
         number(entry.strength, `Model strength ${entry.name}`, (strength) => update({ strength, ...(linked ? { clipStrength: strength } : {}) })),
-        settings, ...(triggers ? [wordCount, wordsToggle] : []));
+        ...(clipSlots ? [clipSlot(clips[index], entry)] : []), settings, ...(triggers ? [wordCount, wordsToggle] : []));
       if (managerFound()) {
         const info = button("", `Show details for ${entry.name}`, () => showInfo(info, entry), "ghost");
         info.classList.add("mb-icon");
@@ -1304,7 +1341,7 @@ function loaderWidget(node, name, triggers = false) {
     if (words !== synced) syncConnected(node, words);
     synced = words;
   };
-  const result = makeWidget(node, name, root, [], render);
+  const result = makeWidget(node, name, root, readEntries, render);
   widget = result.widget;
   widget.fits = fits;
   if (triggers) {
@@ -1435,7 +1472,7 @@ function loaderWidget(node, name, triggers = false) {
     for (const sent of sentNames) {
       let name = sent, words = [];
       try {
-        name = await comfyName(sent);
+        if (!isLoraFile(sent)) name = await comfyName(sent);
         words = await loraWords(name);
       } catch (error) {
         if (!disposed) status.textContent = `Could not complete ${sent}: ${error.message}`;
@@ -1452,7 +1489,9 @@ function triggerWidget(node, name) {
   const root = element("div", "mb mb-triggers");
   let widget;
   let previousList;
-  const render = (state) => keepFocus(root, () => build(state));
+  // A value in API format can have a source with words that no group names; they follow default_active until something is chosen.
+  const listed = (value) => (value.source ? reconcileWords(value, value.source, startsActive(node)) : value);
+  const render = (value) => keepFocus(root, () => build(listed(value)));
   const build = (state) => {
     const scroll = previousList?.scrollTop ?? 0;
     root.replaceChildren();
@@ -1461,7 +1500,7 @@ function triggerWidget(node, name) {
     const total = visible.reduce((sum, group) => sum + group.items.length, 0);
     const pills = state.view === "pills";
     const mutate = (index, action) => {
-      const value = JSON.parse(widget.value);
+      const value = listed(JSON.parse(widget.value));
       action(value.groups[index]);
       change(node, widget, value);
     };
@@ -1486,7 +1525,7 @@ function triggerWidget(node, name) {
     if (absent) {
       const title = element("div", "mb-section-head");
       title.append(element("span", "mb-label", `Not in source (${absent})`), button("Forget all", "Remove saved selections of groups the source no longer contains", () => {
-        const value = JSON.parse(widget.value);
+        const value = listed(JSON.parse(widget.value));
         change(node, widget, { ...value, groups: value.groups.filter((group) => group.present !== false) });
       }, "ghost"));
       parked.append(title);
@@ -1529,14 +1568,19 @@ function triggerWidget(node, name) {
     manual.readOnly = connected;
     manual.value = splitWords(state.source, true).join("\n");
     manual.addEventListener("change", () => {
-      const defaultActive = node.widgets.find((item) => item.name === "default_active")?.value ?? false;
-      change(node, widget, reconcileWords(state, manual.value.trim().replace(/\s*\n+\s*/g, ",, "), defaultActive));
+      change(node, widget, reconcileWords(state, manual.value.trim().replace(/\s*\n+\s*/g, ",, "), startsActive(node)));
     });
     editor.append(textField(manual, "trigger words", () => `trigger words · ${node.title}`));
     root.append(editor);
   };
-  const result = makeWidget(node, name, root, { source: "", groups: [] }, render);
+  const result = makeWidget(node, name, root, readSelection, render);
   widget = result.widget;
+  widget.refreshWords = () => {
+    const sync = widget.lastSync;
+    if (sync?.after !== widget.value) { render(JSON.parse(widget.value)); return; }
+    widget.value = sync.before;
+    setTriggerSource(node, sync.source);
+  };
   // ComfyUI drops the trigger_words input when the connected loader is bypassed or muted; the saved source must not stand in for it then.
   widget.serializeValue = () => {
     const value = JSON.parse(widget.value);
@@ -1585,6 +1629,23 @@ app.registerExtension({
         widget.value = JSON.stringify(JSON.parse(widget.value).map((entry) => (entry.words?.length || !read.has(entry.name) ? entry : { ...entry, words: read.get(entry.name) })));
       }
     };
+    const wordsOf = (node) => node.widgets?.find((item) => item.name === (data.name === TRIGGERS ? "selection" : "loras"));
+    if (data.name !== LOADER) {
+      const created = type.prototype.onNodeCreated;
+      type.prototype.onNodeCreated = function () {
+        created?.apply(this, arguments);
+        const defaultActive = this.widgets?.find((item) => item.name === "default_active");
+        if (!defaultActive) return;
+        const changed = defaultActive.callback;
+        defaultActive.callback = (...args) => { changed?.(...args); wordsOf(this).refreshWords(); };
+      };
+      // A saved workflow sets default_active after the words and without a callback.
+      const configured = type.prototype.onConfigure;
+      type.prototype.onConfigure = function () {
+        configured?.apply(this, arguments);
+        wordsOf(this)?.refreshWords();
+      };
+    }
     if (data.name !== TRIGGERS) {
       followModel(type, "loras");
       const created = type.prototype.onNodeCreated;
@@ -1595,11 +1656,6 @@ app.registerExtension({
         if (family && loras) {
           const changed = family.callback;
           family.callback = (...args) => { changed?.(...args); loras.refreshSearch(); };
-        }
-        const defaultActive = this.widgets?.find((item) => item.name === "default_active");
-        if (defaultActive && loras) {
-          const changed = defaultActive.callback;
-          defaultActive.callback = (...args) => { changed?.(...args); loras.refreshWords(); };
         }
       };
       const removed = type.prototype.onRemoved;

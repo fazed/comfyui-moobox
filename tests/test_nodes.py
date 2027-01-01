@@ -444,7 +444,13 @@ class SeedTests(unittest.TestCase):
             pack.MooBoxSeeds.execute("[]")
 
     def test_api_random_seed_is_replaced_and_reruns(self):
-        output = pack.MooBoxSeeds.execute("[-1, 5]")
+        prompt = {"4": {"class_type": "MooBoxSeeds", "inputs": {"seeds": "[-1, 5]"}}}
+        with patch.object(pack.MooBoxSeeds, "hidden", types.SimpleNamespace(prompt=prompt, unique_id="4"), create=True):
+            output = pack.MooBoxSeeds.execute("[-1, 5]")
+            # A node that another node created while running is not in the prompt.
+            pack.MooBoxSeeds.hidden.unique_id = "4.0.0.1"
+            pack.MooBoxSeeds.execute("[-1, 5]")
+        self.assertEqual(json.loads(prompt["4"]["inputs"]["seeds"]), list(output.result[:2]))
         self.assertTrue(0 <= output.result[0] < pack.MAX_RANDOM)
         self.assertEqual(output.result[1], 5)
         fingerprint = pack.MooBoxSeeds.fingerprint_inputs("[-1, 5]")
@@ -604,6 +610,7 @@ class LoraFamilyTests(unittest.TestCase):
         self.folder = Path(directory.name)
         write_lora(self.folder / "anima.safetensors", {"lora_unet_blocks_0_self_attn_q_proj.lora_down.weight": [16, 2048]})
         write_lora(self.folder / "sdxl.safetensors", {"lora_unet_input_blocks_4_1_proj_in.lora_down.weight": [8, 640]})
+        write_lora(self.folder / "sd.safetensors", {"lora_unet_input_blocks_1_1_transformer_blocks_0_attn2_to_k.lora_down.weight": [8, 768]})
         write_lora(self.folder / "krea.safetensors", {"diffusion_model.blocks.0.attn.wq.lora_A.weight": [16, 6144]})
         write_lora(self.folder / "odd.safetensors", {"something.weight": [4, 4]})
         (self.folder / "broken.safetensors").write_bytes(b"\x01")
@@ -617,8 +624,16 @@ class LoraFamilyTests(unittest.TestCase):
             self.addCleanup(item.stop)
 
     def test_family_is_read_from_the_header(self):
-        self.assertEqual([pack.file_family(name + ".safetensors") for name in ("anima", "sdxl", "krea", "odd", "broken")], ["Anima", "SDXL", "Krea 2", "Unknown", "Unknown"])
+        self.assertEqual([pack.file_family(name + ".safetensors") for name in ("anima", "sdxl", "sd", "krea", "odd", "broken")], ["Anima", "SDXL", "SD 1.x/2.x", "Krea 2", "Unknown", "Unknown"])
         self.assertEqual(pack.file_family("old.ckpt"), "Unknown")
+
+    def test_the_fit_says_whether_there_is_a_text_encoder_part(self):
+        write_lora(self.folder / "both.safetensors", {"lora_unet_blocks_0_self_attn_q_proj.lora_down.weight": [16, 2048], "lora_te_layers_0_mlp_up_proj.lora_down.weight": [16, 1024]})
+        self.assertEqual([pack.file_fit(name, None)["text_encoder"] for name in ("anima.safetensors", "both.safetensors", "odd.safetensors", "broken.safetensors", "old.ckpt")],
+                         [False, True, None, None, None])
+        self.assertIs(pack.file_fit("anima.safetensors", 40)["text_encoder"], False)
+        # One header read per file, shared with the family.
+        self.assertEqual((pack.file_family("anima.safetensors"), utils.safetensors_header.call_count), ("Anima", 4))
 
     def test_header_is_cached_until_the_file_changes(self):
         self.assertEqual((pack.file_family("anima.safetensors"), pack.file_family("anima.safetensors")), ("Anima", "Anima"))
@@ -637,6 +652,13 @@ class LoraFamilyTests(unittest.TestCase):
         # The node's own list is never filtered.
         own = pack.MooBoxLoraLoader.execute(MODEL, json.dumps([{"name": "sdxl"}]), family="Anima", lora_stack=stack[:2]).result[3]
         self.assertEqual(own, "<lora:anima:0.9> <lora:sdxl:1>")
+
+    def test_the_sdxl_filter_still_covers_the_older_stable_diffusion_loras(self):
+        files = [name + ".safetensors" for name in ("anima", "sdxl", "sd", "krea", "odd")]
+        listed = lambda family: [name[:-12] for name in files if pack.in_family(name, family)]
+        self.assertEqual([listed(family) for family in pack.FAMILIES[1:]], [["sdxl", "sd"], ["anima"], ["krea"], [], ["odd"]])
+        rows = pack.family_entries([{"name": name} for name in files], "SDXL", pack.file_family)
+        self.assertEqual([row["name"] for row in rows], ["sdxl.safetensors", "sd.safetensors", "odd.safetensors"])
 
     def test_any_classifies_no_file(self):
         pack.MooBoxLoraLoader.execute(MODEL, "[]", lora_stack=[("anima.safetensors", 1.0, 1.0, None)])
@@ -691,15 +713,15 @@ class AutoRemapTests(unittest.TestCase):
         self.assertNotIn("diffusion_model.blocks.2.self_attn.q_proj.lora_A.weight", small.args[2])
         self.assertEqual(big.args[2].keys(), anima_lora(range(40)).keys())
         self.assertEqual(report, [{"blocks": 40, "loras": [
-            {"name": "small", "family": "Anima", "size": "2B", "exact": True, "fit": "remap", "applied": 28, "used": 28},
-            {"name": "medium", "family": "Anima", "size": "2.9B", "exact": True, "fit": "same", "applied": 40, "used": 40},
-            {"name": "big", "family": "Anima", "size": "3.8B", "exact": True, "fit": "partial", "applied": 40, "used": 52},
-            {"name": "sdxl", "family": "SDXL", "size": None, "exact": None, "fit": None, "applied": None, "used": None},
+            {"name": "small", "family": "Anima", "size": "2B", "exact": True, "fit": "remap", "applied": 28, "used": 28, "text_encoder": False},
+            {"name": "medium", "family": "Anima", "size": "2.9B", "exact": True, "fit": "same", "applied": 40, "used": 40, "text_encoder": False},
+            {"name": "big", "family": "Anima", "size": "3.8B", "exact": True, "fit": "partial", "applied": 40, "used": 52, "text_encoder": False},
+            {"name": "sdxl", "family": "SDXL", "size": None, "exact": None, "fit": None, "applied": None, "used": None, "text_encoder": False},
         ]}])
 
     def test_switched_off_or_without_strength_the_native_loader_does_the_work(self):
         report = self.run_loader(52, "few", auto_remap=False)
-        self.assertEqual(report[0]["loras"], [{"name": "few", "family": "Anima", "size": "2B", "exact": False, "fit": "mismatch", "applied": 4, "used": 4}])
+        self.assertEqual(report[0]["loras"], [{"name": "few", "family": "Anima", "size": "2B", "exact": False, "fit": "mismatch", "applied": 4, "used": 4, "text_encoder": False}])
         output = pack.MooBoxLoraLoader.execute(self.model(52), json.dumps([{"name": "small", "strength": 0}]))
         self.assertEqual(output.ui["anima"], [{"blocks": 52, "loras": []}])
         self.assertEqual(native.LoraLoader.return_value.load_lora.call_count, 2)
@@ -719,7 +741,7 @@ class AutoRemapTests(unittest.TestCase):
         self.assertEqual(self.apply.call_args.args[2].keys(), anima_lora([25, 26, 29, 30]).keys())
 
     def test_file_fit_without_a_model_still_names_the_size(self):
-        self.assertEqual(pack.file_fit("few.safetensors", None), {"family": "Anima", "size": "2B", "exact": False, "fit": None, "applied": None, "used": None})
+        self.assertEqual(pack.file_fit("few.safetensors", None), {"family": "Anima", "size": "2B", "exact": False, "fit": None, "applied": None, "used": None, "text_encoder": False})
 
 
 class Img2ImgPassTests(unittest.TestCase):

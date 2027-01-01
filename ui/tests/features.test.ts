@@ -16,12 +16,16 @@ import {
   buildLoraCopyText,
   buildLoraSyntax,
   buildUpdateLoraCodeBody,
+  clipStrengthFor,
   loraStrengths,
   loraTargetNodes,
   nodeLabel,
   resolveNodeReference,
   type RegistryNode,
 } from '@/utils/workflow'
+
+/** The cases the manager's `recommended_clip` is tested with too. */
+const CLIP_CASES: { tips: Record<string, unknown>; strength: number; clip: number }[] = JSON.parse(readFileSync(resolve(__dirname, '../../tests/clip_cases.json'), 'utf8'))
 
 const COUNTS = [
   { name: 'SD 1.5', count: 3 },
@@ -216,6 +220,10 @@ describe('LoRA syntax', () => {
     expect(buildLoraSyntax({ ...LORA, usage_tips: '{"strength": 0.8}' })).toBe('<lora:Anima-2.5D Style-V1:0.8>')
     expect(buildLoraSyntax({ ...LORA, usage_tips: '{"clip_strength": 0.5}' })).toBe('<lora:Anima-2.5D Style-V1:1:0.5>')
     expect(buildLoraSyntax({ ...LORA, usage_tips: '{"strength": 0.8}' }, { strength: 0.65 })).toBe('<lora:Anima-2.5D Style-V1:0.65>')
+    const tips = { ...LORA, usage_tips: '{"strength": 0.8, "clip_strength": 0.4}' }
+    expect(buildLoraSyntax(tips)).toBe('<lora:Anima-2.5D Style-V1:0.8:0.4>')
+    expect(buildLoraSyntax(tips, { strength: 0.6 })).toBe('<lora:Anima-2.5D Style-V1:0.6:0.3>')
+    for (const { tips, strength, clip } of CLIP_CASES) expect(clipStrengthFor(tips, strength), JSON.stringify(tips)).toBe(clip)
     expect(buildLoraSyntax(LORA, { strength: Number.NaN })).toBe('<lora:Anima-2.5D Style-V1:1>')
   })
 

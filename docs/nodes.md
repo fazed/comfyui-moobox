@@ -12,6 +12,12 @@ overview and the table of inputs and outputs.
   × removes a LoRA. A LoRA whose saved folder does not exist here is found by its file name in any folder, so a workflow
   works on two systems with different LoRA folders; the card keeps showing the saved folder. A card says **missing** when
   there is no file with its name, or several and none in the saved folder; the LoRA stays in the list and in the saved workflow. The labelled Model and CLIP strengths can be tied together with **Linked**.
+  A LoRA you add starts with the recommended strength and CLIP strength from its usage tips in MooBox LM. Without a recommended CLIP strength, CLIP
+  is equal to the strength; without any recommendation, without the manager, or when it does not answer within two seconds, both are 1 and linked. A LoRA that is
+  already in the list keeps its strengths, and a recipe brings its own.
+  When CLIP differs from the strength, the card shows it as **CLIP** with the value beside the strength, also while the CLIP settings are folded.
+  **No CLIP** on a card means that the file has no text encoder part, so its CLIP strength does nothing. This is read from the file itself, also with
+  `MOOBOX_MANAGER=0`; a file that cannot be read or has names MooBox does not know gets no label. Load LoRA Stack and Character show the same label.
   Existing different strengths are left unchanged when a workflow loads.
   In a strength field Up and Down change the value by 0.05; text that is not a number puts the last value back.
   Every action is its own undo step, and holding an arrow key is one step.
@@ -60,7 +66,8 @@ overview and the table of inputs and outputs.
   each with its own strength and word choices: connect the same `LORA_STACK` to a loader with family
   *Anima* on the base model and to one with *SDXL* on the refiner. The node's own list is never filtered.
   The filter recognises Anima LoRAs of every size and format, so a loader set to another family leaves out
-  Anima LoRAs that it applied before because their family could not be read.
+  Anima LoRAs that it applied before because their family could not be read. *SDXL* also covers LoRAs for
+  Stable Diffusion 1.x and 2.x, although the MCP check of a workflow tells them apart and warns when they meet an SDXL model.
 - **Load LoRA Stack (MooBox)**: loads a Preset Stack of MooBox LM. **Choose** lists the stacks of the
   library and copies the picked one into the node; the node runs from that copy (the `stack` value: id,
   name, revision and the LoRAs with strengths, on/off and their trigger word choices), never from the manager, so it also works with
@@ -115,7 +122,9 @@ overview and the table of inputs and outputs.
   `-1` is replaced when the workflow is queued, so image metadata contains the real seed
   (also for Seeds nodes inside subgraphs). Only `-1` means random; other negative values are refused.
   Seeds advance only after ComfyUI accepted the prompt. A prompt sent through the API that
-  still holds `-1` gets a new random seed from the server on every run.
+  still holds `-1` gets a new random seed from the server on every run. Save Image (MooBox), Save Image
+  Advanced (MooBox) and ComfyUI's own Save Image record the seed that was drawn; the prompt in ComfyUI's
+  `/history` and a workflow sent along in `extra_pnginfo` keep the `-1`.
 
 - **Groups Toggle (MooBox)**: one switch per group in the workflow. Switching a group off
   bypasses (or mutes, via `action`) its active nodes; switching it on makes the nodes in that mode
@@ -532,7 +541,8 @@ sent strength). One send is one undo step, also when it goes to several nodes. R
 and use **Mark as → Send Prompt Target** to let it receive prompt text, or **Not a Send Target** to
 hide it; the mark is saved in the node's properties. A workflow opened from the Workflows library
 remembers its file in the workflow's `extra.moobox_lm`, so **Update from ComfyUI** can write the
-edited graph back. After a run the editor reports the models it used (from ComfyUI's history) for
+edited graph back. A workflow that is not from that library (of a recipe, or sent by an agent) always opens in a new tab, with a number behind its name when the name is in use. A file of the library gets such a number too when another workflow
+has its name. When the file itself is already open, its tab is used again, and MooBox LM asks first if that tab has unsaved changes. After a run the editor reports the models it used (from ComfyUI's history) for
 the usage statistics.
 With MooBox LM running, each row has an info button that shows MooBox LM's local
 details read-only in tabs (Overview with preview, base model, copyable trigger words and usage

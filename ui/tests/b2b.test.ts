@@ -149,7 +149,7 @@ const SERVER = {
 
 describe('settings model', () => {
   it('the schema covers every classic section and has unique keys with labels', () => {
-    expect(SETTINGS_SECTIONS.map((s) => s.id)).toEqual(['general', 'downloads', 'ai', 'proxy', 'interface', 'library', 'organization', 'example-images', 'metadata', 'backups', 'about'])
+    expect(SETTINGS_SECTIONS.map((s) => s.id)).toEqual(['general', 'downloads', 'ai', 'mcp', 'proxy', 'interface', 'library', 'organization', 'example-images', 'metadata', 'backups', 'about'])
     const keys = ALL_FIELDS.map((f) => f.key)
     expect(new Set(keys).size).toBe(keys.length)
     for (const f of ALL_FIELDS) expect(f.label).toMatch(/^set\./)
