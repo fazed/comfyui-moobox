@@ -60,9 +60,9 @@ class Tabs(FileLibraryCase):
             return {**reply, "workflow": self.document(reply["workflow"])}
         return reply
 
-    async def connect(self, sid, report):
+    async def connect(self, sid, report, version=2):
         spec = REGISTRY["reports"][report]
-        body = {"client_id": sid, "workflow": spec["workflow"], "nodes": [node_of(entry) for entry in spec["nodes"]]}
+        body = {"client_id": sid, "workflow": spec["workflow"], "nodes": [node_of(entry) for entry in spec["nodes"]], "version": version}
         response, answer = await self.call("POST", "/api/lm/register-nodes", json=self.fill(body), headers=CANVAS)
         self.assertEqual(response.status, 200, answer)
         self.fake.tabs.add(sid)
@@ -179,6 +179,33 @@ class Tabs(FileLibraryCase):
             self.assertEqual((response.status, body["error"], body["code"]), (400, "Workflow management is disabled", "disabled"))
         self.assertEqual(self.fake.sent, [])
 
+    async def test_an_open_tab_with_unsaved_changes_is_replaced_only_after_a_yes(self):
+        await self.connect("tab-a", "tab_a")
+        self.tab_replies({"conflict": True}, 200)
+        response, body = await self.post("workflows/send-to-comfy", {"file_path": "{W}/portrait.json"})
+        self.assertEqual((response.status, body["error"], body["code"]), (409, "unsaved_changes", "unsaved_changes"))
+        self.assertIn("not saved", body["message"])
+        self.tab_replies({"opened": True}, 200)
+        response, body = await self.post("workflows/send-to-comfy", {"file_path": "{W}/portrait.json", "discard": True})
+        self.assertEqual((response.status, body), (200, {"success": True, "sent": True}))
+        self.assertEqual([data["discard"] for _, data, _ in self.fake.sent], [False, True])
+
+    async def test_discard_is_a_yes_or_no(self):
+        await self.connect("tab-a", "tab_a")
+        for value in ("true", 1, None):
+            response, body = await self.post("workflows/send-to-comfy", {"file_path": "{W}/portrait.json", "discard": value})
+            self.assertEqual((response.status, body["code"]), (400, "invalid_parameter"))
+        self.assertEqual(self.fake.sent, [])
+
+    async def test_a_page_that_cannot_ask_gets_no_library_workflow(self):
+        for version in (0, 1):
+            await self.connect("tab-a", "tab_a", version)
+            for discard in (False, True):
+                response, body = await self.post("workflows/send-to-comfy", {"file_path": "{W}/portrait.json", "discard": discard})
+                self.assertEqual((response.status, body["code"]), (409, "old_page"))
+                self.assertIn("Reload it in the browser", body["error"])
+        self.assertEqual(self.fake.sent, [])
+
     async def test_a_cross_site_post_is_refused(self):
         for path in ("workflows/send-to-comfy", "workflows/update-from-comfy"):
             response, _ = await self.call("POST", "/api/lm/" + path, json={"file_path": "x"}, headers={"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"})
@@ -206,6 +233,15 @@ class Standalone(Tabs):
         pass
 
     async def test_state_lists_one_entry_per_connected_tab_with_a_workflow(self):
+        pass
+
+    async def test_an_open_tab_with_unsaved_changes_is_replaced_only_after_a_yes(self):
+        pass
+
+    async def test_discard_is_a_yes_or_no(self):
+        pass
+
+    async def test_a_page_that_cannot_ask_gets_no_library_workflow(self):
         pass
 
     async def test_a_cross_site_post_is_refused(self):

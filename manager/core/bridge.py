@@ -35,6 +35,9 @@ NUMBER = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)"
 LORA_TAG = re.compile(rf"<lora:([^>]+?)(?::({NUMBER}))?(?::({NUMBER}))?>", re.IGNORECASE)
 PROMPT_TARGET = "send_prompt_target"
 NOT_REPORTED = "Node not found in the open workflow."
+OLD_PAGE = "The open ComfyUI page still runs an older version of MooBox. Reload it in the browser and open the workflow again."
+# The first VERSION of web/bridge.js that asks before a library workflow replaces a tab with unsaved changes.
+ASKS_FIRST = 2
 NO_ANSWER = "No answer for this node."
 LATE = "ComfyUI did not answer in time."
 CAPTURE_ERRORS = {"not_open": "The tab no longer has this workflow open.", "cancelled": "The update was cancelled in the editor."}
@@ -162,9 +165,11 @@ def results_reply(body: dict) -> dict | None:
 
 
 def open_reply(body: dict) -> dict | None:
-    """`name` and `missing_nodes` come with a workflow that got a tab of its own."""
+    """`name` and `missing_nodes` come with a workflow that belongs to no file; `conflict` says that the tab of the file has unsaved changes."""
     if text(body.get("error"), 1, 2000):
         return {"error": body["error"]}
+    if body.get("conflict") is True:
+        return {"conflict": True}
     missing = body.get("missing_nodes", [])
     if body.get("opened") is not True or not text(body.get("name", ""), 0, 200) or not isinstance(missing, list) or len(missing) > 100 or not all(text(name, 0, 200) for name in missing):
         return None
@@ -399,17 +404,22 @@ class Bridge:
         planned = self.plan(targets_of(body.get("node_ids"), required=True), accepts)
         return await self.deliver(WIDGET, planned, data)
 
-    async def open_workflow(self, workflow: dict, format: str, name: str, file_path: str | None, sha256: str | None) -> dict:
+    async def open_workflow(self, workflow: dict, format: str, name: str, file_path: str | None, sha256: str | None, discard: bool = False) -> dict:
         """B6 and K1 (4.8 steps 2 to 4): open a document in the target tab, which may have no send target. Without `file_path` it gets a new
-        workflow tab under a name that is free; the answer holds that name and the node types ComfyUI does not have."""
+        workflow tab under a name that is free; the answer holds that name and the node types ComfyUI does not have. With it, a tab that has
+        unsaved changes to that file is replaced only with `discard`. A page too old to check that gets no library workflow."""
         self.require()
         tab = self.target()
         if tab is None:
             raise DetailError("no_tab", "No ComfyUI tab is open.", 409)
-        data = {"workflow": workflow, "format": format, "name": name, "file_path": file_path, "sha256": sha256}
+        if file_path is not None and tab.version < ASKS_FIRST:
+            raise DetailError("old_page", OLD_PAGE, 409)
+        data = {"workflow": workflow, "format": format, "name": name, "file_path": file_path, "sha256": sha256, "discard": discard}
         answer = await self.ask(tab.client_id, OPEN_WORKFLOW, data, DetailError("timeout", LATE, 504))
         if "error" in answer:
             raise send_failed(answer["error"])
+        if "conflict" in answer:
+            raise kind("unsaved_changes", "unsaved_changes", 409, "This workflow is open in ComfyUI with changes that are not saved.")
         return answer
 
     async def read_canvas(self, client_id: str) -> dict:

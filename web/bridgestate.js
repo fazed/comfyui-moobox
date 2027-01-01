@@ -109,9 +109,10 @@ export function injectText(text, value, mode) {
   return missing.length ? `${text.replace(/[\s,]+$/, "")}, ${missing.join(", ")}` : text;
 }
 
-// What decides whether the tracked workflow changed: its nodes, links, groups and subgraph definitions.
+// What decides whether the tracked workflow changed: its nodes, links with their reroutes, groups, subgraph definitions and app view.
 export function contentKey(serialised) {
-  return JSON.stringify([serialised?.nodes, serialised?.links, serialised?.groups, serialised?.definitions]);
+  const { reroutes, linkExtensions, linearData } = serialised?.extra ?? {};
+  return JSON.stringify([serialised?.nodes, serialised?.links, serialised?.groups, serialised?.definitions, serialised?.floatingLinks, reroutes, linkExtensions, linearData]);
 }
 
 export function trackedWorkflow(graph) {
@@ -134,6 +135,22 @@ export function freeName(name, workflows) {
     const free = number === 1 ? clean : `${clean} (${number})`;
     if (!taken.has(free.toLowerCase())) return free;
   }
+}
+
+// Whether ComfyUI knows `workflow` by this name; a name may hold a folder.
+export function hasName(workflow, name) {
+  const wanted = String(name).replace(/\.json$/i, "").toLowerCase();
+  return String(workflow?.filename).toLowerCase() === wanted || String(workflow?.path).toLowerCase() === `workflows/${wanted}.json`;
+}
+
+// Where a file of the library opens: `{tab}` to replace the tab that already shows it, `{conflict}` when that tab has changes the user did
+// not agree to discard, else `{name}`, with `fresh` when that is another name than the file's because another workflow has it.
+// `linkOf(tab)` gives `{file_path, unsaved}` of a tab that came from the library, else null. A workflow saved in ComfyUI is never replaced.
+export function libraryTarget({ name, file_path, discard }, open, saved, linkOf) {
+  const tab = open.find((item) => item.isTemporary === true && hasName(item, name) && linkOf(item)?.file_path === file_path);
+  if (tab) return linkOf(tab).unsaved && discard !== true ? { conflict: true } : { tab };
+  const known = [...saved, ...open];
+  return known.some((item) => hasName(item, name)) ? { name: freeName(name, known), fresh: true } : { name };
 }
 
 // The distinct types of the nodes ComfyUI could not find, from the list it gives afterConfigureGraph: names or {type}.
