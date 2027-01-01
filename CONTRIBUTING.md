@@ -123,6 +123,12 @@ These come from bugs we already had. Check them before you start and again befor
 - Think about every route into a node: the editor, the API without the frontend, bypassed or muted nodes, pasted and cloned nodes, undo and redo, workflows saved by an older version.
 - The size of an Anima model or LoRA follows from its main blocks (28, 40 or 52); never count or renumber the blocks of `llm_adapter`, which also have `blocks.N` in their names. The server decides how a LoRA fits (`logic.py`, `/moobox-lora/fit`); the editor finds the model and shows the answer (`web/animastate.js`, `web/animafit.js`).
 - Do not reject user input that the downstream node can use; only refuse what would break it.
+- `validate_inputs` and `fingerprint_inputs` get `None` for an input that comes through a link, also for one the editor gives no socket. Symptom: a prompt of an agent with a linked `loras` was refused with a TypeError.
+  Cause: the check read the value as JSON. Accept `None` there and check the value in `execute`, with an error that names the input (`check_entries` and `loader_entries` in `nodes.py`). Test it with ComfyUI's own validation and executor (`LinkTests` in `tests/test_api_prompts.py`).
+- A value that a node draws itself while running is in no metadata: save nodes read the prompt. Symptom: a picture made over the API with seed -1 in Seeds had no seed in its parameters, recipe and file name, and -1 in its embedded prompt.
+  Cause: only the editor replaces -1, before queueing. The node now writes the drawn seed into the prompt of its run (`Hidden.prompt` with `Hidden.unique_id`), which ComfyUI hands to every save node, its own included; the cache keys are made before that. Test: `SeedTests` in `tests/test_api_prompts.py`.
+- Stable Diffusion 1.x/2.x and SDXL share their layer names. Symptom: an SD 1.5 LoRA counted as SDXL and the check of a workflow gave no warning. Cause: `lora_family` looked at the names only. Tell them apart by the width of the cross-attention input and the block layout (`sd_family` in `logic.py`),
+  and keep SDXL when the header does not tell. The **family** filter *SDXL* keeps covering both (`in_family` in `nodes.py`), as saved workflows rely on it. Test: `tests/test_lora_family.py`.
 - A file in `models/checkpoints` may hold only the diffusion model (most Anima files); Load Checkpoint then outputs CLIP and VAE as `None` and the next node
   fails with "clip input is invalid: None". The MooBox loaders therefore list checkpoints by what their header holds (`checkpoint_options`, `unet_options` in `loaders.py`, tested in `test_loaders.py`).
 - ComfyUI loads a text encoder file it does not recognise as an empty CLIP-L, without an error; only "clip missing" in the log tells. MooBox therefore reads the header (`component_kind` in `logic.py`)
@@ -145,6 +151,7 @@ These come from bugs we already had. Check them before you start and again befor
 - Put pure logic in `logic.py` or a `*state.js` module so it runs without ComfyUI, and test the behaviour you changed, including the failing case.
 - Python tests need an interpreter with `aiohttp` (ComfyUI's `.venv`); JavaScript tests run with `bun test ./tests/` when Node.js is not installed.
 - Test both Nodes 2.0 and the classic view, and the light theme, or write down that you did not.
+- A test below a module function is part of that function and never runs, without an error. Symptom: `test_the_family_of_a_model` was not in the count. Keep helpers above or below the class, and check that the number of tests rises with a new one.
 - Run the Python tests in one process too (`unittest discover`), not only with `tests/run_parallel.py`: there the test modules share `sys.path` and `sys.modules`, so a module that passes alone can break another one. A new module that loads the real ComfyUI at import made `import nodes` find the pack's own `nodes.py` (`add_comfy_to_path` in `tests/comfy_support.py`).
 
 ## Releasing to the Comfy Registry

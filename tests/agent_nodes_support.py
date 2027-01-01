@@ -66,9 +66,9 @@ def anima_model(blocks) -> dict:
     return tensors(["llm_adapter.blocks.0.cross_attn.q_proj.weight", *(f"blocks.{index}.mlp.layer1.weight" for index in range(blocks))])
 
 
-SD_LORA = tensors(["lora_unet_input_blocks_1_1_proj_in.lora_down.weight"])
+SDXL_LORA = tensors(["lora_unet_input_blocks_4_1_proj_in.lora_down.weight"])
 FILES = {
-    "loras": {INK: SD_LORA, EYES: SD_LORA, ANIMA_LORA: anima_lora(28), BIG_LORA: anima_lora(40), KREA_LORA: tensors(["diffusion_model.blocks.0.attn.wq.lora_A.weight"], (4, 6144))},
+    "loras": {INK: SDXL_LORA, EYES: SDXL_LORA, ANIMA_LORA: anima_lora(28), BIG_LORA: anima_lora(40), KREA_LORA: tensors(["diffusion_model.blocks.0.attn.wq.lora_A.weight"], (4, 6144))},
     "checkpoints": {"base_xl.safetensors": {**tensors(["conditioner.embedders.0.weight", "first_stage_model.decoder.weight"]), **tensors(["model.diffusion_model.label_emb.0.0.weight"], (4, 2816))},
                     "anima_only.safetensors": anima_model(28)},
     "diffusion_models": {"anima_base.safetensors": anima_model(28), "krea_turbo.safetensors": tensors(["blocks.0.attn.wq.weight"], (6144, 6144))},

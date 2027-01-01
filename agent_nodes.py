@@ -50,7 +50,7 @@ RULES = [
     "Give every required input, also one with a default: only the editor fills defaults in. An optional input may be left out.",
     "A link is [\"<node id>\", <output index>]; node ids are text and outputs count from 0.",
     "The API format has no bypass or mute: leave a node out and link around it.",
-    "An input with a JSON value takes that JSON as text, not as a list or object.",
+    "An input with a JSON value takes that JSON as text, not as a list or object. A link to a text output works too, but its content cannot be checked before the run.",
     "File names in the examples are made up.",
 ]
 
@@ -169,7 +169,7 @@ TEXTS = {
         "Holds 1 to 16 seeds, one output each.", "When several nodes share or need their own seed; else write the seed in the sampler.",
         json={"seeds": ("A list of 1 to 16 whole numbers from 0 up; -1 is a random seed.", [123456789, 42])},
         outputs={"seed_1": "The first seed; seed_N is the Nth number of the list. An output without a number gives 0."},
-        notes=("Over the API -1 gives a new random seed on every run that nobody can read back: image metadata then says -1. Write a number of your own to be able to repeat a picture.",)),
+        notes=("Over the API -1 gives a new random seed on every run. Images saved in that run record the seed that was used; /history keeps the -1. To repeat a picture, write its seed as a number.",)),
     "MooBoxGroupsToggle": Text(
         "Switches groups of nodes on or off in the editor.", "Never in an API workflow.", notes=("It never runs and has no outputs. Leave the nodes you do not need out of the workflow.",)),
     "MooBoxImageSwitch": Text(
@@ -758,7 +758,7 @@ class WorkflowCheck:
         if source is None:
             return "A list is read as a link. Give the JSON as text: JSON-encode it." if is_json else "A link must be [\"<node id>\", <output index>] with the id as text and the index as a whole number."
         if is_json:
-            return "cannot be a link: write the JSON text in the workflow."
+            self.add(self.warnings, node_id, "comes through a link, so its content was not checked. Write the JSON text in the workflow when you know it.", name)
         cls = self.classes.get(self.kind(source[0])) or nodes.NODE_CLASS_MAPPINGS.get(self.kind(source[0]))
         types = cls.RETURN_TYPES if cls else ()
         if 0 <= source[1] < len(types) and not validate_node_input(types[source[1]], kind):

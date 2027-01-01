@@ -69,6 +69,13 @@ class GraphTests(unittest.TestCase):
         result = extract(prompt)
         self.assertEqual((result["prompt"], result["seed"]), ("masterpiece, smile, 1girl", 7))
 
+    def test_a_selection_from_an_unknown_node_leaves_out_only_the_prompt(self):
+        prompt = graph(**{"5": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["4", 0], "text": ["11", 0]}},
+                          "11": {"class_type": "MooBoxTriggerWords", "inputs": {"selection": ["12", 0], "default_active": True}}, "12": {"class_type": "Unknown", "inputs": {}}})
+        result = extract(prompt)
+        self.assertNotIn("prompt", result)
+        self.assertEqual((result["seed"], result["negative_prompt"]), (42, "lowres"))
+
     def test_illustrious_tags_use_the_tag_categories(self):
         prompt = graph(**{"5": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["4", 0], "text": ["11", 0]}},
                           "11": {"class_type": "MooBoxIllustriousTags", "inputs": {"tags": "hatsune miku, masterpiece, 1girl", "quality_tags": "front"}}})

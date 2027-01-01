@@ -19,7 +19,7 @@ import nodes
 from comfy_api.latest import io
 
 from .loaders import anima_expanded
-from .logic import ANIMA_SIZES, ILLUSTRIOUS_RESOLUTIONS, anima_lora_blocks, anima_lora_fit, anima_lora_size, anima_to_illustrious, chain_stack, filter_words, format_tags, header_words, join_prompt, lora_family, lora_stack_entries, lora_tag, merge_words, order_anima, order_illustrious, read_categories, krea2_shift, read_state, remap_anima_lora, resolve_lora_name, sidecar_words, split_sigmas, stack_entries, stack_rows, stack_words
+from .logic import ANIMA_SIZES, ILLUSTRIOUS_RESOLUTIONS, SD_FAMILY, anima_lora_blocks, anima_lora_fit, anima_lora_size, anima_to_illustrious, chain_stack, filter_words, format_tags, header_words, join_prompt, lora_family, lora_stack_entries, lora_tag, merge_words, order_anima, order_illustrious, read_categories, krea2_shift, read_state, remap_anima_lora, resolve_lora_name, sidecar_words, split_sigmas, stack_rows, stack_words
 from .manager import active_wildcards, sidecar_of, wildcards_revision
 from .manager.core.expand import expand
 
@@ -96,11 +96,49 @@ def file_fit(name: str, model_blocks: int | None, auto_remap: bool = True) -> di
     return {**info, **anima_lora_fit(blocks, model_blocks, auto_remap)} if family == "Anima" and model_blocks is not None else info
 
 
+def in_family(name: str, family: str) -> bool:
+    """Whether the family filter of a loader lists this file. SDXL has always listed the older Stable Diffusion LoRAs too, and saved workflows rely on it."""
+    found = file_family(name)
+    return found == family or (family == "SDXL" and found == SD_FAMILY)
+
+
 def family_rows(lora_stack, family: str):
     """The rows of an incoming LORA_STACK a loader of this family applies: with a family chosen, those of that family and files of no known family."""
     if family == "Any":
         return lora_stack
-    return [row for row in lora_stack or [] if file_family(row[0]) in (family, "Unknown")]
+    return [row for row in lora_stack or [] if in_family(row[0], family) or file_family(row[0]) == "Unknown"]
+
+
+def loader_entries(loras: str) -> list[dict]:
+    """The LoRA list in the `loras` value of a loader; a text that comes through a link can be anything."""
+    try:
+        entries = read_state(loras)
+    except ValueError:
+        entries = None
+    if not isinstance(entries, list) or not all(isinstance(entry, dict) and isinstance(entry.get("name"), str) for entry in entries):
+        raise ValueError('loras needs the JSON text of a list of LoRAs, such as [{"name": "style.safetensors", "strength": 1}].')
+    return entries
+
+
+def snapshot_entries(stack: str) -> list[dict]:
+    """The LoRA list in the `stack` value of Load LoRA Stack."""
+    try:
+        state = read_state(stack)
+    except ValueError:
+        state = None
+    if not isinstance(state, dict) or not isinstance(state.get("loras"), list):
+        raise ValueError('stack needs the JSON text of a Preset Stack: an object with a list loras.')
+    return loader_entries(state["loras"])
+
+
+def check_entries(read, value: str | None) -> str | bool:
+    """The answer of validate_inputs for a LoRA list. ComfyUI gives None for a link: what comes through it is only known, and then checked, when the node runs."""
+    if value is None:
+        return True
+    try:
+        return missing_loras(read(value))
+    except ValueError as error:
+        return str(error)
 
 
 def missing_loras(entries: list[dict]) -> str | bool:
@@ -184,12 +222,12 @@ class MooBoxLoraLoader(io.ComfyNode):
 
     @classmethod
     def validate_inputs(cls, loras, **kwargs):
-        return missing_loras(read_state(loras))
+        return check_entries(loader_entries, loras)
 
     @classmethod
     def execute(cls, model, loras, clip=None, family="Any", lora_stack=None, auto_remap=True):
         stacked = lora_stack_entries(family_rows(lora_stack, family))
-        model, clip, loaded, words, report = load_loras(model, clip, stacked + read_state(loras), auto_remap)
+        model, clip, loaded, words, report = load_loras(model, clip, stacked + loader_entries(loras), auto_remap)
         message = merge_words([stack_words(entry, found) if index < len(stacked) else found for index, (entry, found) in enumerate(words)])
         return io.NodeOutput(model, clip, message, loaded, ui={"trigger_words": [message], "anima": [report]})
 
@@ -216,12 +254,12 @@ class MooBoxLoraTriggers(io.ComfyNode):
 
     @classmethod
     def validate_inputs(cls, loras, **kwargs):
-        return missing_loras(read_state(loras))
+        return check_entries(loader_entries, loras)
 
     @classmethod
     def execute(cls, model, loras, clip=None, family="Any", default_active=False, lora_stack=None, auto_remap=True):
         stacked = lora_stack_entries(family_rows(lora_stack, family))
-        model, clip, loaded, words, report = load_loras(model, clip, stacked + read_state(loras), auto_remap)
+        model, clip, loaded, words, report = load_loras(model, clip, stacked + loader_entries(loras), auto_remap)
         # LoRAs of the incoming stack use the stack's selection, where groups it does not know start on.
         parts = [filter_words(merge_words([found]), entry.get("selection") or {"groups": []}, default_active or index < len(stacked)) for index, (entry, found) in enumerate(words)]
         # The editor stores words read from the file on entries that came without any, so their pills show up.
@@ -253,12 +291,12 @@ class MooBoxLoraStackLoader(io.ComfyNode):
 
     @classmethod
     def validate_inputs(cls, stack, **kwargs):
-        return missing_loras(stack_entries(stack))
+        return check_entries(snapshot_entries, stack)
 
     @classmethod
     def execute(cls, stack, model=None, clip=None, lora_stack=None, auto_remap=True):
         files = folder_paths.get_filename_list("loras")
-        entries = [{**entry, "name": resolve_lora_name(entry["name"], files)} for entry in stack_entries(stack) if entry.get("active", True)]
+        entries = [{**entry, "name": resolve_lora_name(entry["name"], files)} for entry in snapshot_entries(stack) if entry.get("active", True)]
         model, clip, loaded, words, report = load_loras(model, clip, entries, auto_remap)
         return io.NodeOutput(model, clip, chain_stack(lora_stack, stack_rows(entries)), merge_words([stack_words(entry, found) for entry, found in words]), loaded, ui={"anima": [report]})
 
@@ -364,18 +402,25 @@ class MooBoxSeeds(io.ComfyNode):
             category="MooBox/Utility",
             inputs=[io.String.Input("seeds", default="[-1]", socketless=True, extra_dict={"widgetType": "MOOBOX_SEEDS"})],
             outputs=[io.Int.Output(f"seed_{i}") for i in range(1, MAX_SEEDS + 1)],
+            hidden=[io.Hidden.prompt, io.Hidden.unique_id],
         )
 
-    # The editor replaces -1 when queueing; API prompts that still hold -1 get a new random seed on every run.
+    # The editor replaces -1 when queueing; API prompts that still hold -1 get a new random seed on every run. A linked value is None here.
     @classmethod
     def fingerprint_inputs(cls, seeds):
-        return float("nan") if -1 in json.loads(seeds) else seeds
+        return float("nan") if seeds is None or -1 in json.loads(seeds) else seeds
 
     @classmethod
     def execute(cls, seeds):
-        values = [random.randrange(MAX_RANDOM) if seed == -1 else seed for seed in map(int, json.loads(seeds))]
+        values = list(map(int, json.loads(seeds)))
         if not 1 <= len(values) <= MAX_SEEDS:
             raise ValueError(f"Use 1 to {MAX_SEEDS} seeds.")
+        if -1 in values:
+            values = [random.randrange(MAX_RANDOM) if seed == -1 else seed for seed in values]
+            # Save nodes write this prompt into the picture and read the seed from it. It is the prompt of this run only, and its cache keys are already made.
+            # A node that another node created while running is not in it.
+            if cls.hidden.unique_id in cls.hidden.prompt:
+                cls.hidden.prompt[cls.hidden.unique_id]["inputs"]["seeds"] = json.dumps(values)
         return io.NodeOutput(*values, *[0] * (MAX_SEEDS - len(values)))
 
 

@@ -60,7 +60,8 @@ overview and the table of inputs and outputs.
   each with its own strength and word choices: connect the same `LORA_STACK` to a loader with family
   *Anima* on the base model and to one with *SDXL* on the refiner. The node's own list is never filtered.
   The filter recognises Anima LoRAs of every size and format, so a loader set to another family leaves out
-  Anima LoRAs that it applied before because their family could not be read.
+  Anima LoRAs that it applied before because their family could not be read. *SDXL* also covers LoRAs for
+  Stable Diffusion 1.x and 2.x, although the MCP check of a workflow tells them apart and warns when they meet an SDXL model.
 - **Load LoRA Stack (MooBox)**: loads a Preset Stack of MooBox LM. **Choose** lists the stacks of the
   library and copies the picked one into the node; the node runs from that copy (the `stack` value: id,
   name, revision and the LoRAs with strengths, on/off and their trigger word choices), never from the manager, so it also works with
@@ -115,7 +116,9 @@ overview and the table of inputs and outputs.
   `-1` is replaced when the workflow is queued, so image metadata contains the real seed
   (also for Seeds nodes inside subgraphs). Only `-1` means random; other negative values are refused.
   Seeds advance only after ComfyUI accepted the prompt. A prompt sent through the API that
-  still holds `-1` gets a new random seed from the server on every run.
+  still holds `-1` gets a new random seed from the server on every run. Save Image (MooBox), Save Image
+  Advanced (MooBox) and ComfyUI's own Save Image record the seed that was drawn; the prompt in ComfyUI's
+  `/history` and a workflow sent along in `extra_pnginfo` keep the `-1`.
 
 - **Groups Toggle (MooBox)**: one switch per group in the workflow. Switching a group off
   bypasses (or mutes, via `action`) its active nodes; switching it on makes the nodes in that mode

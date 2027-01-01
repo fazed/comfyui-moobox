@@ -67,7 +67,7 @@ Use `library_report` for questions about the library itself: `statistics`, `dupl
 - Writing the JSON of a LoRA node yourself, or giving it as a list instead of text.
 - Leaving out a required input because it has a default. Only the editor fills those in.
 - Connecting the model of a Load LoRA Stack and its `LORA_STACK` output: the LoRAs are then applied twice.
-- Leaving a seed at -1. The picture cannot be repeated; write a number.
+- Leaving the seed of Seeds at -1 when a picture has to be repeated. The seed used is then only in the saved image; write a number.
 - Presenting a strength as advice from the library when it has no `recommended_strength`.
 - Using a model with `not_loadable` or a stack entry with `missing`. Tell the user instead.
 - Using `search_models` of comfy-mcp for the library: it lists file names only.

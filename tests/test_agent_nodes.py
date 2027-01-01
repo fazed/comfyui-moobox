@@ -14,7 +14,7 @@ from unittest import mock
 from test_manager_mcp import McpCase
 
 import agent_nodes_support as support
-from agent_nodes_support import ANIMA_LORA, BIG_LORA, EYES, INK, INK_WORDS, KREA_LORA, agent_nodes, comfy_nodes, pack
+from agent_nodes_support import ANIMA_LORA, BIG_LORA, EYES, INK, INK_WORDS, KREA_LORA, agent_nodes, comfy_nodes, folder_paths, pack
 
 try:
     import execution
@@ -257,9 +257,15 @@ class Checks(GuideCase):
         self.assertFinds("error", "s", "seeds", "Required input is missing", s=seeds())
         self.assertFinds("warning", "s", "sedes", "no such input.*seeds", s=seeds(seeds="[1]", sedes="[1]"))
         for value, problem in (("[1", "not valid JSON"), ("{}", "list of 1 to 16"), ("[]", "list of 1 to 16"), ("[1.5]", "whole numbers"), ("[-2]", "whole numbers"), ([1, 2, 3], "JSON-encode"),
-                               ({"a": 1}, "JSON-encode"), (5, "needs text"), (["latent", 0], "cannot be a link")):
+                               ({"a": 1}, "JSON-encode"), (5, "needs text"), (["latent", 0], "needs STRING, but output 0")):
             self.assertFinds("error", "s", "seeds", problem, s=seeds(seeds=value))
         self.assertEqual(self.problems(s=seeds(seeds="[-1, 5]")), [])
+        # ComfyUI runs a JSON input that comes through a link; only its content is unknown here.
+        source = {"class_type": "PrimitiveString", "inputs": {"value": "[]"}}
+        with mock.patch.dict(comfy_nodes.NODE_CLASS_MAPPINGS, {"PrimitiveString": mock.Mock(RETURN_TYPES=("STRING",))}):
+            for kind, name, more in (("MooBoxSeeds", "seeds", {}), (LOADER, "loras", {"model": ["loader", 0]}), (TRIGGERS, "loras", {"model": ["loader", 0]}), (STACK, "stack", {}), (WORDS, "selection", {"default_active": True})):
+                [found] = self.problems(t=source, n={"class_type": kind, "inputs": {name: ["t", 0], **more}})
+                self.assertRegex(found[2], "through a link, so its content was not checked", kind)
         self.assertFinds("warning", "s", "seeds", r"Output 1 \(seed_2\).*gives 0", s=seeds(seeds="[7]"), other={"class_type": "KSampler", "inputs": {"seed": ["s", 1]}})
         save = {"class_type": "MooBoxSaveImageSimple", "inputs": {"images": ["decode", 0], "filename_prefix": "a", "file_format": "png", "file_format.compress_level": 4}}
         self.assertEqual(self.problems(save=save), [])
@@ -341,6 +347,12 @@ class Checks(GuideCase):
         found = self.problems(u=anima, m=shift, l=node)
         self.assertEqual(len(found), 1, found)
         self.assertRegex(found[0][2], r"detail/eyes.*made for SDXL, while the model is Anima.*anima_base\.safetensors")
+        # A LoRA for Stable Diffusion 1.5 has the layer names of SDXL.
+        old = "detail/old.safetensors"
+        support.write_model(Path(folder_paths.get_folder_paths("loras")[0]) / old, support.tensors(["lora_unet_input_blocks_4_1_transformer_blocks_0_attn2_to_k.lora_down.weight"], (4, 768)))
+        folder_paths.filename_list_cache.clear()
+        self.assertFinds("warning", "l", None, r"detail/old.*made for SD 1\.x/2\.x, while the model is SDXL", l=lora_node(LOADER, [entry(old), entry(EYES)], model=["loader", 0]))
+        self.assertEqual(len(self.problems(l=lora_node(LOADER, [entry(old), entry(EYES)], model=["loader", 0]))), 1)
         self.assertFinds("warning", "l", None, "only 28 of its 40 blocks", u=anima, l=lora_node(LOADER, [entry(BIG_LORA)], model=["u", 0]))
         self.assertFinds("warning", "l", None, "auto_remap is false", u=anima, l=lora_node(LOADER, [entry(BIG_LORA)], model=["u", 0], auto_remap=False))
 

@@ -79,6 +79,8 @@ def illustrious_from_anima(graph, inputs, index):
 
 def trigger_words(graph, inputs, index):
     selection = read_state(graph.value(inputs.get("selection", "{}")))
+    if selection is None:
+        return None
     source = graph.text(inputs["trigger_words"]) if "trigger_words" in inputs else selection.get("source", "")
     return None if source is None else filter_words(source, selection, bool(graph.value(inputs.get("default_active", False))))
 
@@ -100,7 +102,7 @@ def lora_trigger_words(graph, inputs, index):
 
 
 def seeds(graph, inputs, index):
-    values = read_state(graph.value(inputs.get("seeds", "[]")))
+    values = read_state(graph.value(inputs.get("seeds", "[]"))) or []
     return values[index] if index < len(values) and values[index] != -1 else None
 
 

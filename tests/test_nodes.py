@@ -444,7 +444,13 @@ class SeedTests(unittest.TestCase):
             pack.MooBoxSeeds.execute("[]")
 
     def test_api_random_seed_is_replaced_and_reruns(self):
-        output = pack.MooBoxSeeds.execute("[-1, 5]")
+        prompt = {"4": {"class_type": "MooBoxSeeds", "inputs": {"seeds": "[-1, 5]"}}}
+        with patch.object(pack.MooBoxSeeds, "hidden", types.SimpleNamespace(prompt=prompt, unique_id="4"), create=True):
+            output = pack.MooBoxSeeds.execute("[-1, 5]")
+            # A node that another node created while running is not in the prompt.
+            pack.MooBoxSeeds.hidden.unique_id = "4.0.0.1"
+            pack.MooBoxSeeds.execute("[-1, 5]")
+        self.assertEqual(json.loads(prompt["4"]["inputs"]["seeds"]), list(output.result[:2]))
         self.assertTrue(0 <= output.result[0] < pack.MAX_RANDOM)
         self.assertEqual(output.result[1], 5)
         fingerprint = pack.MooBoxSeeds.fingerprint_inputs("[-1, 5]")
@@ -604,6 +610,7 @@ class LoraFamilyTests(unittest.TestCase):
         self.folder = Path(directory.name)
         write_lora(self.folder / "anima.safetensors", {"lora_unet_blocks_0_self_attn_q_proj.lora_down.weight": [16, 2048]})
         write_lora(self.folder / "sdxl.safetensors", {"lora_unet_input_blocks_4_1_proj_in.lora_down.weight": [8, 640]})
+        write_lora(self.folder / "sd.safetensors", {"lora_unet_input_blocks_1_1_transformer_blocks_0_attn2_to_k.lora_down.weight": [8, 768]})
         write_lora(self.folder / "krea.safetensors", {"diffusion_model.blocks.0.attn.wq.lora_A.weight": [16, 6144]})
         write_lora(self.folder / "odd.safetensors", {"something.weight": [4, 4]})
         (self.folder / "broken.safetensors").write_bytes(b"\x01")
@@ -617,7 +624,7 @@ class LoraFamilyTests(unittest.TestCase):
             self.addCleanup(item.stop)
 
     def test_family_is_read_from_the_header(self):
-        self.assertEqual([pack.file_family(name + ".safetensors") for name in ("anima", "sdxl", "krea", "odd", "broken")], ["Anima", "SDXL", "Krea 2", "Unknown", "Unknown"])
+        self.assertEqual([pack.file_family(name + ".safetensors") for name in ("anima", "sdxl", "sd", "krea", "odd", "broken")], ["Anima", "SDXL", "SD 1.x/2.x", "Krea 2", "Unknown", "Unknown"])
         self.assertEqual(pack.file_family("old.ckpt"), "Unknown")
 
     def test_header_is_cached_until_the_file_changes(self):
@@ -637,6 +644,13 @@ class LoraFamilyTests(unittest.TestCase):
         # The node's own list is never filtered.
         own = pack.MooBoxLoraLoader.execute(MODEL, json.dumps([{"name": "sdxl"}]), family="Anima", lora_stack=stack[:2]).result[3]
         self.assertEqual(own, "<lora:anima:0.9> <lora:sdxl:1>")
+
+    def test_the_sdxl_filter_still_covers_the_older_stable_diffusion_loras(self):
+        files = [name + ".safetensors" for name in ("anima", "sdxl", "sd", "krea", "odd")]
+        listed = lambda family: [name[:-12] for name in files if pack.in_family(name, family)]
+        self.assertEqual([listed(family) for family in pack.FAMILIES[1:]], [["sdxl", "sd"], ["anima"], ["krea"], [], ["odd"]])
+        rows = pack.family_rows([(name, 1.0, 1.0, None) for name in files], "SDXL")
+        self.assertEqual([row[0] for row in rows], ["sdxl.safetensors", "sd.safetensors", "odd.safetensors"])
 
     def test_any_classifies_no_file(self):
         pack.MooBoxLoraLoader.execute(MODEL, "[]", lora_stack=[("anima.safetensors", 1.0, 1.0, None)])
