@@ -5,8 +5,9 @@ import os
 import re
 from collections import Counter, deque
 from datetime import datetime
+from types import SimpleNamespace
 
-from .logic import anima_to_illustrious, filter_words, format_tags, join_prompt, merge_words, order_anima, order_illustrious, read_state, stack_entries
+from .logic import anima_to_illustrious, chosen_words, family_entries, filter_words, format_tags, join_prompt, loader_words, order_anima, order_illustrious, read_state, stack_entries
 from .manager.core.charactertext import added_negative, chosen_text, joined_tags, saved_character, sentences
 
 # Reads the API prompt graph to describe how an image was made, and plans file names for MooBox Save Image.
@@ -28,6 +29,8 @@ CIVITAI_SAMPLERS = {
     "dpm_adaptive": "DPM adaptive", "ddim": "DDIM", "plms": "PLMS", "uni_pc": "UniPC", "uni_pc_bh2": "UniPC", "lcm": "LCM",
 }
 CIVITAI_SCHEDULERS = {"karras": "Karras", "exponential": "Exponential", "sgm_uniform": "SGM Uniform", "simple": "Simple", "beta": "Beta"}
+# What a reader without access to the LoRA files knows of them: no words but the saved ones, and no family, which a loader of any family applies.
+NO_FILES = SimpleNamespace(words=lambda name: [], family=lambda name: "Unknown")
 
 
 def is_link(value) -> bool:
@@ -103,20 +106,31 @@ def trigger_words(graph, inputs, index):
     return None if source is None else filter_words(source, selection, bool(graph.value(inputs.get("default_active", False))))
 
 
-def loader_words(graph, inputs, index):
-    if index != 2:
-        return None
-    entries = [entry for entry in lora_entries(graph.value(inputs.get("loras", "[]"))) if entry.get("active", True)]
-    return ",, ".join(word for entry in entries for word in entry.get("words", []))
+def active_entries(entries: list) -> list[dict]:
+    return [entry for entry in entries if isinstance(entry, dict) and isinstance(entry.get("name"), str) and entry.get("active", True)]
+
+
+def own_entries(graph, inputs) -> list[dict]:
+    return active_entries(lora_entries(graph.value(inputs.get("loras", "[]"))))
+
+
+# The entries with their words as the loaders find them: the saved ones, else those of the file.
+def entry_words(graph, entries: list[dict]) -> list[tuple[dict, list[str]]]:
+    return [(entry, words) for entry in entries if (words := entry.get("words") or graph.files.words(entry["name"]))]
+
+
+def lora_loader_words(graph, inputs, index):
+    return loader_words(entry_words(graph, stacked_entries(graph, inputs)), entry_words(graph, own_entries(graph, inputs))) if index == 2 else None
 
 
 def lora_trigger_words(graph, inputs, index):
     if index != 2:
         return None
-    default_active = bool(graph.value(inputs.get("default_active", True)))
-    entries = [entry for entry in lora_entries(graph.value(inputs.get("loras", "[]"))) if entry.get("active", True)]
-    parts = [filter_words(merge_words([entry.get("words", [])]), entry.get("selection", {"groups": []}), default_active) for entry in entries]
-    return ", ".join(part for part in parts if part)
+    return chosen_words(entry_words(graph, stacked_entries(graph, inputs)), entry_words(graph, own_entries(graph, inputs)), bool(graph.value(inputs.get("default_active", True))))
+
+
+def stack_loader_words(graph, inputs, index):
+    return loader_words(entry_words(graph, snapshot_entries(graph, inputs)), []) if index == 3 else None
 
 
 def seeds(graph, inputs, index):
@@ -153,8 +167,9 @@ VALUE_NODES = {
     "MooBoxAnimaPrompt": anima_prompt,
     "MooBoxAnimaToIllustrious": illustrious_from_anima,
     "MooBoxTriggerWords": trigger_words,
-    "MooBoxLoraLoader": loader_words,
+    "MooBoxLoraLoader": lora_loader_words,
     "MooBoxLoraTriggers": lora_trigger_words,
+    "MooBoxLoraStackLoader": stack_loader_words,
     "Prompt (LoraManager)": lambda graph, inputs, index: lm_prompt(graph, inputs) if index == 1 else None,
     "MooBoxPromptEncode": prompt_encode,
 }
@@ -162,42 +177,53 @@ VALUE_NODES = {
 ENCODERS = {"Prompt (LoraManager)": lm_prompt, "MooBoxPromptEncode": prompt_encode}
 
 
-def active_loras(entries: list) -> list:
-    return [(entry.get("name"), entry.get("strength", 1)) for entry in entries if entry.get("active", True)]
-
-
-# The loaders apply the LORA_STACK they get, then their own list. A loader with a family leaves out the rows of other families, which cannot be seen here
-# without the files: those are counted too.
-def loader_loras(graph, inputs):
-    return stack_contents(graph, inputs.get("lora_stack")) + active_loras(lora_entries(graph.value(inputs.get("loras", "[]"))))
-
-
-# The rows a LORA_STACK link carries; Load LoRA Stack and Character pass their incoming stack on before their own entries.
-def stack_contents(graph, link) -> list:
-    node = graph.node(link)
-    if node is not None and node.get("class_type") in ("MooBoxLoraStackLoader", "MooBoxCharacter"):
-        return stack_contents(graph, node["inputs"].get("lora_stack")) + graph.node_loras(node)
-    return graph.node_loras(node)
-
-
 # Load LoRA Stack applies only the entries of its saved snapshot; its lora_stack input is passed on, not applied.
-def stack_loras(graph, inputs):
-    return active_loras(stack_entries(graph.value(inputs.get("stack", "{}")) or {}))
+def snapshot_entries(graph, inputs) -> list[dict]:
+    return active_entries(stack_entries(graph.value(inputs.get("stack", "{}")) or {}))
 
 
 # Character has no model to apply its LoRAs to, so it is never on a model chain: they count only through the loader that gets its LORA_STACK.
-def character_loras(graph, inputs):
-    return active_loras(saved_character(graph.value(inputs.get("character_data", "")))["loras"])
+def character_entries(graph, inputs) -> list[dict]:
+    return active_entries(saved_character(graph.value(inputs.get("character_data", "")))["loras"])
 
 
-# Nodes that apply or hand on several LoRAs: (graph, inputs) -> [(name, strength)].
-LORA_NODES = {"MooBoxLoraLoader": loader_loras, "MooBoxLoraTriggers": loader_loras, "MooBoxLoraStackLoader": stack_loras, "MooBoxCharacter": character_loras, "Lora Loader (LoraManager)": loader_loras, "Lora Stacker (LoraManager)": loader_loras}
+# Nodes that pass their incoming LORA_STACK on with their own entries after it: (graph, inputs) -> own entries.
+STACK_NODES = {"MooBoxLoraStackLoader": snapshot_entries, "MooBoxCharacter": character_entries}
+
+
+# The entries a loader applies of its LORA_STACK. A row holds no words, so those always come from the file.
+def stacked_entries(graph, inputs) -> list[dict]:
+    entries, seen, link = [], set(), inputs.get("lora_stack")
+    while (node := graph.node(link)) and link[0] not in seen and (reader := STACK_NODES.get(node.get("class_type"))):
+        seen.add(link[0])
+        entries[:0] = [{**entry, "words": None} for entry in reader(graph, node["inputs"])]
+        link = node["inputs"].get("lora_stack")
+    return family_entries(entries, graph.value(inputs.get("family")) or "Any", graph.files.family)
+
+
+def strengths(entries: list[dict]) -> list:
+    return [(entry["name"], entry.get("strength", 1)) for entry in entries]
+
+
+# The loaders apply the LORA_STACK they get, then their own list.
+def loader_loras(graph, inputs):
+    return strengths(stacked_entries(graph, inputs) + own_entries(graph, inputs))
+
+
+def manager_loras(graph, inputs):
+    return graph.node_loras(graph.node(inputs.get("lora_stack"))) + strengths(own_entries(graph, inputs))
+
+
+# Nodes that apply several LoRAs: (graph, inputs) -> [(name, strength)].
+LORA_NODES = {"MooBoxLoraLoader": loader_loras, "MooBoxLoraTriggers": loader_loras, "MooBoxLoraStackLoader": lambda graph, inputs: strengths(snapshot_entries(graph, inputs)),
+              "Lora Loader (LoraManager)": manager_loras, "Lora Stacker (LoraManager)": manager_loras}
 
 
 class Graph:
-    def __init__(self, prompt: dict, categories: dict[str, int]):
+    def __init__(self, prompt: dict, categories: dict[str, int], files=NO_FILES):
         self.prompt = prompt if isinstance(prompt, dict) else {}
         self.categories = categories
+        self.files = files
         self.depth = 0
 
     def node(self, link) -> dict | None:
@@ -346,8 +372,9 @@ class Graph:
         }
 
 
-def extract_generation(prompt: dict, node_id: str, categories: dict[str, int]) -> dict:
-    graph = Graph(prompt, categories)
+# `files` tells what only the LoRA files hold, by LoRA name: words(name) -> trigger words, family(name) -> model family.
+def extract_generation(prompt: dict, node_id: str, categories: dict[str, int], files=NO_FILES) -> dict:
+    graph = Graph(prompt, categories, files)
     own = graph.prompt.get(node_id)
     images = own.get("inputs", {}).get("images") if isinstance(own, dict) else None
     candidates = [(graph.sampler_settings(node), distance) for distance, node in graph.samplers(images)] if is_link(images) else []

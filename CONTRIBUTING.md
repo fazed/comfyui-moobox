@@ -118,6 +118,9 @@ These come from bugs we already had. Check them before you start and again befor
   (`change_root` in `manager/core/recipes.py`).
 - `LORA_STACK` is MooBox-internal: rows are `(name, model strength, clip strength, selection)` (`logic.stack_rows`), where `selection` is the entry's trigger
   word choices in the loader's shape or `None` for all words. It lives in memory only; other packs' nodes, which unpack three values, cannot read it.
+- `image_metadata.py` works out again what the nodes did. When the two hold a rule each, they drift apart: the saved prompt missed the trigger words of every LoRA that came
+  through a `LORA_STACK`, and counted LoRAs that the loader's family had left out. Put such a rule in `logic.py` and call it from both (`loader_words`, `chosen_words`,
+  `family_entries`), and test it by running the node and comparing its output with `extract_generation` for the same graph.
 
 **Behaviour at the edges**
 - Do side effects such as advancing a seed only after ComfyUI accepted the prompt. A rejected prompt (HTTP 400) must change nothing.
@@ -145,6 +148,7 @@ These come from bugs we already had. Check them before you start and again befor
 **Tests**
 - Put pure logic in `logic.py` or a `*state.js` module so it runs without ComfyUI, and test the behaviour you changed, including the failing case.
 - Python tests need an interpreter with `aiohttp` (ComfyUI's `.venv`); JavaScript tests run with `bun test ./tests/`.
+- In a git worktree outside ComfyUI's folder set `COMFYUI_ROOT`, or the tests that load ComfyUI are skipped without failing. Look at the number of skipped tests.
 - Test both Nodes 2.0 and the classic view, and the light theme, or write down that you did not.
 - Run the Python tests in one process too (`unittest discover`), not only with `tests/run_parallel.py`: there the test modules share `sys.path` and `sys.modules`, so a module that passes alone can break another one. A new module that loads the real ComfyUI at import made `import nodes` find the pack's own `nodes.py` (`add_comfy_to_path` in `tests/comfy_support.py`).
 

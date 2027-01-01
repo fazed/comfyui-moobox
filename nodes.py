@@ -19,7 +19,7 @@ import nodes
 from comfy_api.latest import io
 
 from .loaders import anima_expanded
-from .logic import ANIMA_SIZES, ILLUSTRIOUS_RESOLUTIONS, anima_lora_blocks, anima_lora_fit, anima_lora_size, anima_to_illustrious, chain_stack, filter_words, format_tags, header_words, join_prompt, lora_family, lora_stack_entries, lora_tag, merge_words, order_anima, order_illustrious, read_categories, krea2_shift, read_state, remap_anima_lora, resolve_lora_name, sidecar_words, split_sigmas, stack_entries, stack_rows, stack_words
+from .logic import ANIMA_SIZES, ILLUSTRIOUS_RESOLUTIONS, anima_lora_blocks, anima_lora_fit, anima_lora_size, anima_to_illustrious, chain_stack, chosen_words, family_entries, filter_words, format_tags, header_words, join_prompt, loader_words, lora_family, lora_stack_entries, lora_tag, order_anima, order_illustrious, read_categories, krea2_shift, read_state, remap_anima_lora, resolve_lora_name, sidecar_words, split_sigmas, stack_entries, stack_rows
 from .manager import active_wildcards, sidecar_of, wildcards_revision
 from .manager.core.charactertext import added_negative, chosen_text, joined_tags, saved_character, sentences
 from .manager.core.expand import expand
@@ -95,13 +95,6 @@ def file_fit(name: str, model_blocks: int | None, auto_remap: bool = True) -> di
     size = anima_lora_size(blocks) if family == "Anima" else None
     info = {"family": family, "size": ANIMA_SIZES.get(size), "exact": None if size is None else max(blocks) + 1 == size, "fit": None, "applied": None, "used": None}
     return {**info, **anima_lora_fit(blocks, model_blocks, auto_remap)} if family == "Anima" and model_blocks is not None else info
-
-
-def family_rows(lora_stack, family: str):
-    """The rows of an incoming LORA_STACK a loader of this family applies: with a family chosen, those of that family and files of no known family."""
-    if family == "Any":
-        return lora_stack
-    return [row for row in lora_stack or [] if file_family(row[0]) in (family, "Unknown")]
 
 
 def missing_loras(entries: list[dict]) -> str | bool:
@@ -195,9 +188,9 @@ class MooBoxLoraLoader(io.ComfyNode):
 
     @classmethod
     def execute(cls, model, loras, clip=None, family="Any", lora_stack=None, auto_remap=True):
-        stacked = lora_stack_entries(family_rows(lora_stack, family))
+        stacked = family_entries(lora_stack_entries(lora_stack), family, file_family)
         model, clip, loaded, words, report = load_loras(model, clip, stacked + read_state(loras), auto_remap)
-        message = merge_words([stack_words(entry, found) if index < len(stacked) else found for index, (entry, found) in enumerate(words)])
+        message = loader_words(words[:len(stacked)], words[len(stacked):])
         return io.NodeOutput(model, clip, message, loaded, ui={"trigger_words": [message], "anima": [report]})
 
 
@@ -227,13 +220,12 @@ class MooBoxLoraTriggers(io.ComfyNode):
 
     @classmethod
     def execute(cls, model, loras, clip=None, family="Any", default_active=False, lora_stack=None, auto_remap=True):
-        stacked = lora_stack_entries(family_rows(lora_stack, family))
+        stacked = family_entries(lora_stack_entries(lora_stack), family, file_family)
         model, clip, loaded, words, report = load_loras(model, clip, stacked + read_state(loras), auto_remap)
-        # LoRAs of the incoming stack use the stack's selection, where groups it does not know start on.
-        parts = [filter_words(merge_words([found]), entry.get("selection") or {"groups": []}, default_active or index < len(stacked)) for index, (entry, found) in enumerate(words)]
+        message = chosen_words(words[:len(stacked)], words[len(stacked):], default_active)
         # The editor stores words read from the file on entries that came without any, so their pills show up.
         read = [[entry["name"], found] for entry, found in words[len(stacked):] if found and not entry.get("words")]
-        return io.NodeOutput(model, clip, ", ".join(part for part in parts if part), loaded, ui={"file_words": read, "anima": [report]})
+        return io.NodeOutput(model, clip, message, loaded, ui={"file_words": read, "anima": [report]})
 
 
 EMPTY_STACK = '{"id":"","name":"","revision":0,"loras":[]}'
@@ -266,7 +258,7 @@ class MooBoxLoraStackLoader(io.ComfyNode):
     def execute(cls, stack, model=None, clip=None, lora_stack=None, auto_remap=True):
         entries = found_entries(stack_entries(stack))
         model, clip, loaded, words, report = load_loras(model, clip, entries, auto_remap)
-        return io.NodeOutput(model, clip, chain_stack(lora_stack, stack_rows(entries)), merge_words([stack_words(entry, found) for entry, found in words]), loaded, ui={"anima": [report]})
+        return io.NodeOutput(model, clip, chain_stack(lora_stack, stack_rows(entries)), loader_words(words, []), loaded, ui={"anima": [report]})
 
 
 class MooBoxTriggerWords(io.ComfyNode):
