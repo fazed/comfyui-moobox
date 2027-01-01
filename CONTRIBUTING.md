@@ -88,6 +88,10 @@ interpreter that has `aiohttp`, such as ComfyUI's own `.venv`.
 - A colour word can stand after other words of a tag: `short red hair` names the hair as `red hair` does (`colourOf` in `ui/src/utils/characterColours.ts`). Test a helper that reads tags with tags as people write them, not only with the shortest form.
 - The `key` of a chip must not hold a value the user changes on that chip. With the whole tag as key, a new weight makes a new element: the popover closes and the focus drops to the page. Key on the place and the text without its weight, and test it: change the weight twice from the keyboard and check `document.activeElement`.
 
+## Lessons from the library
+
+- The type Civitai gives is that of the model page, not of the file. Symptom: a text encoder stood among the checkpoints, and a diffusion model among the text encoders. Cause: a download went to the folder of the page type or the chosen folder, and uploaders publish a text encoder as a "Checkpoint" with the file type "Model". The library shows the type of the folder, so the mistake stayed. `manager/core/modelkind.py` reads the kind from the header of the file; add a new model family to its patterns with a case in `tests/test_manager_modelkind.py`, and let a header that does not say it clearly stay unknown: a wrong guess moves a file.
+
 ## Layers in the web app
 
 The shared components of `ui/src/components/ui/` stack in this order: the details flyout (sheet, `z-80`), dialogs (`z-82`), alert dialogs (`z-83`), then dropdown menus, sub menus and popovers (`z-84`). A dialog, alert or menu opened from the flyout has to appear above it; new overlay components take their level from this list instead of a new number. The toasts (`ToastHost.vue`, `z-90`) lie above all of these, so an Undo stays in reach while a dialog is open; they sit at the bottom centre of the page area, and a bar that floats at that edge publishes the room it takes as `--lm-toast-lift`, as the selection bar does. A list at the caret of a field (`TagTextarea.vue`) is a `popover` inside its dialog: the browser's top layer does not clip it, and to the dialog a click in it is not one outside.

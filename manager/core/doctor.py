@@ -15,20 +15,20 @@ import zipfile
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 
-from . import filters
+from . import filters, modelkind
 from . import archive as archive_db
 from .detail import DetailService
 from .directories import environment
 from .download import DownloadService
 from .fileops import FileOps
-from .library import FILE_LIBRARIES, LIBRARIES, Root, enabled_libraries, path_key
+from .library import FILE_LIBRARIES, LIBRARIES, Root, enabled_libraries, path_key, read_sidecar
 from .logring import LogRing
 from .natural import natural_key
 from .provider import ProviderError
 from .recipes import RecipeService
 from .service import LibraryError, LibraryService
 from .settings import SECRET_KEYS
-from .sidecar import MARKER, DetailError, Layout, central_folder, comparison_key, companion_stem, is_companion_name, model_dir_of
+from .sidecar import MARKER, DetailError, Layout, central_folder, comparison_key, companion_stem, is_companion_name, model_dir_of, sidecar_source
 from .sync import SyncService
 from .version import version_info
 
@@ -39,6 +39,7 @@ MODEL_LIBRARIES = (("loras", "lora", "LoRAs"), ("checkpoints", "checkpoint", "Ch
 RECIPES = ("recipe", "Recipes")
 STALE_ERROR_SHARE = 20  # From 1/20 (5 %) stale rows a library's cache is an error.
 MAX_LISTED = 20
+MAX_MISPLACED = 200  # Listed in full up to here: the list is what the user agrees to move.
 SUFFIX_LENGTHS = range(4, 9)
 WALK_LIMIT = 200_000
 LOW_SPACE = 1 << 30
@@ -60,10 +61,12 @@ CHECK_TITLES = {
     "data_folder": "Data folder",
     "downloads": "Downloads",
     "metadata_archive": "Metadata archive",
+    "misplaced_models": "Models in the wrong folder",
 }
 ACTION_LABELS = {
     "repair-cache": "Rebuild cache",
     "resolve-filename-conflicts": "Rename duplicates",
+    "move-misplaced-models": "Move to the right folder",
     "open-settings": "Open settings",
     "open-settings-syntax-format": "Switch to full LoRA syntax",
     "reload-page": "Reload page",
@@ -272,6 +275,7 @@ class DoctorService:
             ("data_folder", lambda: asyncio.to_thread(self.data_folder)),
             ("downloads", lambda: self.downloads_check(settings)),
             ("metadata_archive", lambda: asyncio.to_thread(self.metadata_archive, settings)),
+            ("misplaced_models", lambda: asyncio.to_thread(self.misplaced_models, settings)),
         ]
         checks = []
         for check_id, run in steps:
@@ -477,6 +481,38 @@ class DoctorService:
             return check("metadata_archive", "ok", "The metadata archive is usable; lookups do not use it until its format is verified.")
         return check("metadata_archive", "ok", "The metadata archive is usable.")
 
+    def find_misplaced(self, settings: dict) -> list[dict]:
+        """The models whose content belongs in another library than their folder, with the directory they would go to (None without a folder for them)."""
+        roots = self.library.roots(settings)
+        layout = self.library.layout(settings)
+        enabled = enabled_libraries(settings)
+        rows = self.read(lambda connection: connection.execute("SELECT library, file_path, root, sha256 FROM models WHERE library IN ('loras', 'checkpoints', 'other') "
+                                                               "ORDER BY path_lower").fetchall())
+        found = []
+        for row in rows:
+            path, library = row["file_path"], row["library"]
+            root = next((root for root in roots[library] if path_key(root.path) == path_key(row["root"])), None) if library in enabled else None
+            if root is None or not modelkind.judged(library, root.sub_type) or not os.path.isfile(path):
+                continue
+            kind = modelkind.file_kind(path) or modelkind.civitai_kind(read_sidecar(sidecar_source(path, layout)), row["sha256"])
+            if modelkind.misplaced(kind, path, library, root.sub_type, roots):
+                home, directory = self.fileops.relocate_plan(library, root, path, kind, settings)
+                found.append({"library": library, "path": path, "kind": kind, "target": directory if home else None})
+        return found
+
+    def misplaced_models(self, settings: dict) -> dict:
+        found = self.find_misplaced(settings)
+        if not found:
+            return check("misplaced_models", "ok", "Every model whose type can be read is in a folder for that type.")
+        movable = sum(item["target"] is not None for item in found)
+        details: list = [{"misplaced_models": len(found), "movable_models": movable}]
+        details += [f"{item['path']} is a {modelkind.KINDS[item['kind']]}" + (f"; it belongs in {item['target']}" if item["target"] else "; no folder for that type is set or switched on")
+                    for item in found[:MAX_MISPLACED]]
+        if len(found) > MAX_MISPLACED:
+            details.append(f"and {len(found) - MAX_MISPLACED} more")
+        return check("misplaced_models", "warning", f"{len(found)} models are in a folder for another type of model.", details,
+                     ("move-misplaced-models",) if movable else ("open-settings",))
+
     # ------------------------------------------------------------------ X2
 
     async def repair(self) -> dict:
@@ -573,6 +609,25 @@ class DoctorService:
             stems.add(candidate.casefold())
             return result["new_file_path"], None
         return None, "no_free_name"
+
+    async def move_misplaced(self) -> dict:
+        """Move every model of the check "Models in the wrong folder" to the folder of its type, with its metadata and preview."""
+        settings = await self.fileops.writable()
+        await self.library.ensure()
+        found = await asyncio.to_thread(self.find_misplaced, settings)
+        moved, skipped, items = [], [], []
+        for item in found:
+            path = item["path"]
+            try:
+                new_path = await self.fileops.relocate(item["library"], path, item["kind"], settings)
+            except (DetailError, OSError) as error:
+                skipped.append({"path": path, "reason": skip_reason(error) if isinstance(error, DetailError) else str(error)})
+                items.append(self.fileops.log_item(path, None, "failed", skipped[-1]["reason"]))
+                continue
+            moved.append({"old_path": path, "new_path": new_path})
+            items.append(self.fileops.log_item(path, new_path, "ok"))
+        await self.fileops.log(settings, "move", None, items)
+        return {"count": len(moved), "moved": moved, "skipped": skipped}
 
     # ------------------------------------------------------------------ X4
 

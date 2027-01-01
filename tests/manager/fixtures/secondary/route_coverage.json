@@ -199,6 +199,7 @@
     {"method": "GET", "path": "doctor/diagnostics", "state": "built", "client": "ui"},
     {"method": "POST", "path": "doctor/repair-cache", "state": "built", "client": "ui"},
     {"method": "POST", "path": "doctor/resolve-filename-conflicts", "state": "built", "client": "ui"},
+    {"method": "POST", "path": "doctor/move-misplaced-models", "state": "built", "client": "ui"},
     {"method": "POST", "path": "doctor/export-bundle", "state": "built", "client": "ui"},
     {"method": "GET", "path": "backup/status", "state": "built", "client": "ui"},
     {"method": "POST", "path": "backup/export", "state": "built", "client": "ui"},

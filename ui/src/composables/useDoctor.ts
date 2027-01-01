@@ -1,5 +1,5 @@
 /**
- * Diagnostics: runs the read-only checks, the two fixes that change
+ * Diagnostics: runs the read-only checks, the fixes that change
  * the server (each asks first; renaming is a danger confirm with the counts)
  * and the support bundle download.
  */
@@ -93,6 +93,27 @@ export function useDoctor() {
     }
   }
 
+  async function moveMisplaced(): Promise<boolean> {
+    const { movable } = report.value?.misplaced ?? { movable: 0 }
+    if (!movable) return false
+    const ok = await confirm({ title: t('doctor.moveTitle'), message: t('doctor.moveMessage', { count: movable }), confirmLabel: t('doctor.moveConfirm') })
+    if (!ok) return false
+    busy.value = 'move-misplaced-models'
+    try {
+      const result = await doctorApi.moveMisplaced()
+      if (result.count) toasts.success(t('doctor.moved', { count: result.count }))
+      const failed = result.skipped ?? []
+      if (failed.length) toasts.error(t('doctor.moveSkipped', { count: failed.length, path: failed[0].path, reason: failed[0].reason }))
+      await run()
+      return true
+    } catch (err) {
+      toasts.error(t('doctor.moveFailed', { error: (err as Error).message }))
+      return false
+    } finally {
+      busy.value = null
+    }
+  }
+
   async function exportBundle(): Promise<boolean> {
     busy.value = 'export'
     try {
@@ -112,5 +133,5 @@ export function useDoctor() {
     }
   }
 
-  return { report, loading, busy, error, run, repairCache, resolveConflicts, exportBundle }
+  return { report, loading, busy, error, run, repairCache, resolveConflicts, moveMisplaced, exportBundle }
 }

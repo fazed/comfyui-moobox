@@ -174,7 +174,7 @@ class DoctorCase(unittest.IsolatedAsyncioTestCase):
 
 
 class ReportTests(DoctorCase):
-    async def test_healthy_library_without_a_key_answers_all_nine_checks_and_writes_nothing(self):
+    async def test_healthy_library_without_a_key_answers_every_check_and_writes_nothing(self):
         case = endpoint("report of a healthy library without an API key")
         self.checkpoint()
         before = snapshot(self.tmp)
@@ -207,7 +207,7 @@ class ReportTests(DoctorCase):
             body = await self.report()
         found = next(item for item in body["diagnostics"] if item["id"] == "sidecar_mirror_orphans")
         self.assertEqual((found["status"], found["summary"]), ("warning", "This check could not run: boom"))
-        self.assertEqual(len(body["diagnostics"]), 9)
+        self.assertEqual(len(body["diagnostics"]), 10)
 
     async def test_an_unreadable_database_answers_500(self):
         case = endpoint("unreadable database")

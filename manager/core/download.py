@@ -29,6 +29,7 @@ from .source_downloads import STATUS_OF, SourceDownloads
 from .provider import BULK, INTERACTIVE, USER_AGENT, ConnectionFailure, ProviderError, Response, proxy_url, retry_hint
 from .sidecar import DetailError, atomic_write, dumps, inside, mirror_of, prepare, read_strict, sidecar_path
 from .sync import SyncService
+from . import modelkind
 from . import updates as updates_module
 
 log = logging.getLogger(__name__)
@@ -1266,8 +1267,22 @@ class DownloadService(SourceDownloads):
         except Exception as error:
             log.warning("The metadata of a download could not be saved.")
             warning = f"Downloaded, but the metadata could not be saved: {error}"
+        final, warning = await self.sort_by_kind(library, root, final, settings, warning, version, digest)
         await asyncio.to_thread(self.store.remember_version, version.get("modelId", row["model_id"]), version.get("id", row["version_id"]), self.now())
         raise Ending("completed", None, warning, file_path=final, bytes_downloaded=stat.st_size, total_bytes=stat.st_size, sha256=digest)
+
+    async def sort_by_kind(self, library: str, root, path: str, settings: dict, warning: str | None, version: dict, digest: str) -> tuple[str, str | None]:
+        """(path, note) of a stored download. The source only gives the type of the whole model page, so a text encoder can arrive as a checkpoint; a file
+        whose content says it belongs in another library goes to the folder of its kind. Without such a folder it stays and the note says so."""
+        kind = await asyncio.to_thread(modelkind.file_kind, path) or modelkind.civitai_kind({"civitai": version}, digest)
+        if not modelkind.misplaced(kind, path, library, root.sub_type, self.library.roots(settings)):
+            return path, warning
+        word = modelkind.KINDS[kind]
+        try:
+            path, note = await self.fileops.relocate(library, path, kind, settings), f"This file is a {word}, so it was stored in the {word} folder."
+        except (DetailError, OSError) as error:
+            note = f"This file is a {word}, but it could not be moved to a folder for that: {error}"
+        return path, f"{warning} {note}" if warning else note
 
     @staticmethod
     def rename_part(part: str, final: str, stem: str) -> tuple[str, str]:

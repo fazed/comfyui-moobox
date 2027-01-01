@@ -10,7 +10,8 @@
     "library_folders",
     "data_folder",
     "downloads",
-    "metadata_archive"
+    "metadata_archive",
+    "misplaced_models"
   ],
   "cases": [
     {
@@ -35,7 +36,8 @@
         "library_folders": "ok",
         "data_folder": "ok",
         "downloads": "ok",
-        "metadata_archive": "ok"
+        "metadata_archive": "ok",
+        "misplaced_models": "ok"
       },
       "provider": [],
       "afterwards": "manager.db, settings.json and every library file are byte-identical"

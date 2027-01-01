@@ -112,6 +112,12 @@ export const doctorApi = {
       'doctor/resolve-filename-conflicts',
       { method: 'POST', body: {} },
     ),
+  /** Moves models whose content is of another type to the folder of that type, with their metadata and previews. */
+  moveMisplaced: () =>
+    request<{ success: boolean; count: number; moved: { old_path: string; new_path: string }[]; skipped: { path: string; reason: string }[] }>('doctor/move-misplaced-models', {
+      method: 'POST',
+      body: {},
+    }),
   /** An in-memory zip; nothing is written on the server. */
   exportBundle: (body: unknown) => requestBlob('doctor/export-bundle', { body }),
 }

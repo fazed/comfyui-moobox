@@ -46,7 +46,7 @@ export interface DoctorAction {
 }
 
 export interface DoctorDetail {
-  kind: 'text' | 'conflicts' | 'version' | 'cache' | 'other'
+  kind: 'text' | 'conflicts' | 'misplaced' | 'version' | 'cache' | 'other'
   text: string
   status?: CheckStatus
 }
@@ -67,16 +67,21 @@ export interface DoctorReport {
   appVersion: string
   checks: DoctorCheck[]
   conflicts: { groups: number; files: number }
+  /** Models in a folder for another type, and how many of them have a folder to go to. */
+  misplaced: { total: number; movable: number }
 }
 
 const asStatus = (value: unknown): CheckStatus => (value === 'error' || value === 'warning' ? value : 'ok')
 
-/** The four detail shapes the backend sends; anything else is shown as JSON. */
+/** The five detail shapes the backend sends; anything else is shown as JSON. */
 export function describeDetail(raw: unknown): DoctorDetail {
   if (typeof raw === 'string') return { kind: 'text', text: raw }
   const detail = rec(raw)
   if ('conflict_groups' in detail) {
     return { kind: 'conflicts', text: `Conflicts: ${Number(detail.conflict_groups) || 0} file names, ${Number(detail.total_conflict_files) || 0} files` }
+  }
+  if ('misplaced_models' in detail) {
+    return { kind: 'misplaced', text: `Wrong folder: ${Number(detail.misplaced_models) || 0} models, ${Number(detail.movable_models) || 0} can be moved` }
   }
   if ('client_version' in detail || 'server_version' in detail) {
     return { kind: 'version', text: `Page: ${String(detail.client_version ?? '-')} / Server: ${String(detail.server_version ?? '-')}` }
@@ -103,6 +108,8 @@ export function normaliseDoctor(raw: unknown): DoctorReport {
   }))
   const rawConflicts = diagnostics.find((c) => c.id === 'filename_conflicts')
   const conflictDetail = rec((Array.isArray(rawConflicts?.details) ? rawConflicts.details : []).find((d) => 'conflict_groups' in rec(d)))
+  const rawMisplaced = diagnostics.find((c) => c.id === 'misplaced_models')
+  const misplacedDetail = rec((Array.isArray(rawMisplaced?.details) ? rawMisplaced.details : []).find((d) => 'misplaced_models' in rec(d)))
   return {
     status: asStatus(summary.status),
     issueCount: Number(summary.issue_count) || checks.filter((c) => c.status !== 'ok').length,
@@ -110,14 +117,15 @@ export function normaliseDoctor(raw: unknown): DoctorReport {
     appVersion: String(payload.app_version ?? ''),
     checks,
     conflicts: { groups: Number(conflictDetail.conflict_groups) || 0, files: Number(conflictDetail.total_conflict_files) || 0 },
+    misplaced: { total: Number(misplacedDetail.misplaced_models) || 0, movable: Number(misplacedDetail.movable_models) || 0 },
   }
 }
 
 /** Actions the page runs itself; anything else has no button. */
-export type ActionKind = 'repair-cache' | 'resolve-filename-conflicts' | 'open-settings' | 'open-settings-syntax-format' | 'reload-page' | 'unknown'
+export type ActionKind = 'repair-cache' | 'resolve-filename-conflicts' | 'move-misplaced-models' | 'open-settings' | 'open-settings-syntax-format' | 'reload-page' | 'unknown'
 
 export function actionKind(id: string): ActionKind {
-  return (['repair-cache', 'resolve-filename-conflicts', 'open-settings', 'open-settings-syntax-format', 'reload-page'] as const).find((k) => k === id) ?? 'unknown'
+  return (['repair-cache', 'resolve-filename-conflicts', 'move-misplaced-models', 'open-settings', 'open-settings-syntax-format', 'reload-page'] as const).find((k) => k === id) ?? 'unknown'
 }
 
 // --------------------------------------------------------------------------- metadata archive

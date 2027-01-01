@@ -34,6 +34,9 @@ async function runAction(id: string): Promise<void> {
     case 'resolve-filename-conflicts':
       await doctor.resolveConflicts()
       break
+    case 'move-misplaced-models':
+      await doctor.moveMisplaced()
+      break
     case 'open-settings':
       await router.push({ path: '/settings', hash: '#set-general' })
       break
@@ -48,7 +51,7 @@ async function runAction(id: string): Promise<void> {
 
 /** Actions this page can run itself; anything else the backend adds has no button here. */
 const knownActions = (check: { actions: { id: string; label: string }[] }) => check.actions.filter((action) => actionKind(action.id) !== 'unknown')
-const isFix = (id: string) => id === 'repair-cache' || id === 'resolve-filename-conflicts'
+const isFix = (id: string) => id === 'repair-cache' || id === 'resolve-filename-conflicts' || id === 'move-misplaced-models'
 
 onMounted(() => void doctor.run())
 // `r` runs the checks again; the page keeps its own "Run again" button instead of the shell's Refresh.

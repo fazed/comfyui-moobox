@@ -161,6 +161,7 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 ## 7. Diagnostics, backups, storage, extras
 
 - [ ] Diagnostics page (rail More menu, with Statistics, Assistant and Help): the report loads; Rebuild cache finishes; the support bundle downloads and holds no key, proxy or user folder name.
+- [ ] Diagnostics, **Models in the wrong folder**: a text encoder in the checkpoints folder is listed with its type and target; **Move to the right folder** moves it with its metadata and preview, and it shows under Other models > Text encoders.
 - [ ] Settings > Backups: Download now gives a zip; restore it again: settings stay, a pre-restore snapshot appears in the list.
 - [ ] The backup holds the recipes and characters with their pictures. Delete a recipe and a character, restore: both are back with every picture. One made
       after the backup stays. A backup of an earlier version restores as before. With a large library, look at the size under Settings > Backups first.

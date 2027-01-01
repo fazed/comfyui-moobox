@@ -330,7 +330,7 @@ export const b2bMessages = {
 
   // ---------------------------------------------------------------- doctor
   'doctor.title': 'Diagnostics',
-  'doctor.intro': 'Checks the API key, the caches, duplicate file names, the metadata folder, the library and data folders, the download queue and the metadata archive. Running the checks changes nothing; with an API key set it makes one request to Civitai (at most every 5 minutes).',
+  'doctor.intro': 'Checks the API key, the caches, duplicate file names, the metadata folder, the library and data folders, the download queue, the metadata archive and whether every model is in a folder for its type. Running the checks changes nothing; with an API key set it makes one request to Civitai (at most every 5 minutes).',
   'doctor.run': 'Run checks',
   'doctor.rerun': 'Run again',
   'doctor.running': 'Checking…',
@@ -346,6 +346,7 @@ export const b2bMessages = {
   'doctor.exportFailed': 'Export failed: {error}',
   'doctor.action.repair-cache': 'Rebuild cache…',
   'doctor.action.resolve-filename-conflicts': 'Rename duplicates…',
+  'doctor.action.move-misplaced-models': 'Move to the right folder…',
   'doctor.action.open-settings': 'Open settings',
   'doctor.action.open-settings-syntax-format': 'Switch to full LoRA syntax',
   'doctor.action.reload-page': 'Reload page',
@@ -360,6 +361,12 @@ export const b2bMessages = {
   'doctor.resolved': '{count} files renamed',
   'doctor.resolveFailed': 'Renaming failed: {error}',
   'doctor.noConflicts': 'No duplicate file names to resolve.',
+  'doctor.moveTitle': 'Move models to the right folder?',
+  'doctor.moveMessage': 'Moves {count} models on disk to the folder for their type, as listed in this check, together with their metadata and previews. The type is read from the file itself. Subfolders are kept, and a name that is already taken gets a hash suffix. Saved workflows that load a model from its old folder must be updated. There is no undo.',
+  'doctor.moveConfirm': 'Move models',
+  'doctor.moved': '{count} models moved',
+  'doctor.moveSkipped': '{count} models could not be moved. {path}: {reason}',
+  'doctor.moveFailed': 'Moving failed: {error}',
   'doctor.environment': 'Environment',
 
   // ---------------------------------------------------------------- backups

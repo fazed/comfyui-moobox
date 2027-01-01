@@ -606,6 +606,29 @@ describe('doctor', () => {
     expect(describeDetail({ odd: 1 })).toEqual({ kind: 'other', text: '{"odd":1}' })
   })
 
+  it('moves misplaced models only after a confirm that names the count', async () => {
+    const path = '/m/checkpoints/a.safetensors'
+    const report = {
+      ...DIAGNOSTICS,
+      diagnostics: [{ id: 'misplaced_models', title: 'Wrong folder', status: 'warning', summary: '2 models', details: [{ misplaced_models: 2, movable_models: 1 }, `${path} is a text encoder`], actions: [{ id: 'move-misplaced-models', label: 'Move' }] }],
+    }
+    fetchMock.mockImplementation(async (url: string) =>
+      url.includes('move-misplaced-models') ? json({ success: true, count: 1, moved: [], skipped: [{ path, reason: 'no_root' }] }) : url.includes('version-info') ? json({ success: true, version: '1.3.0-abc' }) : json(report),
+    )
+    const doctor = useDoctor()
+    await doctor.run()
+    expect(doctor.report.value?.checks[0].details.map((d) => d.text)).toEqual(['Wrong folder: 2 models, 1 can be moved', `${path} is a text encoder`])
+    let confirm = autoConfirm(false)
+    expect(await doctor.moveMisplaced()).toBe(false)
+    confirm.stop()
+    expect(confirm.seen[0].message).toContain('Moves 1 models on disk')
+    expect(calls(fetchMock).some((c) => c.method === 'POST')).toBe(false)
+    confirm = autoConfirm(true)
+    expect(await doctor.moveMisplaced()).toBe(true)
+    confirm.stop()
+    expect(calls(fetchMock).filter((c) => c.method === 'POST').map((c) => c.url)).toEqual(['/api/lm/doctor/move-misplaced-models'])
+  })
+
   it('runs read-only, and the rename fix needs a danger confirm with the counts', async () => {
     fetchMock.mockImplementation(async (url: string) =>
       url.includes('resolve-filename-conflicts')

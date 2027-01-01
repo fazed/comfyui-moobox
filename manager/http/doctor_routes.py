@@ -1,4 +1,4 @@
-"""Routes: the diagnostics report, rebuilding the cache, renaming duplicate file names and the support bundle."""
+"""Routes: the diagnostics report, rebuilding the cache, renaming duplicate file names, moving misplaced models and the support bundle."""
 from __future__ import annotations
 
 import json
@@ -47,6 +47,10 @@ def register_doctor(routes: web.RouteTableDef, context) -> None:
     @posts(routes, "/lm/doctor/resolve-filename-conflicts")
     async def resolve_conflicts(request: web.Request) -> web.Response:
         return success(**await service.resolve_conflicts())
+
+    @posts(routes, "/lm/doctor/move-misplaced-models")
+    async def move_misplaced(request: web.Request) -> web.Response:
+        return success(**await service.move_misplaced())
 
     @posts(routes, "/lm/doctor/export-bundle")
     async def export_bundle(request: web.Request) -> web.Response:

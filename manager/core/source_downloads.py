@@ -211,4 +211,5 @@ class SourceDownloads:
             await asyncio.to_thread(self.detail._refresh, like, layout)
         except Exception as error:
             warning = f"Downloaded, but the metadata could not be saved: {error}"
+        final, warning = await self.sort_by_kind(library, root, final, settings, warning, {}, digest)
         raise Ending("completed", None, warning, file_path=final, bytes_downloaded=stat.st_size, total_bytes=stat.st_size, sha256=digest)

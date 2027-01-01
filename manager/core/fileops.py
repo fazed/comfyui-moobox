@@ -10,7 +10,7 @@ import threading
 import time
 from collections.abc import Callable
 
-from . import fsops
+from . import fsops, modelkind
 from .batches import KINDS, UNDO_SECONDS, Batches, read_manifest, write_manifest
 from .db import save_model
 from .detail import DetailService
@@ -485,22 +485,10 @@ class FileOps:
                 item["result"] = {"success": True, "message": "Already in the target folder.", "new": actual}
                 continue
             stem, extension = os.path.splitext(name)
-            names = listing(destination) if os.path.isdir(destination) else []
             group = companions(actual, holds=self.item_test(root))
             owned = owned_paths(actual, layout, self.item_test(root))
-            foreign_ext = [entry[len(stem) + 1:] for entry in group.foreign]
-            mirror = mirror_of(destination, layout)
-            mirror_names = listing(mirror) if mirror else []
-
-            def taken(candidate: str) -> bool:
-                return (fold(destination), fold(candidate)) in planned or self.stem_taken(destination, candidate, names, set(), foreign_ext) \
-                    or self.stem_taken(mirror, candidate, mirror_names, set())
-            new_stem, reason, status = stem, None, "ok"
-            if taken(stem):
-                status, reason = "conflict", "renamed_on_conflict"
-                digest = (row["sha256"] or "")[:4]
-                candidates = ([f"{stem}-{digest}"] + [f"{stem}-{digest}-{number}" for number in range(1, 1000)]) if digest else [f"{stem}-{number}" for number in range(1, 1000)]
-                new_stem = next(candidate for candidate in candidates if not taken(candidate))
+            new_stem = self.free_stem(destination, stem, group.foreign, row["sha256"], layout, planned)
+            status, reason = ("ok", None) if new_stem == stem else ("conflict", "renamed_on_conflict")
             planned.add((fold(destination), fold(new_stem)))
             new_path = f"{destination}/{new_stem}{extension}"
             if fsops.long_path(new_path):
@@ -522,8 +510,26 @@ class FileOps:
                 item["result"] = {"success": False, "message": str(problem), "code": problem.code, "status": problem.status}
         return results
 
-    def move_one(self, library: str, roots: list, layout: Layout, row, actual: str, new_path: str, foreign: list[str], owned: list[str], stem: str, new_stem: str, destination: str) -> None:
-        """Move a model with its foreign companions; its owned companions go to the companion directory of the new place."""
+    def free_stem(self, destination: str, stem: str, foreign: list[str], sha: str | None, layout: Layout, planned: set[tuple[str, str]] = frozenset()) -> str:
+        """The stem, or the first free `<stem>-<hash>` of it, a moved model gets in its new directory."""
+        names = listing(destination) if os.path.isdir(destination) else []
+        foreign_ext = [entry[len(stem) + 1:] for entry in foreign]
+        mirror = mirror_of(destination, layout)
+        mirror_names = listing(mirror) if mirror else []
+
+        def taken(candidate: str) -> bool:
+            return (fold(destination), fold(candidate)) in planned or self.stem_taken(destination, candidate, names, set(), foreign_ext) \
+                or self.stem_taken(mirror, candidate, mirror_names, set())
+        if not taken(stem):
+            return stem
+        digest = (sha or "")[:4]
+        candidates = ([f"{stem}-{digest}"] + [f"{stem}-{digest}-{number}" for number in range(1, 1000)]) if digest else [f"{stem}-{number}" for number in range(1, 1000)]
+        return next(candidate for candidate in candidates if not taken(candidate))
+
+    def move_one(self, library: str, roots: list, layout: Layout, row, actual: str, new_path: str, foreign: list[str], owned: list[str], stem: str, new_stem: str, destination: str,
+                 to: tuple[str, object] | None = None) -> None:
+        """Move a model with its foreign companions; its owned companions go to the companion directory of the new place. `to` is the library and root when
+        the model goes to another library."""
         directory = os.path.dirname(actual)
         os.makedirs(destination, exist_ok=True)
         place = prepare(new_path, layout) if owned else companion_dir(new_path, layout)
@@ -547,7 +553,58 @@ class FileOps:
         if old_mirror:
             remove_empty(old_mirror, mirror_root(directory, layout))
         self.refresh_sidecar(new_path, None, layout)
-        self.reread_sync(library, roots, layout, [actual], [new_path], [(actual, new_path)])
+        if to is None:
+            self.reread_sync(library, roots, layout, [actual], [new_path], [(actual, new_path)])
+            return
+        self.retype_sidecar(new_path, None if to[0] == "loras" else to[1].sub_type, layout)
+        self.reread_sync(library, roots, layout, [actual], [], [(actual, new_path)])
+        self.reread_sync(to[0], [to[1]], layout, [], [new_path])
+
+    def retype_sidecar(self, model_path: str, sub_type: str | None, layout: Layout) -> None:
+        """The sub_type of a sidecar follows its model to another library; a LoRA has none. An unreadable sidecar stays as it is."""
+        path = sidecar_source(model_path, layout)
+        try:
+            data = read_strict(path) if os.path.exists(path) else {}
+        except DetailError:
+            return
+        if data and data.get("sub_type") != sub_type:
+            new = {key: value for key, value in data.items() if key != "sub_type"}
+            atomic_write(path, dumps({**new, "sub_type": sub_type} if sub_type else new))
+
+    def relocate_plan(self, library: str, root, path: str, kind: str, settings: dict) -> tuple[object | None, str]:
+        """(the root a misplaced model belongs in, its directory there): the same folder below the root. (None, "") without such a root."""
+        home = modelkind.home_root(kind, os.path.basename(path), self.library.roots(settings), settings)
+        if home is None:
+            return None, ""
+        below = os.path.dirname(path)[len(root.path):].strip("/")
+        return home, f"{home.path}/{below}" if below else home.path
+
+    async def relocate(self, library: str, path: str, kind: str, settings: dict) -> str:
+        """Move a model to the folder of its kind in another library, with its metadata and preview; the new path. Raises DetailError."""
+        layout = self.library.layout(settings)
+        roots = self.roots_of(settings, library)
+        target = modelkind.LIBRARY_OF_KIND[kind]
+
+        def work() -> str:
+            _, root = self.validate_model(path, roots)
+            row = self.find_sync(library, path, roots, layout)
+            if row is None or not os.path.lexists(row["file_path"]):
+                raise error("not_found", "Model not found in the library.", 404)
+            actual = row["file_path"]
+            home, destination = self.relocate_plan(library, root, actual, kind, settings)
+            if home is None:
+                raise error("no_root", f"No folder for a {modelkind.KINDS[kind]} is set or switched on in Settings > Library.")
+            stem, extension = os.path.splitext(os.path.basename(actual))
+            foreign = companions(actual).foreign
+            new_stem = self.free_stem(destination, stem, foreign, row["sha256"], layout)
+            new_path = f"{destination}/{new_stem}{extension}"
+            if fsops.long_path(new_path):
+                raise error("invalid_path", "The new path is too long.")
+            self.move_one(library, roots, layout, row, actual, new_path, foreign, owned_paths(actual, layout), stem, new_stem, destination, (target, home))
+            return new_path
+        async with self.lane(library, target):
+            async with self.detail.lock(path):
+                return await asyncio.to_thread(work)
 
     async def move(self, library: str, body: dict, bulk: bool) -> dict:
         dry = body_bool(body)
