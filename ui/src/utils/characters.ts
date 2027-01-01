@@ -9,6 +9,7 @@
 import type { Character, CharacterDraftAnswer, CharacterFields, CharacterImage, CharacterOutfit, CharacterSummary } from '@/api/characters'
 import type { StackEntry, StackEntryDetail } from '@/api/stacks'
 import { t } from '@/i18n'
+import { addTag, removeTag, tagKey } from './tagText'
 import { splitWords, STACK_MAX_ENTRIES, storedEntry } from './stacks'
 
 /** Limits of the manager (manager/core/characters.py). */
@@ -19,6 +20,9 @@ export const CHARACTER_MAX_OUTFITS = 50
 export const CHARACTER_MAX_IMAGES = 50
 export const CHARACTER_MAX_IMAGE_BYTES = 50 * 1024 * 1024
 export const CHARACTER_IMAGE_ACCEPT = 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp'
+
+/** The group or slot of the tag catalog where the tag picker of a field starts, as `place_of` in manager/core/characterdraft.py divides them. */
+export const TAG_START = { face: 'appearance:hair', body: 'appearance', outfit: 'clothing' } as const
 
 /** localStorage: the order of the list and the character that was open last. */
 export const CHARACTER_SORT_KEY = 'lm-ui.characters.sort'
@@ -193,10 +197,31 @@ export interface DraftTag {
   group: string
 }
 
+/** Counts on over every draft, so a chip never gets the id of one that is gone. */
+let nextDraftId = 0
+
 export function draftTags(draft: CharacterDraftAnswer): DraftTag[] {
   const placed = (['face', 'body', 'outfit'] as const).flatMap((section) => splitWords(draft[section]).map((tag) => ({ tag, section: section as DraftSection, group: '' })))
   const left = draft.left_out.map((entry) => ({ tag: entry.tag, section: 'left' as DraftSection, group: entry.section_label }))
-  return [...placed, ...left].map((entry, id) => ({ id, ...entry }))
+  return [...placed, ...left].map((entry) => ({ id: nextDraftId++, ...entry }))
 }
 
 export const sectionText = (tags: readonly DraftTag[], section: DraftSection) => tags.filter((entry) => entry.section === section).map((entry) => entry.tag).join(', ')
+
+/** The draft without the tag in one section, or in all; a weight group keeps its other tags. */
+export function removeDraftTag(tags: readonly DraftTag[], key: string, section?: DraftSection): DraftTag[] {
+  return tags.flatMap((entry) => {
+    const tag = section && entry.section !== section ? entry.tag : removeTag(entry.tag, key)
+    return tag === entry.tag ? [entry] : tag ? [{ ...entry, tag }] : []
+  })
+}
+
+/** The draft with the tag at the end of the section. A tag that stands elsewhere moves there, with its weight when that still fits. */
+export function addDraftTag(tags: readonly DraftTag[], section: DraftSection, tag: string): DraftTag[] {
+  const key = tagKey(tag)
+  const rest = removeDraftTag(tags, key)
+  const old = tags.find((entry) => tagKey(entry.tag) === key)
+  if (!old) return [...rest, { id: nextDraftId++, tag, section, group: '' }]
+  const fits = addTag(sectionText(rest, section), old.tag).length <= CHARACTER_MAX_TEXT
+  return [...rest, { ...old, section, tag: fits ? old.tag : tag }]
+}

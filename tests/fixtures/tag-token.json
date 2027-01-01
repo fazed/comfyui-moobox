@@ -1,0 +1,27 @@
+{
+  "tokens": [
+    { "before": "1girl, long ha", "token": "long ha", "start": 7, "group": false },
+    { "before": "(solo:1.2), bl", "token": "bl", "start": 12, "group": false },
+    { "before": "1girl, ", "token": null, "group": false },
+    { "before": "solo\nlong", "token": "long", "start": 5, "group": false },
+    { "before": "<lora:abc", "token": null, "group": false },
+    { "before": "<lora:abc:1>, re", "token": "re", "start": 14, "group": false },
+    { "before": "(solo:1.", "token": null, "group": true },
+    { "before": "(@gre", "token": "@gre", "start": 1, "group": true },
+    { "before": "(long hair, blu", "token": "blu", "start": 12, "group": true },
+    { "before": "1girl, hatsune miku \\(voc", "token": "hatsune miku \\(voc", "start": 7, "group": false },
+    { "before": "miku \\(vocaloid\\), wl", "token": "wl", "start": 19, "group": false }
+  ],
+  "completions": [
+    { "after": "", "tag": "long_hair", "comma": true, "expected": "long hair, " },
+    { "after": "", "tag": "long_hair", "comma": false, "expected": "long hair" },
+    { "after": ", solo", "tag": "long_hair", "comma": true, "expected": "long hair" },
+    { "after": "  , solo", "tag": "long_hair", "comma": true, "expected": "long hair" },
+    { "after": " solo", "tag": "long_hair", "comma": true, "expected": "long hair, " },
+    { "after": "\n, solo", "tag": "long_hair", "comma": true, "expected": "long hair, " },
+    { "after": ":1.5)", "tag": "wlop", "comma": true, "expected": "wlop" },
+    { "after": ")", "tag": "wlop", "comma": true, "expected": "wlop" },
+    { "after": "", "tag": "hatsune_miku_(cosplay)", "comma": true, "expected": "hatsune miku \\(cosplay\\), " },
+    { "after": "", "tag": "^_^", "comma": true, "expected": "^_^, " }
+  ]
+}

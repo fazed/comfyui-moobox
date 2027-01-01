@@ -511,6 +511,9 @@ class Text(unittest.TestCase):
     def test_every_spelling_has_one_key(self):
         for tag in ("long hair", "Long_Hair", "(long hair:1.2)", "((long  hair))", "[long hair]", "(long_hair : 1.1)"):
             self.assertEqual(tag_key(tag), "long_hair", tag)
+        # The web app holds the same rule (ui/src/utils/tagText.ts).
+        for case in json.loads((Path(__file__).parent / "fixtures" / "tag-keys.json").read_text(encoding="utf-8")):
+            self.assertEqual(tag_key(case["text"]), case["key"], case["text"])
         self.assertEqual(tag_key(r"miku \(racing\)"), tag_key("miku_(racing)"))
         self.assertEqual([tag_key(tag) for tag in ("(:3)", ":3", "()", "ratio:1.5")], [":3", ":3", "()", "ratio:1.5"])
 
