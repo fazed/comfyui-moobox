@@ -151,6 +151,19 @@ def saved_character(value) -> dict:
             "loras": [row for row in rows("loras") if isinstance(row.get("name"), str)]}
 
 
+def snapshot_of(item: dict, outfit: str) -> dict:
+    """What the Character node saves in a workflow for a character of the library (as `characters.item_of` gives it) in an outfit, "" for none. The same as
+    `takeCharacter` in web/characterstate.js; the notes and own tags stay out, as a workflow gets shared."""
+    images = [{key: image[key] for key in ("id", "role", "outfit", "nsfw_level")} for image in item["images"]]
+    return {**{key: item[key] for key in ("id", "name", "revision")}, "outfit": outfit,
+            "cover": next(({"id": image["id"], "nsfw_level": image["nsfw_level"]} for image in images if image["id"] == item["cover"]), None),
+            **{key: item[key] for key in ("face", "body", "description", "negative")},
+            "outfits": [{key: worn[key] for key in ("id", "name", "tags", "description")} for worn in item["outfits"]],
+            "loras": [{"name": entry["current_name"] or entry["name"], "strength": entry["strength"], "clipStrength": entry["clip_strength"], "active": entry["active"],
+                       **({"selection": entry["selection"]} if entry.get("selection") else {})} for entry in item["loras"]],
+            "images": images}
+
+
 def chosen_text(character: dict) -> dict:
     """What the `character` wire carries: the name and the prompt text of a saved character in its chosen outfit, and what Character Image needs to find an image.
     An outfit it does not have counts as none."""

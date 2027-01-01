@@ -21,7 +21,7 @@ from comfy_api.latest import io
 from PIL import Image, ImageOps
 
 from .loaders import anima_expanded
-from .logic import ANIMA_SIZES, ILLUSTRIOUS_RESOLUTIONS, anima_lora_blocks, anima_lora_fit, anima_lora_size, anima_to_illustrious, chain_stack, chosen_words, family_entries, filter_words, format_tags, header_words, join_prompt, loader_words, lora_family, lora_stack_entries, lora_tag, order_anima, order_illustrious, read_categories, krea2_shift, read_state, remap_anima_lora, resolve_lora_name, sidecar_words, split_sigmas, stack_entries, stack_rows
+from .logic import ANIMA_SIZES, ILLUSTRIOUS_RESOLUTIONS, anima_lora_blocks, anima_lora_fit, anima_lora_size, anima_to_illustrious, chain_stack, chosen_words, family_entries, family_match, filter_words, format_tags, header_words, join_prompt, krea2_shift, loader_words, lora_family, lora_stack_entries, lora_tag, order_anima, order_illustrious, read_categories, read_state, remap_anima_lora, resolve_lora_name, sidecar_words, split_sigmas, stack_rows
 from .manager import active_wildcards, sidecar_of, wildcards_revision
 from .manager.core.characterfiles import ROLES, image_file
 from .manager.core.charactertext import added_negative, chosen_image, chosen_text, joined_tags, saved_character, sentences
@@ -98,6 +98,43 @@ def file_fit(name: str, model_blocks: int | None, auto_remap: bool = True) -> di
     size = anima_lora_size(blocks) if family == "Anima" else None
     info = {"family": family, "size": ANIMA_SIZES.get(size), "exact": None if size is None else max(blocks) + 1 == size, "fit": None, "applied": None, "used": None}
     return {**info, **anima_lora_fit(blocks, model_blocks, auto_remap)} if family == "Anima" and model_blocks is not None else info
+
+
+def in_family(name: str, family: str) -> bool:
+    """Whether the family filter of a loader lists this file."""
+    return family_match(file_family(name), family)
+
+
+def loader_entries(loras: str) -> list[dict]:
+    """The LoRA list in the `loras` value of a loader; a text that comes through a link can be anything."""
+    try:
+        entries = read_state(loras)
+    except ValueError:
+        entries = None
+    if not isinstance(entries, list) or not all(isinstance(entry, dict) and isinstance(entry.get("name"), str) for entry in entries):
+        raise ValueError('loras needs the JSON text of a list of LoRAs, such as [{"name": "style.safetensors", "strength": 1}].')
+    return entries
+
+
+def snapshot_entries(stack: str) -> list[dict]:
+    """The LoRA list in the `stack` value of Load LoRA Stack."""
+    try:
+        state = read_state(stack)
+    except ValueError:
+        state = None
+    if not isinstance(state, dict) or not isinstance(state.get("loras"), list):
+        raise ValueError('stack needs the JSON text of a Preset Stack: an object with a list loras.')
+    return loader_entries(state["loras"])
+
+
+def check_entries(read, value: str | None) -> str | bool:
+    """The answer of validate_inputs for a LoRA list. ComfyUI gives None for a link: what comes through it is only known, and then checked, when the node runs."""
+    if value is None:
+        return True
+    try:
+        return missing_loras(read(value))
+    except ValueError as error:
+        return str(error)
 
 
 def missing_loras(entries: list[dict]) -> str | bool:
@@ -187,12 +224,12 @@ class MooBoxLoraLoader(io.ComfyNode):
 
     @classmethod
     def validate_inputs(cls, loras, **kwargs):
-        return missing_loras(read_state(loras))
+        return check_entries(loader_entries, loras)
 
     @classmethod
     def execute(cls, model, loras, clip=None, family="Any", lora_stack=None, auto_remap=True):
         stacked = family_entries(lora_stack_entries(lora_stack), family, file_family)
-        model, clip, loaded, words, report = load_loras(model, clip, stacked + read_state(loras), auto_remap)
+        model, clip, loaded, words, report = load_loras(model, clip, stacked + loader_entries(loras), auto_remap)
         message = loader_words(words[:len(stacked)], words[len(stacked):])
         return io.NodeOutput(model, clip, message, loaded, ui={"trigger_words": [message], "anima": [report]})
 
@@ -219,12 +256,12 @@ class MooBoxLoraTriggers(io.ComfyNode):
 
     @classmethod
     def validate_inputs(cls, loras, **kwargs):
-        return missing_loras(read_state(loras))
+        return check_entries(loader_entries, loras)
 
     @classmethod
     def execute(cls, model, loras, clip=None, family="Any", default_active=False, lora_stack=None, auto_remap=True):
         stacked = family_entries(lora_stack_entries(lora_stack), family, file_family)
-        model, clip, loaded, words, report = load_loras(model, clip, stacked + read_state(loras), auto_remap)
+        model, clip, loaded, words, report = load_loras(model, clip, stacked + loader_entries(loras), auto_remap)
         message = chosen_words(words[:len(stacked)], words[len(stacked):], default_active)
         # The editor stores words read from the file on entries that came without any, so their pills show up.
         read = [[entry["name"], found] for entry, found in words[len(stacked):] if found and not entry.get("words")]
@@ -255,11 +292,11 @@ class MooBoxLoraStackLoader(io.ComfyNode):
 
     @classmethod
     def validate_inputs(cls, stack, **kwargs):
-        return missing_loras(stack_entries(stack))
+        return check_entries(snapshot_entries, stack)
 
     @classmethod
     def execute(cls, stack, model=None, clip=None, lora_stack=None, auto_remap=True):
-        entries = found_entries(stack_entries(stack))
+        entries = found_entries(snapshot_entries(stack))
         model, clip, loaded, words, report = load_loras(model, clip, entries, auto_remap)
         return io.NodeOutput(model, clip, chain_stack(lora_stack, stack_rows(entries)), loader_words(words, []), loaded, ui={"anima": [report]})
 
@@ -440,18 +477,25 @@ class MooBoxSeeds(io.ComfyNode):
             category="MooBox/Utility",
             inputs=[io.String.Input("seeds", default="[-1]", socketless=True, extra_dict={"widgetType": "MOOBOX_SEEDS"})],
             outputs=[io.Int.Output(f"seed_{i}") for i in range(1, MAX_SEEDS + 1)],
+            hidden=[io.Hidden.prompt, io.Hidden.unique_id],
         )
 
-    # The editor replaces -1 when queueing; API prompts that still hold -1 get a new random seed on every run.
+    # The editor replaces -1 when queueing; API prompts that still hold -1 get a new random seed on every run. A linked value is None here.
     @classmethod
     def fingerprint_inputs(cls, seeds):
-        return float("nan") if -1 in json.loads(seeds) else seeds
+        return float("nan") if seeds is None or -1 in json.loads(seeds) else seeds
 
     @classmethod
     def execute(cls, seeds):
-        values = [random.randrange(MAX_RANDOM) if seed == -1 else seed for seed in map(int, json.loads(seeds))]
+        values = list(map(int, json.loads(seeds)))
         if not 1 <= len(values) <= MAX_SEEDS:
             raise ValueError(f"Use 1 to {MAX_SEEDS} seeds.")
+        if -1 in values:
+            values = [random.randrange(MAX_RANDOM) if seed == -1 else seed for seed in values]
+            # Save nodes write this prompt into the picture and read the seed from it. It is the prompt of this run only, and its cache keys are already made.
+            # A node that another node created while running is not in it.
+            if cls.hidden.unique_id in cls.hidden.prompt:
+                cls.hidden.prompt[cls.hidden.unique_id]["inputs"]["seeds"] = json.dumps(values)
         return io.NodeOutput(*values, *[0] * (MAX_SEEDS - len(values)))
 
 

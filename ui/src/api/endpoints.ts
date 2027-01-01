@@ -814,8 +814,8 @@ export const workflowApi = {
 
 /** Workflows library actions (the list and the common model routes go through `createModelApi('workflows')`). */
 export const workflowLibraryApi = {
-  /** Loads the workflow into the running ComfyUI graph. */
-  open: (filePath: string) => request<{ sent: boolean }>('workflows/send-to-comfy', { method: 'POST', body: { file_path: filePath } }),
+  /** Loads the workflow into the running ComfyUI; its tab with unsaved changes is replaced only with `discard` (else HTTP 409 `unsaved_changes`). */
+  open: (filePath: string, discard = false) => request<{ sent: boolean }>('workflows/send-to-comfy', { method: 'POST', body: { file_path: filePath, discard } }),
   /** The workflow document (works in standalone mode too). */
   content: (filePath: string) => request<{ workflow: unknown }>('workflows/content', { query: { file_path: filePath } }).then((r) => r.workflow),
   /** Library workflows open in connected ComfyUI tabs. */

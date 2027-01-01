@@ -302,7 +302,19 @@ class OpenWorkflow(BridgeCase):
         event, data, sid = self.fake.sent[0]
         self.assertEqual((event, sid), (OPEN_WORKFLOW, "tab-a"))
         self.assertEqual({key: value for key, value in data.items() if key != "request_id"},
-                         {"workflow": {"nodes": []}, "format": "ui", "name": "Portrait flow", "file_path": "D:/wf/portrait.json", "sha256": "a" * 64})
+                         {"workflow": {"nodes": []}, "format": "ui", "name": "Portrait flow", "file_path": "D:/wf/portrait.json", "sha256": "a" * 64, "discard": False})
+
+    async def test_a_page_without_the_question_still_opens_a_workflow_without_a_file(self):
+        response, _ = await self.call("POST", "/api/lm/register-nodes", json={**self.report("empty", "tab-a"), "version": 1}, headers=CANVAS)
+        self.assertEqual(response.status, 200)
+        self.fake.tabs.add("tab-a")
+        self.tab_replies({"opened": True, "name": "Recipe", "missing_nodes": []})
+        answer = await self.bridge.open_workflow({"nodes": []}, "ui", "Recipe", None, None)
+        await self.settle()
+        self.assertEqual(answer["name"], "Recipe")
+        with self.assertRaises(DetailError) as raised:
+            await self.bridge.open_workflow({"nodes": []}, "ui", "Portrait flow", "D:/wf/portrait.json", "a" * 64)
+        self.assertEqual((raised.exception.code, raised.exception.status), ("old_page", 409))
 
 
 class Endpoints(BridgeCase):

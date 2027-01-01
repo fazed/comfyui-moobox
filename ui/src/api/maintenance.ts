@@ -237,3 +237,9 @@ export const systemApi = {
   otherRootsBySubtype: () =>
     request<{ roots_by_subtype: Record<string, string[]> }>('other/roots_by_subtype').then((r) => r.roots_by_subtype ?? {}),
 }
+
+export const mcpApi = {
+  /** Makes a new token and drops the previous one. The answer is the only place it is ever shown. */
+  createToken: () => request<{ token: string }>('mcp/token', { method: 'POST', body: {} }),
+  revokeToken: () => request('mcp/token/delete', { method: 'POST', body: {} }),
+}

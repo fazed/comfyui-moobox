@@ -40,7 +40,7 @@ pack_nodes = types.ModuleType("moobox_routes_pack.nodes")
 pack_nodes.TAGS_FILE = os.path.join(folder, "moobox", "tags.csv")
 pack_nodes.resolve_lora = Mock(side_effect=lambda name: f"/loras/{name}")
 pack_nodes.tag_categories = Mock(return_value={"wlop": 1, "hatsune_miku": 4})
-pack_nodes.file_family = Mock()
+pack_nodes.in_family = Mock()
 pack_nodes.file_fit = Mock()
 pack_nodes.set_free_encoders = Mock()
 pack_loaders = types.ModuleType("moobox_routes_pack.loaders")
@@ -211,7 +211,7 @@ class EmbeddedWordsTests(unittest.TestCase):
 class FamilySearchTests(unittest.TestCase):
     def setUp(self):
         families = {"anima_style.safetensors": "Anima", "sdxl_style.safetensors": "SDXL", "odd_style.safetensors": "Unknown"}
-        for item in (patch.object(paths, "get_filename_list", Mock(return_value=sorted(families)), create=True), patch.object(routes, "file_family", Mock(side_effect=families.get))):
+        for item in (patch.object(paths, "get_filename_list", Mock(return_value=sorted(families)), create=True), patch.object(routes, "in_family", Mock(side_effect=lambda name, family: families[name] == family))):
             item.start()
             self.addCleanup(item.stop)
 
@@ -221,14 +221,14 @@ class FamilySearchTests(unittest.TestCase):
     def test_any_or_absent_family_keeps_every_match_without_reading_headers(self):
         self.assertEqual(self.search(q="style")["total"], 3)
         self.assertEqual(self.search(q="style", family="Any")["total"], 3)
-        routes.file_family.assert_not_called()
+        routes.in_family.assert_not_called()
 
     def test_family_filters_and_only_reads_query_matches(self):
         self.assertEqual(self.search(q="style", family="SDXL"), {"names": ["sdxl_style.safetensors"], "total": 1})
         self.assertEqual(self.search(q="style", family="Unknown")["names"], ["odd_style.safetensors"])
-        routes.file_family.reset_mock()
+        routes.in_family.reset_mock()
         self.assertEqual(self.search(q="anima", family="SDXL")["names"], [])
-        routes.file_family.assert_called_once_with("anima_style.safetensors")
+        routes.in_family.assert_called_once_with("anima_style.safetensors", "SDXL")
 
 
 class FitRouteTests(unittest.TestCase):
@@ -272,7 +272,7 @@ class SearchPagingTests(unittest.TestCase):
         self.names = [f"style_{index:03}.safetensors" for index in range(120)] + ["other.safetensors"]
         patches = [
             patch.object(paths, "get_filename_list", Mock(return_value=self.names), create=True),
-            patch.object(routes, "file_family", Mock(side_effect=lambda name: "SDXL" if int(name[6:9]) % 2 else "Anima")),
+            patch.object(routes, "in_family", Mock(side_effect=lambda name, family: ("SDXL" if int(name[6:9]) % 2 else "Anima") == family)),
         ]
         for item in patches:
             item.start()

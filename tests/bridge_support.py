@@ -135,7 +135,7 @@ class BridgeCase(unittest.IsolatedAsyncioTestCase):
     def report(self, name, client_id=None):
         """The B2 body of a report of registry_cases.json."""
         report = REGISTRY["reports"][name]
-        body = {"client_id": client_id or report["client_id"], "workflow": report["workflow"], "nodes": [node_of(entry) for entry in report["nodes"]]}
+        body = {"client_id": client_id or report["client_id"], "workflow": report["workflow"], "nodes": [node_of(entry) for entry in report["nodes"]], "version": 2}
         if "workflow_name" in report:
             body["workflow_name"] = report["workflow_name"]
         return self.sub(body)

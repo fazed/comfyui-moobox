@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import * as icons from '../web/icons.js';
 import * as seedstate from '../web/seedstate.js';
 
-const { afterRun, savedNode, stepSeed, validSeed } = seedstate;
+const { afterRun, readSeeds, savedNode, stepSeed, validSeed } = seedstate;
 
 // Loads seeds.js with a fake api whose queuePrompt succeeds or fails, and one Seeds node with id 3.
 async function queueHarness(queue) {
@@ -79,7 +79,7 @@ async function rowsHarness() {
   await module.evaluate();
   const node = {
     outputs: [{}], size: [320, 100], setSize() {}, computeSize: () => [320, 100],
-    addOutput() { this.outputs.push({}); }, removeOutput() { this.outputs.pop(); },
+    addOutput(name) { this.outputs.push({ name }); }, removeOutput() { this.outputs.pop(); },
     addDOMWidget(name, type, element, options) {
       const item = { name, element, options };
       return Object.defineProperty(item, 'value', { get: options.getValue, set: options.setValue });
@@ -88,7 +88,7 @@ async function rowsHarness() {
   const { widget } = extension.getCustomWidgets().MOOBOX_SEEDS(node, 'seeds');
   widget.value = JSON.stringify([{ seed: 5, last: 3 }, { seed: 10, last: 8 }]);
   const click = (title) => all(widget.element).find((el) => el.title?.startsWith(title)).dispatchEvent(new Event('click'));
-  return { widget, steps, click, document, input: () => all(widget.element).find((el) => el.type === 'text') };
+  return { node, widget, steps, click, document, input: () => all(widget.element).find((el) => el.type === 'text') };
 }
 
 test('every action on the seeds is one undo step, also for all rows at once; loading is none', async () => {
@@ -115,6 +115,30 @@ test('every action on the seeds is one undo step, also for all rows at once; loa
   assert.deepEqual([steps.length, seeds().length], [6, 3]);
   click('Remove seed 1');
   assert.deepEqual([steps.length, seeds()], [7, [-1, -1]]);
+});
+
+test('a workflow in API format shows its seeds, sends them again and keeps the links to seed_2 and up', async () => {
+  const { node, widget, input } = await rowsHarness();
+  // A new node holds one seed; ComfyUI tries a link again after all values are set when its output is not there yet.
+  widget.value = '[-1]';
+  assert.deepEqual([input().value, widget.serializeValue(), node.outputs.length], [-1, '[-1]', 1]);
+  const connect = () => Boolean(node.outputs[2]);
+  assert.equal(connect(), false);
+  widget.value = '[-1,42,7]';
+  assert.equal(connect(), true);
+  assert.deepEqual(node.outputs.slice(1).map((output) => output.name), ['seed_2', 'seed_3']);
+  assert.equal(widget.serializeValue(), '[-1,42,7]');
+  assert.deepEqual(JSON.parse(widget.value), [{ seed: -1, last: null }, { seed: 42, last: null }, { seed: 7, last: null }]);
+});
+
+test('saved rows stay as they are, and what is no seed becomes a random one in its own place', () => {
+  const saved = [{ seed: 5, last: 3, mode: 'increment' }, { seed: -1, last: null }];
+  assert.deepEqual(readSeeds(JSON.stringify(saved)), saved);
+  assert.deepEqual(readSeeds('[null, "7", -5, 1.5, {}, [], 9]').map((entry) => entry.seed), [-1, -1, -1, -1, -1, -1, 9]);
+  assert.deepEqual(readSeeds([{ seed: 4, last: 'x', mode: 'sideways' }]), [{ seed: 4, last: null, mode: 'fixed' }]);
+  for (const junk of ['', 'no json', 'null', '{}', '[]', undefined, 5]) assert.deepEqual(readSeeds(junk), [{ seed: -1, last: null }]);
+  assert.equal(readSeeds(JSON.stringify(Array(20).fill(1))).length, 16);
+  assert.ok(readSeeds('[18000000000000000000]')[0].seed > 2 ** 53, 'a big seed of another program is not replaced');
 });
 
 test('after a run a seed follows its mode, and -1 stays random', () => {

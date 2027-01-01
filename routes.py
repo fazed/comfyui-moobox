@@ -24,7 +24,7 @@ from .manager.comfy import install_in_comfy
 from .manager.core.netfetch import MAX_REDIRECTS, check_addresses
 from .manager.core.sidecar import DetailError
 from .manager.http.guard import guard_write
-from .nodes import TAGS_FILE, file_family, file_fit, resolve_lora, set_free_encoders, tag_categories
+from .nodes import TAGS_FILE, file_fit, in_family, resolve_lora, set_free_encoders, tag_categories
 
 install_jobs(PromptServer.instance)
 install_in_comfy()
@@ -53,7 +53,7 @@ FIT_ORDER = {"same": 0, "remap": 1, "partial": 2}
 def search_names(query: list[str], family: str, model_blocks: int | None) -> list[str]:
     names = [name for name in folder_paths.get_filename_list("loras") if all(word in name.casefold() for word in query)]
     if family != "Any":
-        names = [name for name in names if file_family(name) == family]
+        names = [name for name in names if in_family(name, family)]
     if model_blocks is not None:
         names.sort(key=lambda name: FIT_ORDER.get(file_fit(name, model_blocks)["fit"], 3))
     return names

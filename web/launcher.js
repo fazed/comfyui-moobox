@@ -1,6 +1,5 @@
 import { app } from "../../scripts/app.js";
-import { api } from "../../scripts/api.js";
-import { managerAvailable } from "./bridge.js";
+import { managerAvailable, onWorkflowOpening } from "./bridge.js";
 import { closeOverlay, embedLink, embedUrl, mountPanel, overlayAt, panelAt, toggleOverlay } from "./embedpanel.js";
 import { BUTTON_MODES, REOPEN_MODES, buttonMode, toggleMenu } from "./launchermenu.js";
 import { managerAppUrl } from "./modernui.js";
@@ -11,7 +10,6 @@ const OPTIONS = "MooBox LM: more ways to open";
 const TAB = "moobox-lm";
 const BUTTON_SETTING = "MooBox.Manager.Button";
 const REOPEN_SETTING = "MooBox.Manager.Reopen";
-const OPEN_WORKFLOW = "moobox_lm.open_workflow";
 
 // Whether MooBox LM stays as it was left when its panel or overlay closes; the other value starts it anew every time.
 const keepApp = () => app.ui.settings.getSettingValue(REOPEN_SETTING) !== REOPEN_MODES[1];
@@ -19,12 +17,14 @@ const frameUrl = () => embedUrl(import.meta.url, !keepApp());
 
 const openTab = () => window.open(managerAppUrl(import.meta.url), "_blank", "noopener");
 
-// A workflow the manager opens in this tab lands on the canvas behind the overlay, so the overlay makes way for it. The
-// listener exists only while the overlay is open.
-const overlayClosed = () => api.removeEventListener(OPEN_WORKFLOW, closeOverlay);
+// A workflow the manager opens in this tab lands on the canvas behind the overlay, so the overlay makes way for it; it stays
+// for the question whether unsaved changes may be discarded. The listener exists only while the overlay is open.
+let stopListening = null;
+const makeWay = () => { stopListening = onWorkflowOpening(closeOverlay); };
+const overlayClosed = () => stopListening?.();
 
 function toggleOverlayHere() {
-  if (toggleOverlay(frameUrl(), keepApp(), overlayClosed)) api.addEventListener(OPEN_WORKFLOW, closeOverlay);
+  if (toggleOverlay(frameUrl(), keepApp(), overlayClosed)) makeWay();
 }
 
 // The sidebar panel sits behind an open overlay, so the overlay closes first.
@@ -49,7 +49,7 @@ export function openManagerLink(href) {
   if (mode === "New tab") window.open(href, "_blank", "noopener");
   else if (mode === "Sidebar") {
     if (!panelAt(embedLink(href), frameUrl(), keepApp())) app.extensionManager.sidebarTab?.toggleSidebarTab?.(TAB);
-  } else if (overlayAt(embedLink(href), frameUrl(), keepApp(), overlayClosed)) api.addEventListener(OPEN_WORKFLOW, closeOverlay);
+  } else if (overlayAt(embedLink(href), frameUrl(), keepApp(), overlayClosed)) makeWay();
 }
 
 // An anchor to MooBox LM keeps its href for a middle, Ctrl, Cmd or Shift click and its menu; a plain click follows the

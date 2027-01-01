@@ -6,6 +6,7 @@ the provider are `<library>:<relative path>`; no result carries an absolute path
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from collections.abc import Callable
@@ -113,18 +114,32 @@ def definitions() -> list[dict]:
 def check_value(name: str, schema: dict, value) -> None:
     kind = schema["type"]
     valid = {"string": isinstance(value, str), "boolean": isinstance(value, bool), "array": isinstance(value, list),
-             "integer": isinstance(value, int) and not isinstance(value, bool)}[kind]
+             "integer": isinstance(value, int) and not isinstance(value, bool), "object": isinstance(value, dict),
+             "number": isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)}[kind]
     if not valid:
         raise ToolError(f"{name} must be of type {kind}.")
     if "enum" in schema and value not in schema["enum"]:
         raise ToolError(f"{name} must be one of: {', '.join(schema['enum'])}.")
-    if kind == "integer" and not schema.get("minimum", value) <= value <= schema.get("maximum", value):
+    if kind in ("integer", "number") and not schema.get("minimum", value) <= value <= schema.get("maximum", value):
         raise ToolError(f"{name} is out of range.")
     if kind == "array":
         if not schema.get("minItems", 0) <= len(value) <= schema.get("maxItems", len(value)):
             raise ToolError(f"{name} must hold {schema.get('minItems', 0)} to {schema.get('maxItems')} entries.")
         for item in value:
             check_value(name, schema["items"], item)
+    if kind == "object" and "properties" in schema:
+        check_object(value, schema["properties"], schema.get("required", ()), f" in {name}")
+
+
+def check_object(value: dict, properties: dict, required, where: str = "") -> None:
+    unknown = [key for key in value if key not in properties]
+    if unknown:
+        raise ToolError(f"Unknown arguments{where}: {', '.join(unknown)}.")
+    missing = [key for key in required if key not in value]
+    if missing:
+        raise ToolError(f"Missing arguments{where}: {', '.join(missing)}.")
+    for key, item in value.items():
+        check_value(key, properties[key], item)
 
 
 def check_arguments(tool: Tool, raw) -> dict:
@@ -136,14 +151,7 @@ def check_arguments(tool: Tool, raw) -> dict:
             raise ToolError("The arguments are not valid JSON.") from None
     if not isinstance(raw, dict):
         raise ToolError("The arguments must be a JSON object.")
-    unknown = [key for key in raw if key not in tool.properties]
-    if unknown:
-        raise ToolError(f"Unknown arguments: {', '.join(unknown)}.")
-    missing = [key for key in tool.required if key not in raw]
-    if missing:
-        raise ToolError(f"Missing arguments: {', '.join(missing)}.")
-    for key, value in raw.items():
-        check_value(key, tool.properties[key], value)
+    check_object(raw, tool.properties, tool.required)
     return raw
 
 
@@ -343,8 +351,11 @@ class Tools:
         return Outcome({"queued": len(queue["queue"]), "queue": rows, "history": finished}, f"{plural(len(queue['queue']), 'queued download')}, {len(finished)} finished")
 
     async def read_list_updates(self, args: dict) -> Outcome:
+        return await self.found_updates(UPDATE_LIBRARIES)
+
+    async def found_updates(self, libraries: tuple[str, ...]) -> Outcome:
         found = []
-        for library in UPDATE_LIBRARIES:
+        for library in libraries:
             answer = await self.updates.overview(library)
             for group in answer["groups"]:
                 found.append({"library": library, "model_id": group["modelId"], "model_name": group["modelName"], "tier": group["tier"], "ignored": group["isIgnored"],

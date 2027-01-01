@@ -40,8 +40,8 @@ APP = "moobox-lm"
 MANIFEST_VERSION = 2
 STATE_TABLES = ("hashes", "usage", "usage_days", "usage_runs", "dl_history", "dl_versions", "ignored_models", "ignored_versions", "update_flags",
                 "oplog", "recipe_opened", "wc_activation", "lora_stacks", "kv", "tag_notes")
-# The sidecar files stay where the current mode put them.
-KEPT_SETTINGS = ("sidecar_storage_mode", "sidecar_storage_path")
+# The sidecar files stay where the current mode put them, and a revoked MCP token stays revoked.
+KEPT_SETTINGS = ("sidecar_storage_mode", "sidecar_storage_path", "mcp_token_hash")
 # A folder of the machine that made the backup is taken over only when it is here too.
 FOLDER_SETTINGS = ("recipes_path", "characters_path")
 FILE_NAME = re.compile(r"^moobox-lm-backup-\d{8}-\d{6}-(auto|manual|pre-restore)\.zip$")
@@ -231,7 +231,7 @@ def read_backup(path: str, staging: str) -> Backup:
 
 
 def merged_settings(backup: dict, current: dict) -> dict:
-    """5.3 step 3: the backup's valid keys; an invalid one keeps its current value, an unknown one is dropped; the sidecar keys stay.
+    """5.3 step 3: the backup's valid keys; an invalid one keeps its current value, an unknown one is dropped; KEPT_SETTINGS stay.
     The folders of the recipes and characters stay too unless the backup names one that exists here."""
     values: dict = {}
     for key, value in backup.items():

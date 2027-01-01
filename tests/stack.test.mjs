@@ -279,7 +279,7 @@ test('the snapshot carries the word choices and the node counts the words they s
 });
 
 test('stack state helpers', () => {
-  assert.deepEqual(stackstate.readStack('{"id":5,"loras":[{"name":"a"},null,{"x":1}]}'), { id: '', name: '', revision: 0, loras: [{ name: 'a' }] });
+  assert.deepEqual(stackstate.readStack('{"id":5,"loras":[{"name":"a"},null,{"x":1}]}'), { id: '', name: '', revision: 0, loras: [{ name: 'a', strength: 1, clipStrength: 1, active: true }] });
   assert.deepEqual(stackstate.readStack('[]'), stackstate.EMPTY_STACK);
   const status = stackstate.libraryStatus(SNAPSHOT, detail(2).stack);
   assert.equal(status.changed, false);
@@ -289,6 +289,17 @@ test('stack state helpers', () => {
   assert.equal(stackstate.strengthText({ strength: 1 }), '1');
   assert.equal(stackstate.strengthText({ strength: 0.8, clipStrength: 0.5 }), '0.8 / 0.5');
   assert.deepEqual(stackstate.stackRows([{ id: 'x', name: 'One', count: 1, missing: 0 }]), [{ id: 'x', name: 'One', missing: 0, detail: '1 LoRA' }]);
+});
+
+test('a stack in API format shows and sends its LoRAs with only a name and strength, and counts the words of a group without items', async () => {
+  const { widget } = await harness(async () => { throw new Error('no requests expected'); });
+  const selection = { groups: [{ text: 'pen lines, hatching', active: false }, { text: 'mono' }] };
+  widget.value = JSON.stringify({ loras: [{ name: 'ink.safetensors', strength: 0.8 }, { name: 'film.safetensors', strength: 'much', selection }] });
+  assert.ok(texts(widget.element).includes('0.8') && texts(widget.element).includes('2 words off'));
+  assert.ok(!texts(widget.element).some((text) => /undefined|null|NaN/.test(text)));
+  const sent = JSON.parse(widget.serializeValue());
+  assert.deepEqual(sent.loras.map((entry) => [entry.strength, entry.clipStrength, entry.active]), [[0.8, 0.8, true], [1, 1, true]]);
+  widget.onRemove();
 });
 
 test('a LoRA the library misses is not marked when ComfyUI finds its file in another folder', async () => {

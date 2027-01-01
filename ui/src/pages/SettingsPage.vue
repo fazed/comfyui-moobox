@@ -26,6 +26,7 @@ import ThemeOptions from '@/components/ThemeOptions.vue'
 import AboutPanel from '@/components/settings/AboutPanel.vue'
 import BackupsPanel from '@/components/settings/BackupsPanel.vue'
 import ExampleImagesPanel from '@/components/settings/ExampleImagesPanel.vue'
+import McpServerPanel from '@/components/settings/McpServerPanel.vue'
 import MetadataArchivePanel from '@/components/settings/MetadataArchivePanel.vue'
 import PriorityTagsHelp from '@/components/settings/PriorityTagsHelp.vue'
 import SettingsField from '@/components/settings/SettingsField.vue'
@@ -602,6 +603,7 @@ const savedArchiveUrl = computed(() => String(server.value?.metadata_archive_url
                 </template>
                 <ExampleImagesPanel v-else-if="panel === 'exampleImagesDownload'" :saved-path="savedExamplePath" :optimize="savedOptimize" />
                 <MetadataArchivePanel v-else-if="panel === 'metadataArchive'" :saved-url="savedArchiveUrl" @changed="form.reloadKeeping(changed)" />
+                <McpServerPanel v-else-if="panel === 'mcpServer'" :enabled="server?.mcp_enabled === true" :has-token="server?.mcp_token_hash_set === true" @changed="form.reloadKeeping(changed)" />
                 <BackupsPanel v-else-if="panel === 'backups'" @restored="form.reloadKeeping([])" />
                 <SidecarStoragePanel v-else-if="panel === 'sidecarStorage'" />
                 <AboutPanel v-else-if="panel === 'about'" />

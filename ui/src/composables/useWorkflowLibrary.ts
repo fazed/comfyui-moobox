@@ -65,11 +65,15 @@ export function useWorkflowLibrary(onChanged: () => void) {
   const failure = (messages: Record<string, MessageKey>, fallback: MessageKey, error: unknown) =>
     t(messages[workflowFailureKind(error)] ?? fallback, { message: (error as Error).message })
 
-  async function open(item: ModelItem): Promise<void> {
+  async function open(item: ModelItem, discard = false): Promise<void> {
     try {
-      await workflowLibraryApi.open(item.file_path)
+      await workflowLibraryApi.open(item.file_path, discard)
       toasts.success(t('workflows.open.done'))
     } catch (error) {
+      if (!discard && workflowFailureKind(error) === 'unsaved_changes') {
+        const agreed = await confirm({ title: t('workflows.open.discardTitle'), message: t('workflows.open.discardMessage', { name: item.model_name }), confirmLabel: t('workflows.open.discardConfirm'), danger: true })
+        return agreed ? open(item, true) : undefined
+      }
       toasts.error(failure(OPEN_FAILURES, 'workflows.open.failed', error))
     }
   }

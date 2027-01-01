@@ -129,6 +129,9 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] A recipe: **Send workflow** opens the embedded workflow as a **new tab** and does not replace the one you were working in.
 - [ ] Workflows library: **Open in ComfyUI** opens a saved workflow in a new tab; edit it in ComfyUI, then **Update from ComfyUI** in the library: the file on
       disk changes, the card shows the new node count. Reload the workflow in ComfyUI: it is still linked (no stray data in the saved file).
+- [ ] Workflows library, a file that is already open in ComfyUI, from the overlay, the sidebar panel and a browser tab: without edits its tab is used again. With an edit,
+      also in a tab that is not active, MooBox LM asks; Cancel changes nothing, **Discard changes and open** loads the file in that tab. The overlay stays open for the question.
+- [ ] Workflows library, a file with the name of your own open or saved ComfyUI workflow: it opens as "name (2)", and **Update from ComfyUI** writes to the library file.
 - [ ] Undo (Ctrl+Z) after a send undoes the send.
 
 ## 4. Mark as menu
