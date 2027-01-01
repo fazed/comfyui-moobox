@@ -150,7 +150,7 @@ The web app is served from the committed `ui/dist`; if it is missing, MooBox LM 
 
 ```bash
 python -m unittest discover -s tests -p "test_*.py"
-node --experimental-vm-modules --test tests/*.test.mjs
+bun test ./tests/
 ```
 
 For a quick run, `python tests/run_parallel.py` starts one process per test module, several at a
@@ -170,7 +170,7 @@ end in `_load` time themselves against a limit, run alone at the end and get one
 The tests that load the real ComfyUI API look for ComfyUI above the pack, also from a git worktree;
 set `COMFYUI_ROOT` to point elsewhere.
 
-Without Node.js, `bun test ./tests/` runs the same JavaScript tests. The Python tests need an
+The JavaScript tests run with [bun](https://bun.sh). The Python tests need an
 interpreter with `aiohttp`, such as ComfyUI's own (for example `.venv\Scripts\python.exe`).
 
 The tables of pages, nodes and environment variables in this README come from the code. After adding, removing or renaming a

@@ -30,7 +30,7 @@ From this folder, after every behavior change:
 
 ```bash
 python -m unittest discover -s tests -p "test_*.py"
-node --experimental-vm-modules --test tests/*.test.mjs
+bun test ./tests/
 ```
 
 `python tests/run_parallel.py` runs the Python tests one module per process, several at a time (`-j N`; default half the CPUs so the machine stays usable, all up to 8 when `CI` is set), in about a third of the time. While working, two shorter runs help:
@@ -55,7 +55,7 @@ Lessons from tests that failed only under load (they passed alone and failed on 
 - A refused loopback connection costs about 2 s on Windows. A test about refusals patches `loop.sock_connect` for the port of the closed server and refuses at once.
 - The default `-j` is half the CPUs, so the machine stays usable; use `--changed` or `--smoke` while working and the full run before a merge. If a module still fails, run it alone before you blame the code; a failure that only shows under load is a race in the test or the code, not noise to retry.
 
-`bun test ./tests/` is an alternative for the JavaScript tests. Run the Python tests with an
+All JavaScript and TypeScript runs with [bun](https://bun.sh), not Node.js. Run the Python tests with an
 interpreter that has `aiohttp`, such as ComfyUI's own `.venv`.
 
 ## Adding a node
@@ -144,7 +144,7 @@ These come from bugs we already had. Check them before you start and again befor
 
 **Tests**
 - Put pure logic in `logic.py` or a `*state.js` module so it runs without ComfyUI, and test the behaviour you changed, including the failing case.
-- Python tests need an interpreter with `aiohttp` (ComfyUI's `.venv`); JavaScript tests run with `bun test ./tests/` when Node.js is not installed.
+- Python tests need an interpreter with `aiohttp` (ComfyUI's `.venv`); JavaScript tests run with `bun test ./tests/`.
 - Test both Nodes 2.0 and the classic view, and the light theme, or write down that you did not.
 - Run the Python tests in one process too (`unittest discover`), not only with `tests/run_parallel.py`: there the test modules share `sys.path` and `sys.modules`, so a module that passes alone can break another one. A new module that loads the real ComfyUI at import made `import nodes` find the pack's own `nodes.py` (`add_comfy_to_path` in `tests/comfy_support.py`).
 

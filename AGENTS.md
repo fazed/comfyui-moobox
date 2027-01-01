@@ -19,5 +19,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout of this pack and how to ad
 - Append new widgets at the end, never reorder `widgets_values`, and ship the conversion in `migrate_workflow.py` with any change that alters what saved values mean.
 - Do side effects such as advancing seeds only after ComfyUI accepted the prompt.
 - Read the lessons in CONTRIBUTING.md before writing a node, and test every change yourself in both Nodes 2.0 and the classic view, or state what you could not test.
+- Use bun for all JavaScript and TypeScript: tests, builds, scripts and installs, never `node`, `npm` or `npx`. Run the tools of `ui/` through its package scripts, or with `bun --bun <tool>`; a plain `bun run` or `bunx` of a tool whose first line names `node` starts Node.js when that is installed.
 - Run the Python and JavaScript tests documented in README.md after behavior changes.
 - Do not migrate or overwrite user workflows automatically; the converter writes new files.
