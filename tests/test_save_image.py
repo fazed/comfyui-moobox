@@ -257,27 +257,20 @@ class GraphTests(unittest.TestCase):
         self.assertEqual((extract(prompt)["seed"], extract(prompt)["prompt"], extract(prompt)["checkpoint"]), (1, "1girl, smile", ("sdxl/base.safetensors", "checkpoints")))
 
 
-class CharacterTests(unittest.TestCase):
-    """What the metadata says about a Character node is what the nodes output."""
-    categories = {"wlop": 1, "long_hair": 0, "blue_eyes": 0, "robe": 0}
-    loras = [{"name": "mage.safetensors", "strength": 0.7, "clipStrength": 0.5, "active": True}, {"name": "off.safetensors", "active": False}]
-    saved = json.dumps({"name": "Mira Vale", "outfit": "0a", "face": "long hair, (blue eyes:1.2)", "body": "tail", "description": "A tall mage.", "negative": "hat, blurry",
-                        "outfits": [{"id": "0a", "tags": "robe", "description": "She wears a robe."}], "loras": loras})
+class NodeRuns:
+    """Runs the nodes of a prompt, to compare their outputs with what the metadata says."""
+    categories = {}
+    files = ["mage.safetensors", "style.safetensors"]
+    words = {}
+    families = {}
 
     @classmethod
     def setUpClass(cls):
         # Skips without torch. The stand-ins of that module let the nodes run without ComfyUI.
         cls.support = importlib.import_module("test_nodes")
 
-    def nodes(self, **extra):
-        # Character -> LoRA Loader -> Anima Prompt -> Prompt Encode -> KSampler.
-        return graph(**{
-            "20": {"class_type": "MooBoxCharacter", "inputs": {"character_data": self.saved}},
-            "2": {"class_type": "MooBoxLoraLoader", "inputs": {"model": ["1", 0], "clip": ["1", 1], "lora_stack": ["20", 1],
-                                                               "loras": json.dumps([{"name": "style.safetensors", "strength": 0.8, "words": ["trig", "Long_Hair", "wlop"]}])}},
-            "11": {"class_type": "MooBoxAnimaPrompt", "inputs": {"natural_text": "She waits, smiling.", "tags": "1girl, (tail, smile:1.1), blue_eyes", "trigger_words": ["2", 2], "character": ["20", 0]}},
-            "5": {"class_type": "MooBoxPromptEncode", "inputs": {"clip": ["4", 0], "text": ["11", 0], "negative_mode": "text", "negative_text": "lowres, (blurry:1.3)", "character": ["20", 0]}},
-            **extra})
+    def family(self, name):
+        return self.families.get(name, "Unknown")
 
     def run_node(self, prompt, node_id, done):
         """The outputs of a node of the prompt, run with those of the nodes it links to."""
@@ -294,9 +287,28 @@ class CharacterTests(unittest.TestCase):
         support.native.ConditioningZeroOut = support.Mock()
         support.native.ConditioningZeroOut.return_value.zero_out = lambda conditioning: ("",)
         support.native.LoraLoader.return_value.load_lora = support.Mock(return_value=(support.PATCHED, "clip"))
-        with patch.object(support.pack, "tag_categories", return_value=self.categories), patch.object(support.pack, "file_words", return_value=[]), \
-                patch.object(support.paths, "get_filename_list", return_value=["mage.safetensors", "style.safetensors"]):
+        with patch.object(support.pack, "tag_categories", return_value=self.categories), patch.object(support.pack, "file_words", side_effect=lambda path: self.words.get(path, [])), \
+                patch.object(support.pack, "file_family", side_effect=self.family), patch.object(support.paths, "get_filename_list", return_value=self.files), \
+                patch.object(support.paths, "get_full_path_or_raise", side_effect=lambda folder, name: name):
             return self.run_node(prompt, node_id, {"1": (support.MODEL, "clip"), "4": ("clip",)})
+
+
+class CharacterTests(NodeRuns, unittest.TestCase):
+    """What the metadata says about a Character node is what the nodes output."""
+    categories = {"wlop": 1, "long_hair": 0, "blue_eyes": 0, "robe": 0}
+    loras = [{"name": "mage.safetensors", "strength": 0.7, "clipStrength": 0.5, "active": True}, {"name": "off.safetensors", "active": False}]
+    saved = json.dumps({"name": "Mira Vale", "outfit": "0a", "face": "long hair, (blue eyes:1.2)", "body": "tail", "description": "A tall mage.", "negative": "hat, blurry",
+                        "outfits": [{"id": "0a", "tags": "robe", "description": "She wears a robe."}], "loras": loras})
+
+    def nodes(self, **extra):
+        # Character -> LoRA Loader -> Anima Prompt -> Prompt Encode -> KSampler.
+        return graph(**{
+            "20": {"class_type": "MooBoxCharacter", "inputs": {"character_data": self.saved}},
+            "2": {"class_type": "MooBoxLoraLoader", "inputs": {"model": ["1", 0], "clip": ["1", 1], "lora_stack": ["20", 1],
+                                                               "loras": json.dumps([{"name": "style.safetensors", "strength": 0.8, "words": ["trig", "Long_Hair", "wlop"]}])}},
+            "11": {"class_type": "MooBoxAnimaPrompt", "inputs": {"natural_text": "She waits, smiling.", "tags": "1girl, (tail, smile:1.1), blue_eyes", "trigger_words": ["2", 2], "character": ["20", 0]}},
+            "5": {"class_type": "MooBoxPromptEncode", "inputs": {"clip": ["4", 0], "text": ["11", 0], "negative_mode": "text", "negative_text": "lowres, (blurry:1.3)", "character": ["20", 0]}},
+            **extra})
 
     def test_the_chain_gives_what_the_nodes_output(self):
         prompt = self.nodes()
@@ -344,6 +356,75 @@ class CharacterTests(unittest.TestCase):
         prompt = self.nodes(**{"20": {"class_type": "SomeOtherNode", "inputs": {}}})
         prompt["7"]["inputs"]["negative"] = ["5", 1]
         self.assertFalse({"prompt", "negative_prompt"} & set(extract(prompt)))
+
+
+class LoraWordTests(NodeRuns, unittest.TestCase):
+    """The trigger words and LoRAs in the metadata are those of the run, also where only the files hold them."""
+    files = ["sub/first.safetensors", "mage.safetensors", "own.safetensors", "plain.safetensors"]
+    words = {"sub/first.safetensors": ["f1", "f2, f3", "shared"], "mage.safetensors": ["m1", "m2"], "own.safetensors": ["o1", "shared", "o2"], "plain.safetensors": ["not used"]}
+    families = {"sub/first.safetensors": "SDXL", "mage.safetensors": "Anima", "own.safetensors": "SDXL"}
+
+    @staticmethod
+    def chosen(text, active=True, *off):
+        return {"groups": [{"text": text, "active": active, "strength": 1.2, "items": [{"text": word, "active": False} for word in off]}]}
+
+    def prompt(self, loader="MooBoxLoraLoader", text=("2", 2), **inputs):
+        # Load LoRA Stack -> Character -> loader with a list of its own. The stack names its file as another system saved it.
+        first = [{"name": "Win\\first.safetensors", "strength": 0.4, "selection": self.chosen("f2, f3", True, "f2")}, {"name": "off.safetensors", "active": False}]
+        mage = [{"name": "mage.safetensors", "strength": 0.7, "selection": self.chosen("m1", False)}]
+        own = [{"name": "own.safetensors", "strength": 0.9, "selection": self.chosen("o2")}, {"name": "plain", "words": ["p1", "m2"]}, {"name": "off.safetensors", "active": False, "words": ["off"]}]
+        return graph(**{
+            "21": {"class_type": "MooBoxLoraStackLoader", "inputs": {"stack": json.dumps({"loras": first})}},
+            "20": {"class_type": "MooBoxCharacter", "inputs": {"character_data": json.dumps({"name": "Mira Vale", "loras": mage}), "lora_stack": ["21", 2]}},
+            "2": {"class_type": loader, "inputs": {"model": ["1", 0], "clip": ["1", 1], "lora_stack": ["20", 1], "loras": json.dumps(own), **inputs}},
+            "5": {"class_type": "MooBoxPromptEncode", "inputs": {"clip": ["4", 0], "text": "1girl", "trigger_words": list(text), "negative_mode": "zero out", "negative_text": ""}}})
+
+    def read(self, prompt):
+        def name_of(name):
+            return self.support.pack.resolve_lora_name(name, self.files)
+        files = types.SimpleNamespace(words=lambda name: self.words.get(name_of(name), []), family=lambda name: self.family(name_of(name)))
+        return meta.extract_generation(prompt, "9", {}, files)
+
+    def check(self, prompt, expected):
+        self.assertEqual(self.outputs(prompt, "5")[2], expected)
+        self.assertEqual(self.read(prompt)["prompt"], expected)
+
+    def loras(self, prompt):
+        return [(name.replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".safetensors"), strength) for name, strength in self.read(prompt)["loras"][:-1]]
+
+    def test_the_loader_gives_the_words_of_the_stack_and_of_the_files(self):
+        prompt = self.prompt()
+        self.check(prompt, "1girl, f1,, (f3:1.2),, shared,, m2,, o1,, o2,, p1")
+        self.assertEqual(self.loras(prompt), [("first", 0.4), ("mage", 0.7), ("own", 0.9), ("plain", 1)])
+
+    def test_the_loader_with_triggers_follows_both_word_choices(self):
+        self.check(self.prompt("MooBoxLoraTriggers", default_active=False), "1girl, f1, (f3:1.2), shared, m2, (o2:1.2)")
+        self.check(self.prompt("MooBoxLoraTriggers", default_active=True), "1girl, f1, (f3:1.2), shared, m2, o1, shared, (o2:1.2), p1, m2")
+
+    def test_a_loader_with_a_family_leaves_the_others_of_the_stack_out(self):
+        for loader, words in (("MooBoxLoraLoader", "1girl, m2,, o1,, shared,, o2,, p1"), ("MooBoxLoraTriggers", "1girl, m2, o1, shared, (o2:1.2), p1, m2")):
+            prompt = self.prompt(loader, family="Anima", **({"default_active": True} if loader == "MooBoxLoraTriggers" else {}))
+            self.check(prompt, words)
+            self.assertEqual(self.loras(prompt), [("mage", 0.7), ("own", 0.9), ("plain", 1)])
+            self.assertIn("<lora:mage:0.7> <lora:own:0.9> <lora:plain:1>", self.outputs(prompt, "2")[3])
+
+    def test_the_words_of_load_lora_stack(self):
+        self.check(self.prompt(text=("21", 3)), "1girl, f1,, (f3:1.2),, shared")
+
+    def test_without_the_files_the_saved_words_and_all_loras_stay(self):
+        prompt = self.prompt(family="Anima")
+        self.assertEqual(extract(prompt)["prompt"], "1girl, p1,, m2")
+        self.assertEqual(len(extract(prompt)["loras"]), 5)
+        prompt["5"]["inputs"]["trigger_words"] = ["21", 3]
+        self.assertEqual(extract(prompt)["prompt"], "1girl")
+
+    def test_rows_of_an_unknown_node_and_a_loop_add_nothing(self):
+        prompt = self.prompt()
+        prompt["21"]["class_type"] = "SomeStackNode"
+        self.assertEqual(self.read(prompt)["prompt"], "1girl, m2,, o1,, shared,, o2,, p1")
+        self.assertEqual(self.loras(prompt), [("mage", 0.7), ("own", 0.9), ("plain", 1)])
+        prompt["20"]["inputs"]["lora_stack"] = ["20", 1]
+        self.assertEqual(self.loras(prompt), [("mage", 0.7), ("own", 0.9), ("plain", 1)])
 
 
 class TextTests(unittest.TestCase):
@@ -504,7 +585,7 @@ class SaveNodeTests(unittest.TestCase):
             if importlib.util.find_spec(name) is None:
                 raise unittest.SkipTest(f"{name} is not installed (run inside ComfyUI)")
         stub = types.ModuleType("moobox_save_pack.nodes")
-        stub.tag_categories = lambda: {}
+        stub.tag_categories, stub.file_words, stub.file_family, stub.resolve_lora = lambda: {}, lambda path: [], lambda name: "Unknown", lambda name: name
         sys.modules["moobox_save_pack.nodes"] = stub
         cls.save = importlib.import_module("moobox_save_pack.save_image")
         cls.paths = importlib.import_module("folder_paths")
@@ -556,6 +637,27 @@ class SaveNodeTests(unittest.TestCase):
         with patch.object(self.paths, "get_filename_list", lambda folder: files), patch.object(self.paths, "get_full_path", lambda folder, name: name if name in files else None):
             for name, file in (("b\\dup.safetensors", "b/dup.safetensors"), ("Win\\one.safetensors", "Here/one.safetensors"), ("one", "Here/one.ckpt"), ("gone", None)):
                 self.assertEqual(self.save.find_model("checkpoints", name), file, name)
+
+    def test_words_and_families_come_from_the_lora_files(self):
+        prompt = self.save.MooBoxSaveImage.hidden.prompt
+        stack = {"loras": [{"name": "Win\\eyes.safetensors", "strength": 0.4}, {"name": "base.safetensors"}, {"name": "gone.safetensors"}]}
+        prompt["20"] = {"class_type": "MooBoxLoraStackLoader", "inputs": {"stack": json.dumps(stack)}}
+        prompt["2"] = {"class_type": "MooBoxLoraLoader", "inputs": {"model": ["1", 0], "clip": ["1", 1], "family": "Anima", "lora_stack": ["20", 2], "loras": '[{"name": "style"}]'}}
+        prompt["5"] = {"class_type": "MooBoxPromptEncode", "inputs": {"clip": ["4", 0], "text": ["2", 2], "trigger_words": ["2", 2], "negative_mode": "zero out"}}
+        read = []
+
+        def words(path):
+            read.append(os.path.relpath(path, self.models).replace(os.sep, "/"))
+            if read[-1].startswith("style"):
+                raise AttributeError("a damaged metadata file")
+            return ["blue", "red"]
+
+        families = {"detail/eyes.safetensors": "Anima", "base.safetensors": "SDXL"}
+        with patch.object(self.save, "file_words", words), patch.object(self.save, "file_family", families.__getitem__), \
+                patch.object(self.save, "resolve_lora", lambda name: os.path.join(self.models, self.save.resolve_lora_name(name, self.paths.get_filename_list("loras")))):
+            parameters = self.run_node(add_loras_to_prompt=True).result[1]
+        self.assertTrue(parameters.startswith("blue,, red, blue,, red\n<lora:eyes:0.4> <lora:gone:1> <lora:style:1> <lora:eyes:0.5>\n"), parameters)
+        self.assertEqual(read.count("detail/eyes.safetensors"), 1)
 
     def test_png_carries_parameters_recipe_prompt_and_workflow(self):
         output = self.run_node()

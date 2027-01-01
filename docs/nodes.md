@@ -202,7 +202,8 @@ overview and the table of inputs and outputs.
   KSamplerAdvanced, SamplerCustom, SamplerCustomAdvanced, an enabled Img2Img Pass or Upscale Refine with `refine` on; the highest denoise wins, so hires and
   detailer passes do not replace it), the prompt texts, clip skip, the LoRA loaders (core, MooBox,
   other common loader and stacker nodes, rgthree Power Lora Loader, `<lora:name:weight>` tags in the prompt) and the
-  checkpoint or diffusion model. Fields it cannot work out are left out; connect the optional
+  checkpoint or diffusion model. LoRAs of a Load LoRA Stack or Character node count through the loader that gets their `LORA_STACK`, with
+  the trigger words and the **family** choice of that run. Fields it cannot work out are left out; connect the optional
   `positive`, `negative`, `loras` or `checkpoint` inputs to set those yourself. Seed, steps, CFG,
   sampler and scheduler always come from the sampler in the graph. It writes:
   - A1111 `parameters` with `Hashes` and `Civitai resources` (`save_with_metadata`, `add_loras_to_prompt`, `additional_data`);

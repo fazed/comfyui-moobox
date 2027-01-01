@@ -8,6 +8,7 @@ import re
 import struct
 import uuid
 from datetime import datetime
+from functools import cache
 
 import numpy as np
 import folder_paths
@@ -19,8 +20,8 @@ from PIL.PngImagePlugin import PngInfo
 from .image_metadata import (MANIFEST, TEMP_PREFIX, embedding_names, existing_stems, expand_tokens, extract_generation, format_parameters, model_details,
                              model_stem, output_folder, parse_lora_tags, plan_names, recipe_metadata as build_recipe, shorten_embeddings, split_prefix, strip_lora_tags,
                              token_values, with_recipe, write_sidecars)
-from .logic import resolve_model_name
-from .nodes import tag_categories
+from .logic import resolve_lora_name, resolve_model_name
+from .nodes import file_family, file_words, resolve_lora, tag_categories
 
 EXTENSIONS = {"png": ".png", "jpeg": ".jpg", "webp": ".webp"}
 SUBSAMPLING = {"4:4:4": 0, "4:2:2": 1, "4:2:0": 2}
@@ -177,8 +178,26 @@ def compress_level_input(**extra):
     return io.Int.Input("compress_level", default=4, min=0, max=9, tooltip="PNG compression level.", **extra)
 
 
+class LoraFiles:
+    """What the graph reader needs from the LoRA files, for one save: the words of a file are read once. A file that is missing or damaged by now must not cost the other metadata."""
+    def __init__(self):
+        self.read = cache(file_words)
+
+    def words(self, name: str) -> list[str]:
+        try:
+            return self.read(resolve_lora(name))
+        except Exception:
+            return []
+
+    def family(self, name: str) -> str:
+        try:
+            return file_family(resolve_lora_name(name, folder_paths.get_filename_list("loras")))
+        except Exception:
+            return "Unknown"
+
+
 def generation(hidden, width: int, height: int, easy_remix: bool, overrides: dict) -> dict:
-    gen = extract_generation(hidden.prompt, str(hidden.unique_id), tag_categories())
+    gen = extract_generation(hidden.prompt, str(hidden.unique_id), tag_categories(), LoraFiles())
     for name, key in (("positive", "prompt"), ("negative", "negative_prompt")):
         if overrides.get(name) is not None:
             gen[key] = overrides[name]
