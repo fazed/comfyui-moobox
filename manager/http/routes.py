@@ -28,6 +28,7 @@ from ..core.service import LibraryService
 from ..core.sidecar import DetailError
 from ..core.sidecar_migration import SidecarService
 from ..core.stacks import StackService
+from ..core.studio import StudioService
 from ..core.sync import SyncService
 from ..core.tagcatalog import TagCatalog
 from ..core.settings import SettingsError, SettingsStore, public_view, validate_patch
@@ -51,6 +52,7 @@ from .recipe_secondary_routes import register_recipe_secondary
 from .sidecar_routes import register_sidecars
 from .stack_routes import register_stacks
 from .stats_routes import register_stats
+from .studio_routes import register_studio
 from .update_routes import register_updates
 from .directory_routes import register_directories
 from .example_routes import register_examples
@@ -94,6 +96,7 @@ class Context:
     stacks: StackService
     tags: TagCatalog
     characters: CharacterService
+    studio: StudioService
     background: asyncio.Task | None = None
 
 
@@ -174,6 +177,7 @@ def register(target: web.RouteTableDef, context: Context) -> None:
     register_wildcards(routes, context)
     register_stacks(routes, context)
     register_characters(routes, context)
+    register_studio(routes, context)
     register_sidecars(routes, context)
     register_backups(routes, context)
     register_doctor(routes, context)

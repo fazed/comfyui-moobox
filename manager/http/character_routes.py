@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 from aiohttp import web
 
-from ..core import characterarchive
+from ..core import characterarchive, characterbuild
 from ..core.examples import EXTENSIONS, IMAGE_LIMIT
 from .backup_routes import read_part, send_archive
 from .common import success
@@ -51,6 +51,11 @@ def register_characters(routes: web.RouteTableDef, context) -> None:
     @posts(routes, "/lm/characters/import")
     async def import_character(request: web.Request) -> web.Response:
         return await take(request, context, "file", characterarchive.MAX_UPLOAD, lambda path: characterarchive.import_archive(service, path))
+
+    @routes.get("/lm/characters/build")
+    @answers
+    async def build(request: web.Request) -> web.Response:
+        return success(**characterbuild.catalog())
 
     @routes.get("/lm/characters/by-lora")
     @answers

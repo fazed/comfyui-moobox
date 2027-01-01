@@ -25,6 +25,9 @@ import { settingsUxMessages } from './settingsUxMessages'
 import { sourceMessages } from './sourceMessages'
 import { sidecarMessages } from './sidecarMessages'
 import { stacksMessages } from './stacksMessages'
+import { studioLookMessages } from './studioLookMessages'
+import { studioMessages } from './studioMessages'
+import { studioSheetMessages } from './studioSheetMessages'
 import { tagMessages } from './tagMessages'
 import { trashMessages } from './trashMessages'
 import { updatesMessages } from './updatesMessages'
@@ -51,6 +54,9 @@ export const messages = {
   ...sourceMessages,
   ...sidecarMessages,
   ...stacksMessages,
+  ...studioMessages,
+  ...studioSheetMessages,
+  ...studioLookMessages,
   ...tagMessages,
   ...trashMessages,
   ...updatesMessages,

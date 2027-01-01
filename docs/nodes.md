@@ -274,6 +274,10 @@ The tag list is loaded the first time you type in such a field, not on page load
   and choose the **role**: sheet, face, full body or other. It takes the first picture of that role in the outfit chosen in the Character
   node, else the first one of that role without an outfit. Without such a picture the run stops and says which one is missing. The picture comes from the
   library on this computer, also with `MOOBOX_MANAGER=0`; it is not in the workflow, so someone else who opens the workflow needs the character too.
+- **Studio Image (MooBox)**: loads one picture of a design of the Studio of MooBox LM as `IMAGE`. The Studio fills in `design` and `picture` for the
+  workflows it runs, and **Open in ComfyUI** in the Studio shows such a workflow. The picture comes from the designs on this computer, also with
+  `MOOBOX_MANAGER=0`; when the design or the picture was removed, the run stops and says so. You do not need to add this node yourself: to use a
+  character in your own workflow, save the sheet to the character and use Character Image.
 - **Add to character…** in the right-click menu of a node that shows pictures (Save Image, Preview Image and the like, of MooBox and of ComfyUI)
   puts a picture of the last run in the character you pick, with a role and an outfit. The original file is added, with the prompt and workflow in it.
 - **Tag Prompt (MooBox)**: type in the input field at the top, pick a suggestion

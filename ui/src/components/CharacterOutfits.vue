@@ -5,11 +5,13 @@
  */
 import { nextTick, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
+import CharacterPalette from './CharacterPalette.vue'
 import CharacterTextField from './CharacterTextField.vue'
 import InputDialog from './InputDialog.vue'
-import type { Character, CharacterOutfit } from '@/api/characters'
+import type { Character, CharacterOutfit, NewOutfit } from '@/api/characters'
 import type { CharactersState } from '@/composables/useCharacters'
 import { useConfirm } from '@/composables/useFeedback'
+import { outfitSwatches, withColour } from '@/utils/characterColours'
 import { CHARACTER_MAX_OUTFITS, CHARACTER_MAX_TEXT } from '@/utils/characters'
 import { rovingIndex } from '@/utils/settingsTabs'
 import { nameError } from '@/utils/stacks'
@@ -43,7 +45,7 @@ function onKey(event: KeyboardEvent): void {
 }
 
 /** Adds an outfit and opens it; null = done, else the message for the dialog. */
-async function add(outfit: Omit<CharacterOutfit, 'id'>): Promise<string | null> {
+async function add(outfit: NewOutfit): Promise<string | null> {
   const id = await props.state.addOutfit(outfit)
   if (!id) return t('characters.saveFirst')
   chosen.value = id
@@ -59,8 +61,10 @@ async function rename(name: string): Promise<string | null> {
 }
 
 function duplicate(outfit: CharacterOutfit): void {
-  void add({ name: t('characters.outfit.copyName', { name: outfit.name }).slice(0, 100), tags: outfit.tags, description: outfit.description })
+  void add({ name: t('characters.outfit.copyName', { name: outfit.name }).slice(0, 100), tags: outfit.tags, description: outfit.description, palette: outfit.palette })
 }
+
+const setColour = (outfit: CharacterOutfit, part: string, colour: string | null, typing: boolean) => void props.state.editOutfitPalette(outfit.id, withColour(outfit.palette, part, colour), typing)
 
 async function remove(outfit: CharacterOutfit): Promise<void> {
   const ok = await confirm({ title: t('characters.outfit.deleteTitle', { name: outfit.name }), message: t('characters.outfit.deleteMessage'), confirmLabel: t('characters.outfit.delete'), danger: true })
@@ -112,6 +116,13 @@ async function remove(outfit: CharacterOutfit): Promise<void> {
             :max="CHARACTER_MAX_TEXT"
             @input="state.editOutfit(outfit.id, 'tags', $event, true)"
             @commit="emit('commit')"
+          />
+          <CharacterPalette
+            v-if="outfitSwatches(outfit.tags, outfit.palette).length"
+            id="character-outfit-colours"
+            :label="t('characters.colours.outfit')"
+            :swatches="outfitSwatches(outfit.tags, outfit.palette)"
+            @update="(part, colour, typing) => setColour(outfit, part, colour, typing)"
           />
           <CharacterTextField
             id="character-outfit-description"

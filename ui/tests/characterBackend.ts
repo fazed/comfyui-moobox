@@ -34,7 +34,8 @@ function withText(character: Character): Character {
 export function character(overrides: Partial<Character> = {}): Character {
   return withText({
     id: ID, name: 'Mira', revision: 3, created: 1, modified: 1, pinned: false, tags: ['oc'], notes: '', face: 'red hair', body: 'tall', description: '', negative: '',
-    outfits: [{ id: OUTFIT, name: 'Armor', tags: 'silver armor', description: '' }], default_outfit: OUTFIT, loras: [lora('a.safetensors')], images: [], cover: '', missing: 0, text: {}, ...overrides,
+    proportions: { figure: '', measures: {} }, palette: {}, base: '', design: '', outfits: [{ id: OUTFIT, name: 'Armor', tags: 'silver armor', description: '', palette: {} }], default_outfit: OUTFIT,
+    loras: [lora('a.safetensors')], images: [], cover: '', missing: 0, text: {}, words: { build_tags: '', build_text: '', base_tags: '', base_text: '' }, ...overrides,
   })
 }
 

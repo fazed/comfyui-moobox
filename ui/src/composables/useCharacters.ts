@@ -9,7 +9,7 @@
  */
 
 import { computed, onScopeDispose, ref, shallowRef } from 'vue'
-import { charactersApi, type Character, type CharacterImage, type CharacterSummary, type NewOutfit } from '@/api/characters'
+import { charactersApi, type Character, type CharacterBase, type CharacterImage, type CharacterPalette, type CharacterSummary, type NewOutfit } from '@/api/characters'
 import { undoDelete } from '@/api/endpoints'
 import { errorCode, type StackEntryDetail } from '@/api/stacks'
 import { useAppSettings } from './useAppSettings'
@@ -360,6 +360,15 @@ export function useCharacters() {
 
   const editOutfit = (id: string, field: 'name' | 'tags' | 'description', value: string, typing = false) => edit({ [outfitKey(id, field)]: value }, typing)
 
+  const editOutfitPalette = (id: string, palette: CharacterPalette, typing = false) => edit({ [outfitKey(id, 'palette')]: palette }, typing)
+
+  /** The base is saved alone: the manager may refuse a nude one, and then the choice goes back with its reason. */
+  const setBase = (value: CharacterBase) =>
+    change(
+      async (character) => accept(await charactersApi.update(character.id, { revision: character.revision, base: value })),
+      (text) => t('characters.base.refused', { error: text }),
+    )
+
   // ------------------------------------------------------------------ images
 
   const editImage = <K extends 'role' | 'outfit' | 'nsfw_level'>(id: string, field: K, value: CharacterImage[K]) => edit({ [imageKey(id, field)]: value })
@@ -440,7 +449,7 @@ export function useCharacters() {
     dirty, saving, saveError, conflicts, upload, entryEditor,
     loadList, select, reload, leave, flush, edit, resolve,
     allSaved, rename, togglePin, added, duplicate, importFile, remove,
-    addOutfit, removeOutfit, editOutfit, addImages, editImage, removeImage,
+    addOutfit, removeOutfit, editOutfit, editOutfitPalette, setBase, addImages, editImage, removeImage,
     addLoras, addEntries, copySyntax,
   }
 }

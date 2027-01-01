@@ -4,12 +4,15 @@ import { libraryStatus, snapshotOf } from "./stackstate.js";
 import { blurred } from "./state.js";
 
 const TEXTS = ["face", "body", "description", "negative"];
+// What the proportions and a nude base give to a prompt. MooBox LM makes these words; the copy holds them, so a later version with other words changes no saved workflow.
+const WORDS = ["build_tags", "build_text", "base_tags", "base_text"];
 const text = (value) => (typeof value === "string" ? value : "");
 const level = (value) => (Number.isInteger(value) ? value : 0);
 const withId = (items) => (Array.isArray(items) ? items.filter((item) => item && typeof item.id === "string") : []);
 const outfitsOf = (items) => withId(items).map((outfit) => ({ id: outfit.id, name: text(outfit.name), tags: text(outfit.tags), description: text(outfit.description) }));
 const imagesOf = (items) => withId(items).map((image) => ({ id: image.id, role: text(image.role), outfit: text(image.outfit), nsfw_level: level(image.nsfw_level) }));
 const textsOf = (source) => Object.fromEntries(TEXTS.map((key) => [key, text(source[key])]));
+const wordsOf = (source) => Object.fromEntries(WORDS.map((key) => [key, text(source?.[key])]));
 // An id that names no outfit counts as no outfit.
 const knownOutfit = (outfits, id) => (outfits.some((outfit) => outfit.id === id) ? id : "");
 
@@ -27,6 +30,7 @@ export function readCharacter(value) {
     outfit: knownOutfit(outfits, state.outfit),
     cover: state.cover && typeof state.cover.id === "string" ? { id: state.cover.id, nsfw_level: level(state.cover.nsfw_level) } : null,
     ...textsOf(state),
+    ...wordsOf(state),
     outfits,
     loras: Array.isArray(state.loras) ? state.loras.filter((entry) => entry && typeof entry.name === "string") : [],
     images: imagesOf(state.images),
@@ -45,23 +49,28 @@ export function takeCharacter(character, state) {
   const keep = same && (!state.outfit || knownOutfit(outfits, state.outfit) !== "");
   const outfit = keep ? state.outfit : knownOutfit(outfits, character.default_outfit);
   const { id, name, revision, loras } = snapshotOf({ ...character, entries: character.loras });
-  const snapshot = { id, name, revision, outfit, cover: cover ? { id: cover.id, nsfw_level: cover.nsfw_level } : null, ...textsOf(character), outfits, loras, images };
+  const snapshot = { id, name, revision, outfit, cover: cover ? { id: cover.id, nsfw_level: cover.nsfw_level } : null, ...textsOf(character), ...wordsOf(character.words), outfits, loras, images };
   return { snapshot, note: same && !keep
     ? `The outfit ${outfitOf(state).name} is gone; ${outfit ? `the default outfit ${outfitOf(snapshot).name}` : "no outfit"} is chosen now.` : "" };
 }
 
 export const characterStatus = (snapshot, character) => libraryStatus(snapshot, character && { ...character, entries: character.loras });
 
-// The tags the node gives for its choice, by part; parts without tags are left out.
+// The tags the node gives for its choice, by part; parts without tags are left out. Without an outfit the base shows, which has words only when it is nude.
 export function tagParts(state) {
-  return [["Face", state.face], ["Body", state.body], ["Outfit", outfitOf(state)?.tags]].map(([label, tags]) => ({ label, tags: (tags ?? "").replace(/[,\s]+$/, "") })).filter(({ tags }) => tags);
+  const outfit = outfitOf(state);
+  return [["Face", state.face], ["Body", state.body], ["Build", state.build_tags], outfit ? ["Outfit", outfit.tags] : ["Base", state.base_tags]]
+    .map(([label, tags]) => ({ label, tags: (tags ?? "").replace(/[,\s]+$/, "") })).filter(({ tags }) => tags);
 }
 
 // The texts the node sends into prompts for its choice.
 export function promptTexts(state) {
   const outfit = outfitOf(state);
-  return [state.face, state.body, outfit?.tags, state.description, outfit?.description, state.negative].filter(Boolean);
+  return [state.face, state.body, state.build_tags, outfit ? outfit.tags : state.base_tags, state.description, state.build_text, outfit ? outfit.description : state.base_text, state.negative].filter(Boolean);
 }
+
+// The name of the choice without an outfit, which says so when the base of the character is nude.
+export const bareLabel = (state) => (state.base_tags ? "No outfit (nude)" : "No outfit");
 
 const counted = (count, one) => `${count} ${count === 1 ? one : `${one}s`}`;
 

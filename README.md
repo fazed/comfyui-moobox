@@ -63,8 +63,19 @@ The **Characters** page keeps the characters you use again and again: the tags f
 their strengths, and pictures such as a character sheet. Start empty, paste a prompt, or start from a picture, a recipe or a LoRA, and send
 the tags and LoRAs to your workflow with one click. In ComfyUI, right-click a node with pictures and choose **Add to character…** to keep one
 with a character. **Export** makes a file of one character to share; the prompt and workflow inside its pictures are left out unless you keep them.
+A character can also hold its **proportions** (a neutral figure with a slider per measure), its **colours** and a **base**: what it wears without an
+outfit, nude or a plain grey layer. Their words go into the prompt with the tags.
 
-**Settings > Backups & maintenance** makes a backup of your settings, notes, recipes and characters, pictures included. Your model files are
+**Design a character** on that page opens the **Studio**. It has three steps. **Look**: describe the character with tags, proportions and colours, or
+start from a character, a prompt, a picture or a recipe. **Drafts**: ComfyUI draws four at a time in the style you chose; pick the one you like.
+**Sheet**: an edit model draws the picked character from the front, the side and the back and with a few expressions, and the Studio puts the
+views together as a character sheet. Draw a view again and say what is wrong, change a colour, dress the base in another outfit, and try the sheet
+in a scene. **Save character** keeps the sheet with the character, where the Character Image node gives it to any workflow; **Draw a sheet** on a
+character makes one for a character you already have. The Studio needs ComfyUI to be running, a model for the drafts (an Illustrious or other SDXL checkpoint, Anima or Krea 2) and an edit model for
+the views (Qwen Image Edit 2511 is the one it was built with); without an edit model, **Quick sheet** draws a simpler sheet in one picture.
+A design is kept with all its pictures, so you can go on later.
+
+**Settings > Backups & maintenance** makes a backup of your settings, notes, recipes, characters and the designs of the Studio, pictures included (drafts you did not pick are left out). Your model files are
 not in it. Keep a backup to yourself: it also holds your API keys.
 
 You do not need a second browser tab: MooBox LM shows inside ComfyUI as an **overlay** on top of the canvas or as a **sidebar panel**
@@ -101,6 +112,7 @@ See [Anima sizes](docs/nodes.md#anima-sizes).
 | --- | --- | --- |
 | **Character (MooBox)** | `MooBoxCharacter` | Puts a character from MooBox LM in your prompt, in the outfit you choose, and passes on its LoRAs. The node keeps its own copy in the workflow, so it also runs without the manager. |
 | **Character Image (MooBox)** | `MooBoxCharacterImage` | Gives a picture of a character, such as the character sheet or the face, in the outfit chosen in the Character node. Use it with nodes that take a reference image. |
+| **Studio Image (MooBox)** | `MooBoxStudioImage` | Loads a picture of a design of the Studio of MooBox LM. The Studio fills it in for the workflows it runs; a workflow opened from the Studio keeps working while the design is there. |
 | [**Tag Prompt (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Tag-Prompt) | `MooBoxTagPrompt` | Tags with suggestions; the output is tidy and has no duplicates. |
 | [**Tag + Text Prompt (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Tag-Text-Prompt) | `MooBoxTagTextPrompt` | Tags plus a normal sentence, in the order you choose. |
 | [**Illustrious Tags (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Illustrious-Tags) | `MooBoxIllustriousTags` | Puts tags in the order Illustrious models expect. |

@@ -163,10 +163,12 @@ export interface BackupSnapshot {
   auto: boolean
 }
 
-/** The recipes and characters with their images that go into a backup; over the limit part of the images is left out. */
+/** The recipes, characters and Studio designs with their images, and the styles, that go into a backup; over the limit part of the images is left out. */
 export interface BackupContents {
   recipes: number
   characters: number
+  designs: number
+  styles: number
   bytes: number
   limit: number
   over: boolean
@@ -201,7 +203,7 @@ export function normaliseBackupStatus(raw: unknown): BackupStatus {
     snapshotCount: Number(status.snapshotCount ?? snapshots.length) || 0,
     latestAuto: snapshot(status.latestAutoSnapshot),
     snapshots,
-    contents: payload.contents ? { recipes: Number(contents.recipes) || 0, characters: Number(contents.characters) || 0, bytes: Number(contents.bytes) || 0, limit: Number(contents.limit) || 0, over: !!contents.over } : null,
+    contents: payload.contents ? { recipes: Number(contents.recipes) || 0, characters: Number(contents.characters) || 0, designs: Number(contents.designs) || 0, styles: Number(contents.styles) || 0, bytes: Number(contents.bytes) || 0, limit: Number(contents.limit) || 0, over: !!contents.over } : null,
   }
 }
 
@@ -214,7 +216,7 @@ export function filenameFromDisposition(header: string | null | undefined, fallb
   return name.trim() || fallback
 }
 
-/** What a restore replaces; recipes and characters are only added or replaced one by one. */
+/** What a restore replaces; recipes, characters, designs and styles are only added or replaced one by one. */
 export const RESTORED_FILES = [
   'settings.json (all settings, including API keys)',
   'download history and the record of downloaded versions',

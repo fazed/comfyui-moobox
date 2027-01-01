@@ -2,7 +2,7 @@
 
 The single-page app of MooBox LM: Vue 3, Vite, TypeScript and Tailwind CSS v4. The manager serves the committed `ui/dist` at
 `/lm-ui/` (`manager/http/routes.py`); the build uses a relative base and the manager injects a relative `<base href>`, so the same files
-work behind a reverse-proxy prefix and when the pack folder has another name. The app only talks to the manager's `/api/lm/...` routes.
+work behind a reverse-proxy prefix and when the pack folder has another name. The app only talks to the manager's `/api/lm/...` routes; the one exception is the Studio page, which draws through a few public routes of ComfyUI itself (`src/api/comfy.ts`, and the rule in the pack's `AGENTS.md`).
 
 Open it at `http://<comfyui-host>:<port>/lm-ui/`, from the MooBox LM button in the ComfyUI top bar, or from the node links.
 The button and the MooBox LM sidebar tab show the app inside ComfyUI, in a frame (see "Embed mode" below).
