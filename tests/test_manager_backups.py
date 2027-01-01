@@ -702,8 +702,11 @@ class FileTests(BackupCase):
         self.recipes.rmdir()
         response, body = await self.restore(data)
         self.assertEqual((response.status, body["recipes"]), (200, 2), body)
-        await self.settings(recipes_path=self.recipes.as_posix() + "/notes", characters_path=self.characters.as_posix())
-        (self.recipes / "notes").write_text("a file, not a folder", encoding="utf-8")
+        for path in self.recipes.rglob("*.*"):
+            path.unlink()
+        blocked = self.recipes.parent / "blocked"
+        await self.settings(recipes_path=blocked.as_posix(), characters_path=self.characters.as_posix())
+        blocked.write_text("a file, not a folder", encoding="utf-8")
         files = {"recipes/one.recipe.json": ("recipe", self.recipe("one")), **{f"characters/{name}": ("character", content) for name, content in self.character("4").items()}}
         response, body = await self.restore(self.archive(files))
         self.assertEqual((response.status, body["recipes"], body["characters"], body["skipped_files"]), (200, 0, 1, 1), body)
