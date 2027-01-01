@@ -111,6 +111,7 @@ describe('a design', () => {
     expect(drawingFor(current, dress, SOURCE, 'picked')).toEqual({ blocked: 'base' })
     const based = withView(current, 'base', SOURCE, { picture: 'body' })
     expect(drawingFor(based, dress, SOURCE, 'picked')).toMatchObject({ task: { kind: 'dress', wear: 'plate armour' }, reference: 'body' })
+    expect(drawingFor(based, { ...dress, wear: 'plate armour, ' }, SOURCE, 'picked')).toMatchObject({ task: { wear: 'plate armour' } })
     expect(drawingFor(based, { ...dress, wear: ' ' }, SOURCE, 'picked')).toEqual({ blocked: 'wear' })
     const worn = withView(based, 'dress-1', SOURCE, { picture: 'armoured' })
     expect(drawingFor(worn, sheetOf(worn, 'dress-1')!, 'back', 'picked')).toMatchObject({ task: { kind: 'view', view: 'back', dressed: true }, look: { outfit: { tags: 'plate armour' } }, reference: 'armoured' })

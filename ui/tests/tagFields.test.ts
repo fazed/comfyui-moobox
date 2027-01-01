@@ -11,7 +11,7 @@ import CharacterCreateDialog from '@/components/CharacterCreateDialog.vue'
 import CharactersPage from '@/pages/CharactersPage.vue'
 import { useAppSettings } from '@/composables/useAppSettings'
 import { routes } from '@/router'
-import { placeList } from '@/utils/caret'
+import { caretPlace, placeList } from '@/utils/caret'
 import { addTag, completion, currentToken, fieldTags, inGroup, removeTag, tagKey } from '@/utils/tagText'
 import keyCases from '../../tests/fixtures/tag-keys.json'
 import tokenCases from '../../tests/fixtures/tag-token.json'
@@ -142,6 +142,23 @@ describe('tag text', () => {
     expect(placeList({ x: 20, top: 80, bottom: 100 }, { width: 200, height: 300 }, view)).toEqual({ left: 20, top: 104, height: 300 })
     expect(placeList({ x: 300, top: 480, bottom: 500 }, { width: 200, height: 300 }, view)).toEqual({ left: 152, top: 176, height: 300 })
     expect(placeList({ x: 0, top: 280, bottom: 300 }, { width: 200, height: 900 }, view)).toEqual({ left: 8, top: 304, height: 288 })
+  })
+})
+
+describe('the place of the caret', () => {
+  it('is its line in a textarea, and the whole height of an input', () => {
+    const box = { left: 10, top: 20, bottom: 52, width: 100, height: 32 } as DOMRect
+    const at = (tag: 'input' | 'textarea') => {
+      const el = document.createElement(tag)
+      document.body.append(el)
+      el.value = 'solo'
+      el.getBoundingClientRect = () => box
+      return caretPlace(el)
+    }
+    // jsdom has no layout: a line has no height there.
+    expect(at('textarea')).toEqual({ x: 10, top: 20, bottom: 20 })
+    expect(at('input')).toEqual({ x: 10, top: 20, bottom: 52 })
+    expect(document.body.children).toHaveLength(2)
   })
 })
 

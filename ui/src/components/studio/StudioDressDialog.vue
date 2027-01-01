@@ -2,8 +2,12 @@
 /** Dress the base in something else: a name and what the character wears. It makes a new sheet and draws its first picture. */
 import { computed, nextTick, onMounted, ref } from 'vue'
 import ModalShell from '../ModalShell.vue'
+import TagPickerButton from '../TagPickerButton.vue'
+import TagTextarea from '../TagTextarea.vue'
 import type { StudioStore } from '@/composables/useStudio'
+import { TAG_START } from '@/utils/characters'
 import { nameError } from '@/utils/stacks'
+import { MAX_WEAR } from '@/utils/studio'
 import { t } from '@/i18n'
 
 const props = defineProps<{ studio: StudioStore }>()
@@ -45,8 +49,11 @@ async function submit(): Promise<void> {
           <input id="studio-dress-name" ref="field" v-model="name" class="lm-input" autocomplete="off" maxlength="100" :disabled="busy" data-testid="studio-dress-name" />
         </div>
         <div class="flex flex-col">
-          <label class="lm-label" for="studio-dress-wear">{{ t('studio.sheet.dress.wear') }}</label>
-          <textarea id="studio-dress-wear" v-model="wear" class="lm-textarea min-h-[4.5rem]" rows="3" maxlength="2000" spellcheck="false" :disabled="busy" aria-describedby="studio-dress-wear-hint studio-dress-error" data-testid="studio-dress-wear"></textarea>
+          <div class="flex items-end justify-between gap-2">
+            <label class="lm-label" for="studio-dress-wear">{{ t('studio.sheet.dress.wear') }}</label>
+            <TagPickerButton :field="t('studio.sheet.dress.wear')" :text="wear" :max="MAX_WEAR" :slot-filter="TAG_START.outfit" :disabled="busy" @change="wear = $event" @leave="emit('close')" />
+          </div>
+          <TagTextarea id="studio-dress-wear" v-model="wear" class="min-h-[4.5rem]" :rows="3" :maxlength="MAX_WEAR" :disabled="busy" aria-describedby="studio-dress-wear-hint studio-dress-error" data-testid="studio-dress-wear" @leave="emit('close')" />
           <p id="studio-dress-wear-hint" class="lm-hint">{{ t('studio.sheet.dress.wear.hint') }}</p>
         </div>
         <p id="studio-dress-error" class="lm-error-text min-h-[1.2em]" role="alert">{{ touched ? (problem ?? '') : '' }}</p>

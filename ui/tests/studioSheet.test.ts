@@ -3,13 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, ref, shallowRef } from 'vue'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { setFetch } from '@/api/http'
 import type { StudioDesign, StudioEngines, StudioPicture } from '@/api/studio'
 import StudioSheetStep from '@/components/studio/StudioSheetStep.vue'
 import { useAppSettings } from '@/composables/useAppSettings'
 import { useConfirm, useToasts } from '@/composables/useFeedback'
 import type { StudioStore } from '@/composables/useStudio'
 import { shadeOf } from '@/utils/characterColours'
-import { blankLook, blankState, QUICK, SOURCE, withDress, withLook, withSheet, withView, type StudioJob, type StudioLook, type StudioSheet, type StudioState } from '@/utils/studio'
+import { blankLook, blankState, MAX_WEAR, QUICK, SOURCE, withDress, withLook, withSheet, withView, type StudioJob, type StudioLook, type StudioSheet, type StudioState } from '@/utils/studio'
+import { json } from './characterBackend'
 
 vi.mock('@/utils/sheet', async (original) => ({
   ...(await original<typeof import('@/utils/sheet')>()),
@@ -85,6 +87,18 @@ function makeStore(options: Options = {}) {
 }
 type Store = ReturnType<typeof makeStore>
 
+/** The tag routes of the manager, with a catalog; gives the groups the picker searched. */
+function tagRoutes() {
+  const slots: (string | null)[] = []
+  setFetch(async (input) => {
+    const url = new URL(String(input), 'http://x')
+    const tag = { name: 'red_cape', category: 'general', postCount: 10, alias: null, slot: null, slotLabel: null, summary: '', favorite: false, note: '', aliases: '' }
+    if (url.pathname.endsWith('tags/search')) slots.push(url.searchParams.get('slot'))
+    return json({ success: true, spaces: true, escape: true, items: [tag], slots: [], total: 0, limit: null, hasMore: false })
+  })
+  return slots
+}
+
 describe('the step Sheet of the Studio', () => {
   let wrapper: VueWrapper | null = null
   let created: string[] = []
@@ -93,6 +107,18 @@ describe('the step Sheet of the Studio', () => {
   const find = (id: string) => body().find(`[data-testid="${id}"]`)
   const get = (id: string) => body().get(`[data-testid="${id}"]`)
   const tile = (sheet: string, view: string) => get(`studio-tile-${sheet}-${view}`)
+  /** Completes the tag at the end of `text` with the first suggestion. */
+  async function complete(id: string, text: string): Promise<void> {
+    ;(get(id).element as HTMLElement).focus()
+    await get(id).setValue(text)
+    await vi.waitFor(() => expect(find('tag-suggestions').exists()).toBe(true))
+    await get(id).trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+  }
+  async function browse(id: string): Promise<void> {
+    await get(id).element.parentElement!.querySelector<HTMLElement>('[data-testid="tag-picker-open"]')!.click()
+    await vi.waitFor(() => expect(find('tag-picker-row').exists()).toBe(true))
+  }
   const tileStates = () => body().findAll('[data-testid="studio-views"] li').map((entry) => [entry.get('h4').text(), entry.attributes('data-state')])
 
   async function open(options: Options = {}): Promise<Store> {
@@ -128,6 +154,7 @@ describe('the step Sheet of the Studio', () => {
   afterEach(() => {
     wrapper?.unmount()
     wrapper = null
+    setFetch(null)
     document.body.innerHTML = ''
   })
 
@@ -297,6 +324,20 @@ describe('the step Sheet of the Studio', () => {
       expect(store.draw).toHaveBeenCalledWith('dress-1', SOURCE)
     })
 
+    it('suggests and browses clothing tags for what a dress sheet wears', async () => {
+      const slots = tagRoutes()
+      const store = await open({ state: withDress(blankState(look(), 'sheet'), 'dress-1', 'Summer dress', 'sandals') })
+      const wear = get('studio-source-wear')
+      expect([wear.attributes('maxlength'), wear.attributes('aria-describedby')]).toEqual([String(MAX_WEAR), 'studio-source-wear-hint'])
+      await complete('studio-source-wear', 'sandals, red')
+      expect(store.editSheet).toHaveBeenLastCalledWith('dress-1', { wear: 'sandals, red cape, ' })
+      expect((wear.element as HTMLTextAreaElement).value).toBe('sandals, red cape, ')
+      await browse('studio-source-wear')
+      expect(slots).toEqual(['clothing'])
+      await get('tag-picker-row').trigger('click')
+      expect(store.editSheet).toHaveBeenLastCalledWith('dress-1', { wear: 'sandals, ' })
+    })
+
     it('says that no draft was picked, and leads to the drafts', async () => {
       const store = await open({ picked: '' })
       expect(get('studio-sheet-unpicked').text()).toContain('No draft was picked yet')
@@ -418,6 +459,25 @@ describe('the step Sheet of the Studio', () => {
       await flushPromises()
       expect(store.dress).toHaveBeenCalledWith('Plate armour', 'steel plate armour, red cape')
       expect(find('studio-dress').exists()).toBe(false)
+    })
+
+    it('suggests and browses clothing tags while dressing, and offers neither while it is busy', async () => {
+      const slots = tagRoutes()
+      const store = await open({ state: withView(blankState(look(), 'sheet'), 'base', SOURCE, { picture: 'pic-base' }) })
+      store.dress.mockImplementation(() => new Promise(() => undefined))
+      await get('studio-sheet-dress').trigger('click')
+      await flushPromises()
+      await browse('studio-dress-wear')
+      expect(slots).toEqual(['clothing'])
+      await get('tag-picker-row').trigger('click')
+      await get('tag-picker-search').trigger('keydown', { key: 'Escape' })
+      await flushPromises()
+      expect([find('tag-picker').exists(), (get('studio-dress-wear').element as HTMLTextAreaElement).value]).toEqual([false, 'red cape'])
+      await complete('studio-dress-wear', 'boots, red')
+      expect((get('studio-dress-wear').element as HTMLTextAreaElement).value).toBe('boots, red cape, ')
+      await get('studio-dress-name').setValue('Cape')
+      await get('studio-dress').trigger('submit')
+      expect([get('studio-dress-wear').attributes('disabled'), get('studio-dress').get('[data-testid="tag-picker-open"]').attributes('disabled')]).toEqual(['', ''])
     })
 
     it('tries a scene and lists the tries of this sheet, newest first, with the ones that wait', async () => {

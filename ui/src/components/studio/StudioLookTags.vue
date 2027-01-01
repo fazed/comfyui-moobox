@@ -1,51 +1,66 @@
 <script setup lang="ts">
 /**
  * The tags of one field of a look as chips: each can be removed, and a small field adds tags on Enter or a comma. The
- * text of the look stays what it is, tags with commas between them. While a tag catalog is built (`suggest`) the field
- * suggests tags for what is typed, from the manager's tag search; without one, or after a failed answer, it is a plain
- * field with chips.
+ * text of the look stays what it is, tags with commas between them. The field suggests tags while typing, as every tag
+ * field does (composables/useTagSuggestions.ts), and a chosen one is a chip at once; that no tag catalog is built is for
+ * the page to say. The tag picker starts at the group `slotFilter`.
  *
  * The tag in a chip is a button for its weight (utils/tagWeight.ts): it opens a popover, and Ctrl+Up and Ctrl+Down on it
  * change the weight at once, as in a prompt of ComfyUI.
  */
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
-import { useTimeoutFn } from '@vueuse/core'
+import { computed, nextTick, ref } from 'vue'
 import AppIcon from '../AppIcon.vue'
+import TagPickerButton from '../TagPickerButton.vue'
+import TagSuggestionList from '../TagSuggestionList.vue'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { TAG_MIN_POSTS_DEFAULT, TAG_SEARCH_DEBOUNCE_MS, tagsApi, type TagCategory, type TagFormatOptions } from '@/api/tags'
+import { useTagSuggestions } from '@/composables/useTagSuggestions'
 import { splitWords } from '@/utils/stacks'
-import { formatTag } from '@/utils/tagFormat'
+import { removeTag } from '@/utils/tagText'
 import { clampWeight, hasTag, readTag, TAG_WEIGHT, withWeight } from '@/utils/tagWeight'
 import { t } from '@/i18n'
 
-const props = withDefaults(
-  defineProps<{ id: string; label: string; hint?: string; value: string; max: number; suggest?: boolean; category?: TagCategory; group?: string; format?: TagFormatOptions }>(),
-  { hint: '', suggest: false, category: 'general', group: '', format: () => ({ spaces: true, escape: true }) },
-)
+const props = withDefaults(defineProps<{ id: string; label: string; hint?: string; value: string; max: number; slotFilter?: string }>(), { hint: '', slotFilter: '' })
 const emit = defineEmits<{ update: [value: string] }>()
-
-/** How many suggestions the list shows. */
-const SHOWN = 12
 
 const text = ref('')
 const input = ref<HTMLInputElement | null>(null)
-const offered = ref<string[]>([])
-/** The search answered with an error: this field stops asking. */
-const failed = ref(false)
-let asking: AbortController | null = null
+const listId = computed(() => `${props.id}-suggestions`)
+const { options, active, open, query, accept, stop, close, onFocus, onInput: suggest, onKeydown } = useTagSuggestions(input)
 
 // The manager ends a tag at a line end too.
 const tags = computed(() => splitWords(props.value.replace(/[\r\n]+/g, ',')))
 const chips = computed(() => tags.value.map((tag) => ({ tag, ...readTag(tag) })))
-const shown = computed(() => offered.value.filter((tag) => !hasTag(tags.value, tag)))
 
-function add(): void {
+/** Makes chips of `typed`, by default all that is in the field; `rest` stays there. */
+function add(typed = text.value, rest = ''): void {
   stop()
-  const next = splitWords(text.value).reduce((list, tag) => (hasTag(list, tag) ? list : [...list, tag]), tags.value)
-  text.value = ''
-  offered.value = []
+  const next = splitWords(typed).reduce((list, tag) => (hasTag(list, tag) ? list : [...list, tag]), tags.value)
+  text.value = rest
   const joined = next.join(', ')
   if (next.length !== tags.value.length && joined.length <= props.max) emit('update', joined)
+}
+
+/** A comma ends a tag, unless it stands inside a group `(a, b:1.2)`. A chosen suggestion comes in with its comma. */
+function onInput(event: Event): void {
+  if ((event as InputEvent).isComposing) return
+  const caret = input.value!.selectionStart!
+  const before = text.value.slice(0, caret)
+  const words = splitWords(`${before}x`)
+  if (words.length > 1 && words.at(-1) === 'x') add(before, text.value.slice(caret).trimStart())
+  else if (splitWords(`${text.value}x`).length > 1) add()
+  else suggest(event)
+}
+
+function onKey(event: KeyboardEvent): void {
+  onKeydown(event)
+  if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing) return
+  event.preventDefault()
+  add()
+}
+
+/** The tag picker took a tag out: a group keeps its other members, and every other chip stays as it is. */
+function take(key: string): void {
+  emit('update', tags.value.map((tag) => removeTag(tag, key)).filter(Boolean).join(', '))
 }
 
 // --- The weight of a tag -----------------------------------------------------
@@ -91,39 +106,17 @@ async function remove(index: number): Promise<void> {
   await nextTick()
   input.value?.focus()
 }
-
-async function search(): Promise<void> {
-  const q = text.value.trim()
-  asking?.abort()
-  if (!q) return void (offered.value = [])
-  const own = (asking = new AbortController())
-  try {
-    const { items } = await tagsApi.search({ q, category: props.category, sort: 'relevance', favorites: false, min_posts: TAG_MIN_POSTS_DEFAULT, offset: 0, slot: props.group }, own.signal)
-    if (asking === own) offered.value = items.slice(0, SHOWN).map((item) => formatTag(item.name, props.format))
-  } catch {
-    if (asking !== own) return
-    // No catalog after all, or the manager is gone: the field goes on without suggestions.
-    failed.value = true
-    offered.value = []
-  }
-}
-const { start, stop } = useTimeoutFn(() => void search(), TAG_SEARCH_DEBOUNCE_MS, { immediate: false })
-
-function onInput(event: Event): void {
-  // A comma ends a tag, unless it stands inside a group `(a, b:1.2)`; a suggestion picked from the list (the browser reports a replacement) is added at once.
-  if ((text.value.includes(',') && splitWords(`${text.value}x`).length > 1) || (event as InputEvent).inputType === 'insertReplacementText') return add()
-  if (props.suggest && !failed.value) start()
-}
-
-onBeforeUnmount(() => asking?.abort())
 </script>
 
 <template>
   <div class="flex min-w-0 flex-col" role="group" :aria-labelledby="`${id}-label`" :data-testid="id">
-    <span :id="`${id}-label`" class="lm-label">{{ label }}</span>
+    <div class="flex items-end justify-between gap-2">
+      <span :id="`${id}-label`" class="lm-label">{{ label }}</span>
+      <TagPickerButton :field="label" :text="value" :max="max" :slot-filter="slotFilter" @add="add($event, text)" @remove="take" />
+    </div>
     <div class="flex flex-wrap items-center gap-1">
       <span v-for="({ tag, text: name, weight, raw }, index) in chips" :key="`${index}-${name}`" class="lm-chip max-w-full gap-0 p-0 phone:min-h-[2rem]" data-testid="studio-look-chip">
-        <Popover :open="opened === index" @update:open="(open) => (opened = open ? index : -1)">
+        <Popover :open="opened === index" @update:open="(show) => (opened = show ? index : -1)">
           <PopoverTrigger as-child>
             <button
               type="button"
@@ -158,18 +151,22 @@ onBeforeUnmount(() => asking?.abort())
         class="lm-input min-h-control-sm w-[11rem] max-w-full px-2 text-xs phone:min-h-touch"
         autocomplete="off"
         spellcheck="false"
-        :list="`${id}-suggestions`"
+        role="combobox"
+        aria-autocomplete="list"
+        :aria-controls="open ? listId : undefined"
+        :aria-expanded="open"
+        :aria-activedescendant="open ? `${listId}-${active}` : undefined"
         :aria-label="t('studio.look.tags.add', { field: label })"
         :aria-describedby="hint ? `${id}-hint` : undefined"
         :placeholder="t('studio.look.tags.placeholder')"
         :data-testid="`${id}-input`"
         @input="onInput"
-        @keydown.enter.prevent="add"
-        @blur="add"
+        @keydown="onKey"
+        @focus="onFocus"
+        @blur="add()"
+        @pointerdown="stop"
       />
-      <datalist :id="`${id}-suggestions`">
-        <option v-for="tag in shown" :key="tag" :value="tag" />
-      </datalist>
+      <TagSuggestionList v-if="open" :id="listId" :field="input!" :options="options" :active="active" :query="query" @accept="accept" @close="close" />
     </div>
     <span class="sr-only" aria-live="polite">{{ said }}</span>
     <p v-if="hint" :id="`${id}-hint`" class="lm-hint">{{ hint }}</p>

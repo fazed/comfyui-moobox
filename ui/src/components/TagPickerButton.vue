@@ -11,7 +11,7 @@ import { addTag, removeTag } from '@/utils/tagText'
 import { t } from '@/i18n'
 
 /** `field` is the label of the field, `slotFilter` the group or slot the list starts with. */
-const props = defineProps<{ field: string; text: string; max: number; slotFilter?: string }>()
+const props = defineProps<{ field: string; text: string; max: number; slotFilter?: string; disabled?: boolean }>()
 const emit = defineEmits<{ change: [text: string]; add: [tag: string]; remove: [key: string]; close: []; leave: [] }>()
 
 const open = ref(false)
@@ -38,7 +38,7 @@ function leave(): void {
 </script>
 
 <template>
-  <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm mb-1 flex-none phone:min-h-touch" :aria-label="t('tagPicker.openFor', { field })" aria-haspopup="dialog" data-testid="tag-picker-open" @click="open = true">
+  <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm mb-1 flex-none phone:min-h-touch" :disabled="disabled" :aria-label="t('tagPicker.openFor', { field })" aria-haspopup="dialog" data-testid="tag-picker-open" @click="open = true">
     <AppIcon name="tag" :size="14" />{{ t('tagPicker.open') }}
   </button>
   <TagPickerDialog v-if="open" :field="field" :text="text" :max="max" :slot-filter="slotFilter" @add="add" @remove="remove" @close="close" @leave="leave" />

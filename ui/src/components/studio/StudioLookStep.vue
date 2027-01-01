@@ -5,7 +5,7 @@
  * the parts that are not locked with a random choice, for ideas; the locks live here and are not stored.
  * The name of the character is the name of the design, above the steps.
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import AppIcon from '../AppIcon.vue'
 import CharacterBase from '../CharacterBase.vue'
 import CharacterBuild from '../CharacterBuild.vue'
@@ -16,11 +16,12 @@ import StudioLookLoras from './StudioLookLoras.vue'
 import StudioLookStartDialog from './StudioLookStartDialog.vue'
 import StudioLookTags from './StudioLookTags.vue'
 import { CHARACTER_FIGURES, type CharacterBase as Base, type CharacterProportions } from '@/api/characters'
-import { TAG_MIN_POSTS_DEFAULT, tagsApi, type TagFormatOptions } from '@/api/tags'
+import { TAG_MIN_POSTS_DEFAULT, tagsApi } from '@/api/tags'
 import { useConfirm, useToasts } from '@/composables/useFeedback'
 import type { StudioStore } from '@/composables/useStudio'
+import { useTagFormat } from '@/composables/useTagFormat'
 import { bodySwatches, COLOUR_WORDS, outfitSwatches, shadeOf, SKIN_WORDS, withColour, withColourWord } from '@/utils/characterColours'
-import { CHARACTER_MAX_NAME, CHARACTER_MAX_TEXT } from '@/utils/characters'
+import { CHARACTER_MAX_NAME, CHARACTER_MAX_TEXT, TAG_START } from '@/utils/characters'
 import { BASE_LAYERS, blankLook, type StudioLook, type StudioOutfit } from '@/utils/studio'
 import { formatTag } from '@/utils/tagFormat'
 import { t } from '@/i18n'
@@ -38,18 +39,19 @@ const setOutfit = (patch: Partial<StudioOutfit>) => look.value.outfit && set({ o
 
 // --- The tag catalog ---------------------------------------------------------
 
-/** Whether a tag catalog is built: the tag fields suggest, and Roll knows clothing tags. */
+/** Whether a tag catalog is built: the page says when there is none, and Roll knows clothing tags with one. */
 const catalog = ref(false)
-const format = ref<TagFormatOptions>({ spaces: true, escape: true })
-let mounted = true
+const { format, load: loadFormat } = useTagFormat()
 
-onMounted(async () => {
-  const [status, options] = await Promise.all([tagsApi.status().catch(() => null), tagsApi.format().catch(() => null)])
-  if (!mounted) return
+async function readCatalog(): Promise<void> {
+  const status = await tagsApi.status().catch(() => null)
   catalog.value = status?.state === 'ready' || status?.state === 'outdated'
-  if (options) format.value = options
+}
+
+onMounted(() => {
+  void readCatalog()
+  void loadFormat()
 })
-onBeforeUnmount(() => (mounted = false))
 
 // --- The LoRA files of ComfyUI -------------------------------------------------
 
@@ -187,7 +189,7 @@ const styleModel = computed(() => (style.value ? (style.value.models.model ?? Ob
 </script>
 
 <template>
-  <section class="lm-panel flex min-w-0 flex-col gap-5 p-4 phone:p-3" aria-labelledby="studio-look-title" data-testid="studio-look">
+  <section class="lm-panel flex min-w-0 flex-col gap-5 p-4 phone:p-3" aria-labelledby="studio-look-title" data-testid="studio-look" @focusin="catalog || readCatalog()">
     <header class="flex flex-col gap-1">
       <div class="flex flex-wrap items-center gap-2">
         <h2 id="studio-look-title" class="min-w-0 flex-1 text-xl phone:basis-full">{{ t('studio.look.title') }}</h2>
@@ -199,9 +201,9 @@ const styleModel = computed(() => (style.value ? (style.value.models.model ?? Ob
     </header>
 
     <div class="grid grid-cols-2 gap-4 phone:grid-cols-1">
-      <StudioLookTags id="studio-look-face" :label="t('characters.field.face')" :hint="t('characters.field.face.hint')" :value="look.face" :max="CHARACTER_MAX_TEXT" :suggest="catalog" category="all" :format="format" @update="set({ face: $event })" />
-      <StudioLookTags id="studio-look-body" :label="t('characters.field.body')" :hint="t('characters.field.body.hint')" :value="look.body" :max="room(look.extra)" :suggest="catalog" group="appearance" :format="format" @update="set({ body: $event })" />
-      <StudioLookTags id="studio-look-extra" class="col-span-full" :label="t('studio.look.extra')" :hint="t('studio.look.extra.hint')" :value="look.extra" :max="room(look.body)" :suggest="catalog" category="all" :format="format" @update="set({ extra: $event })" />
+      <StudioLookTags id="studio-look-face" :label="t('characters.field.face')" :hint="t('characters.field.face.hint')" :value="look.face" :max="CHARACTER_MAX_TEXT" :slot-filter="TAG_START.face" @update="set({ face: $event })" />
+      <StudioLookTags id="studio-look-body" :label="t('characters.field.body')" :hint="t('characters.field.body.hint')" :value="look.body" :max="room(look.extra)" :slot-filter="TAG_START.body" @update="set({ body: $event })" />
+      <StudioLookTags id="studio-look-extra" class="col-span-full" :label="t('studio.look.extra')" :hint="t('studio.look.extra.hint')" :value="look.extra" :max="room(look.body)" @update="set({ extra: $event })" />
     </div>
     <p class="lm-hint -mt-3" data-testid="studio-look-weight-hint">{{ t('studio.look.tags.weightUse') }}</p>
     <p v-if="!catalog" class="lm-hint -mt-3" data-testid="studio-look-no-catalog">{{ t('studio.look.tags.noCatalog') }}</p>
@@ -245,7 +247,7 @@ const styleModel = computed(() => (style.value ? (style.value.models.model ?? Ob
           <label class="lm-label" for="studio-look-outfit-name">{{ t('studio.look.outfit.name') }}</label>
           <input id="studio-look-outfit-name" class="lm-input phone:min-h-touch" autocomplete="off" spellcheck="false" :maxlength="CHARACTER_MAX_NAME" :value="look.outfit.name" data-testid="studio-look-outfit-name" @input="setOutfit({ name: ($event.target as HTMLInputElement).value })" />
         </div>
-        <StudioLookTags id="studio-look-outfit-tags" :label="t('characters.outfit.tags')" :value="look.outfit.tags" :max="CHARACTER_MAX_TEXT" :suggest="catalog" group="clothing" :format="format" @update="setOutfit({ tags: $event })" />
+        <StudioLookTags id="studio-look-outfit-tags" :label="t('characters.outfit.tags')" :value="look.outfit.tags" :max="CHARACTER_MAX_TEXT" :slot-filter="TAG_START.outfit" @update="setOutfit({ tags: $event })" />
         <CharacterPalette v-if="outfitColours.length" id="studio-look-outfit-colours" :label="t('characters.colours.outfit')" :swatches="outfitColours" @update="setOutfitColour" />
         <CharacterTextField id="studio-look-outfit-description" :label="t('characters.outfit.description')" :hint="t('characters.outfit.description.hint')" :value="look.outfit.description" :rows="2" :max="CHARACTER_MAX_TEXT" @input="setOutfit({ description: $event })" />
       </template>
@@ -254,7 +256,7 @@ const styleModel = computed(() => (style.value ? (style.value.models.model ?? Ob
 
     <div class="flex flex-col gap-4">
       <CharacterTextField id="studio-look-description" :label="t('characters.field.description')" :hint="t('characters.field.description.hint')" :value="look.description" :max="CHARACTER_MAX_TEXT" @input="set({ description: $event })" />
-      <CharacterTextField id="studio-look-negative" :label="t('characters.field.negative')" :hint="t('characters.field.negative.hint')" :value="look.negative" :rows="2" :max="CHARACTER_MAX_TEXT" @input="set({ negative: $event })" />
+      <CharacterTextField id="studio-look-negative" :label="t('characters.field.negative')" :hint="t('characters.field.negative.hint')" :value="look.negative" :rows="2" :max="CHARACTER_MAX_TEXT" tags quiet @input="set({ negative: $event })" />
     </div>
 
     <StudioLookLoras

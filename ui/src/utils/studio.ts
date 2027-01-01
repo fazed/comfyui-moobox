@@ -17,6 +17,8 @@ export const STUDIO_STATE_VERSION = 1
 export const SOURCE = '@source'
 /** The place of a sheet for a quick sheet: the whole sheet in one picture, drawn without an edit model. */
 export const QUICK = '@quick'
+/** Limit for what a dress sheet wears. */
+export const MAX_WEAR = 2000
 export const STUDIO_LAST_STYLE_KEY = 'lm-ui.studio.style'
 export const STUDIO_LAST_ENGINE_KEY = 'lm-ui.studio.engine'
 export const STUDIO_CLIENT_KEY = 'lm-ui.studio.client'
@@ -166,8 +168,11 @@ const stem = (name: string) => slashed(name).split('/').pop()!.replace(/\.(safet
 /** The file ComfyUI lists for a name of the library: the same path, else the same file name in another folder, else the name as it is. */
 export const fileIn = (files: readonly string[], name: string): string => files.find((file) => slashed(file) === slashed(name)) ?? files.find((file) => stem(file) === stem(name)) ?? name
 
+/** Tags without the comma a chosen suggestion leaves at the end. */
+const tidyTags = (tags: string) => tags.trim().replace(/[\s,]+$/, '')
+
 /** The tags of the body with the other tags behind them: neither the manager's look nor a character has a field for those. */
-const bodyTags = (look: StudioLook) => [look.body, look.extra].map((tags) => tags.trim().replace(/[\s,]+$/, '')).filter(Boolean).join(', ')
+const bodyTags = (look: StudioLook) => [look.body, look.extra].map(tidyTags).filter(Boolean).join(', ')
 
 /** The LoRAs a draft is drawn with: those of the style, then those of the character. One the style names is not loaded twice. */
 export function drawnLoras(ofStyle: readonly StudioLora[], own: readonly StudioLora[]): StudioLora[] {
@@ -248,8 +253,9 @@ export function drawingFor(state: StudioState, entry: StudioSheet, slot: string,
     if (entry.kind === 'base') return picked ? { task: { kind: 'base', fix }, look: lookText(state.look), reference: picked } : { blocked: 'picked' }
     const base = sheetOf(state, 'base')
     const body = base ? sourceOf(state, base, picked) : ''
-    if (!entry.wear.trim()) return { blocked: 'wear' }
-    return body ? { task: { kind: 'dress', wear: entry.wear.trim(), fix }, look: lookText(state.look), reference: body } : { blocked: 'base' }
+    const wear = tidyTags(entry.wear)
+    if (!wear) return { blocked: 'wear' }
+    return body ? { task: { kind: 'dress', wear, fix }, look: lookText(state.look), reference: body } : { blocked: 'base' }
   }
   const reference = sourceOf(state, entry, picked)
   if (!reference) return { blocked: entry.kind === 'outfit' ? 'picked' : 'base' }

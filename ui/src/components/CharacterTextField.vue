@@ -3,13 +3,14 @@
  * A text field of a character. It reports every keystroke (`typing`: saved after a pause) and the loss of the focus
  * (saved at once). While it has the focus it keeps what is typed: the stored text, which the manager may have tidied
  * (spaces at the end), only comes back in after the focus left. With `tags` it is a field of tags: it suggests them
- * while typing and has a button that browses them, starting at the group `slotFilter`.
+ * while typing and has a button that browses them, starting at the group `slotFilter`;
+ * with `quiet` the page says itself that there is no tag catalog.
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import TagPickerButton from './TagPickerButton.vue'
 import TagTextarea from './TagTextarea.vue'
 
-const props = withDefaults(defineProps<{ id: string; label: string; hint?: string; value: string; rows?: number; max: number; tags?: boolean; slotFilter?: string }>(), { hint: '', rows: 3, tags: false, slotFilter: '' })
+const props = withDefaults(defineProps<{ id: string; label: string; hint?: string; value: string; rows?: number; max: number; tags?: boolean; slotFilter?: string; quiet?: boolean }>(), { hint: '', rows: 3, tags: false, slotFilter: '', quiet: false })
 const emit = defineEmits<{ input: [value: string]; commit: [] }>()
 
 const text = ref(props.value)
@@ -51,7 +52,7 @@ async function onBlur(): Promise<void> {
       <TagPickerButton :field="label" :text="text" :max="max" :slot-filter="slotFilter" @change="onInput" @close="emit('commit')" />
     </div>
     <label v-else class="lm-label" :for="id">{{ label }}</label>
-    <TagTextarea v-if="tags" v-bind="control" :model-value="text" @update:model-value="onInput" @focus="focused = true" @blur="onBlur" />
+    <TagTextarea v-if="tags" v-bind="control" :quiet="quiet" :model-value="text" @update:model-value="onInput" @focus="focused = true" @blur="onBlur" />
     <textarea v-else v-bind="control" :value="text" @focus="focused = true" @input="onInput(($event.target as HTMLTextAreaElement).value)" @blur="onBlur"></textarea>
     <p v-if="hint" :id="`${id}-hint`" class="lm-hint">{{ hint }}</p>
   </div>

@@ -1,5 +1,5 @@
 /**
- * Suggestions for the half-typed tag at the caret of a textarea, as the tag autocomplete of the nodes gives them
+ * Suggestions for the half-typed tag at the caret of a text field, as the tag autocomplete of the nodes gives them
  * (web/autocomplete.js): names and aliases from the tag catalog, `@` for artists only, Up and Down, Tab or Enter to
  * accept, Escape to close. An accepted tag goes in as an `input` event, so the field saves it like typed text.
  *
@@ -12,6 +12,7 @@ import { errorCode } from '@/api/stacks'
 import { tagsApi, type TagSuggestion } from '@/api/tags'
 import { useTagFormat } from '@/composables/useTagFormat'
 import { useValueSuggestions } from '@/composables/useValueSuggestions'
+import type { TextField } from '@/utils/caret'
 import { SUGGEST_MIN_CHARS } from '@/utils/suggest'
 import { completion, currentToken, inGroup, tagQuery } from '@/utils/tagText'
 
@@ -29,7 +30,7 @@ const noCatalogAt = ref<symbol | null>(null)
 /** Keys that move the caret away from the token. */
 const CARET_KEYS = /^(Arrow(Left|Right)|Home|End|Page(Up|Down))$/
 
-export function useTagSuggestions(field: Ref<HTMLTextAreaElement | null>) {
+export function useTagSuggestions(field: Ref<TextField | null>) {
   const self = Symbol('tag field')
   const { format, load: loadFormat } = useTagFormat()
   const suggestions = useValueSuggestions<TagSuggestion>(lookup, { first: 0 })
@@ -38,8 +39,8 @@ export function useTagSuggestions(field: Ref<HTMLTextAreaElement | null>) {
   let formatRead: Promise<void> | null = null
   let blocked = false
 
-  function readToken(el: HTMLTextAreaElement): Token | null {
-    const end = el.selectionStart
+  function readToken(el: TextField): Token | null {
+    const end = el.selectionStart!
     const found = el.selectionEnd === end && currentToken(el.value.slice(0, end))
     if (!found) return null
     const prefix = found.token.startsWith('@') ? '@' : ''
