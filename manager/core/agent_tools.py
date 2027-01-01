@@ -317,7 +317,7 @@ class Tools:
     def recipe(item: dict) -> dict:
         params = item.get("gen_params") if isinstance(item.get("gen_params"), dict) else {}
         return {"id": item["id"], "title": item["title"], "base_model": item["base_model"], "tags": item["tags"], "favorite": item["favorite"],
-                "loras": [{"name": lora.get("modelName") or lora.get("file_name"), "file": lora.get("file_name"), "strength": lora.get("strength"), "in_library": lora.get("inLibrary")} for lora in item["loras"]],
+                "loras": [{"name": lora.get("modelName") or lora.get("file_name"), "file": lora.get("file_name"), "strength": lora.get("strength"), "in_library": lora.get("inLibrary"), "same_name_in_library": bool(lora.get("possiblePath"))} for lora in item["loras"]],
                 "checkpoint": (item["checkpoint"] or {}).get("modelName") or (item["checkpoint"] or {}).get("name") if item["checkpoint"] else None,
                 "prompt": params.get("prompt") or "", "negative_prompt": params.get("negative_prompt") or ""}
 

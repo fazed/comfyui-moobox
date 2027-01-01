@@ -122,6 +122,8 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] Two ComfyUI tabs: the send goes to the tab you used last (focus it first). A subgraph loader is reached too.
 - [ ] A checkpoint, VAE or upscaler **Send to ComfyUI** sets the matching combo widget (`ckpt_name`, `vae_name`, ...), also with the other path separator.
 - [ ] From the browser extension: Send to ComfyUI reaches the same tab. (Owner's extension; not part of this pack.)
+- [ ] A recipe whose LoRA or checkpoint has no hash, with one library file of the same name: its details show **Same name** instead of *Missing*, with a link to that file;
+      **Re-match** with **Relaxed matching** turns it into *In library*. The recipe preview in the LoRA quick add shows *same name only*.
 - [ ] A recipe: **Send workflow** opens the embedded workflow as a **new tab** and does not replace the one you were working in.
 - [ ] Workflows library: **Open in ComfyUI** opens a saved workflow in a new tab; edit it in ComfyUI, then **Update from ComfyUI** in the library: the file on
       disk changes, the card shows the new node count. Reload the workflow in ComfyUI: it is still linked (no stray data in the saved file).

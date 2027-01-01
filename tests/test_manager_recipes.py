@@ -96,6 +96,42 @@ for _index, _case in enumerate(LISTS["list"]):
     setattr(Listing, f"test_list_{_index:02d}", case_test(run_list, _case))
 
 
+class SameName(RecipeCase):
+    async def shown(self, kind="loras", **entry):
+        path = Path(self.R) / "same-name.recipe.json"
+        entry = {"strength": 1, **entry}
+        path.write_text(json.dumps({"id": "same-name", "title": "x", "loras": [entry] if kind == "loras" else [], "checkpoint": entry if kind == "checkpoint" else None}), encoding="utf-8")
+        await self.recipes.scan()
+        response, body = await self.get("recipe/same-name")
+        self.assertEqual(response.status, 200, body)
+        found = body["loras"][0] if kind == "loras" else body["checkpoint"]
+        return found["inLibrary"], found["possiblePath"]
+
+    async def test_one_file_with_the_name_is_possible_and_never_in_library(self):
+        path = f"{self.L}/film_grain.safetensors"
+        for name in ("film_grain", "FILM_GRAIN.safetensors", "other\\folder\\film_grain.safetensors"):
+            self.assertEqual(await self.shown(file_name=name), (False, path), name)
+        self.assertEqual(await self.shown(file_name="no such file"), (False, None))
+        self.assertEqual(await self.shown(file_name=""), (False, None))
+
+    async def test_a_known_other_hash_or_version_is_not_possible(self):
+        self.assertEqual(await self.shown(file_name="film_grain", hash="9" * 64), (False, None))
+        self.assertEqual(await self.shown(file_name="film_grain", hash="9" * 10), (False, None))
+        self.assertEqual(await self.shown(file_name="film_grain", modelVersionId=987654), (False, None))
+
+    async def test_two_files_with_the_name_are_not_possible(self):
+        (Path(self.L) / "twin").mkdir()
+        (Path(self.L) / "twin" / "film_grain.safetensors").write_bytes(b"x")
+        await self.call("GET", "/api/lm/loras/scan")
+        await self.wait_idle()
+        self.assertEqual(await self.shown(file_name="film_grain"), (False, None))
+
+    async def test_a_checkpoint_by_its_file_name_or_name(self):
+        row = await self.recipes.library.read(lambda c: c.execute("SELECT stem, file_path FROM models WHERE library = 'checkpoints' LIMIT 1").fetchone())
+        for key in ("file_name", "name"):
+            self.assertEqual(await self.shown("checkpoint", **{key: row["stem"]}), (False, row["file_path"]))
+
+
 class NoRoot(RecipeCase):
     roots = False
 

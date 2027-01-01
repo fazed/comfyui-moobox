@@ -524,6 +524,8 @@ export interface RecipeLora {
   exclude?: boolean
   inLibrary?: boolean
   localPath?: string | null
+  /** Not matched by hash or version: the one library file with the same file name. */
+  possiblePath?: string | null
   preview_url?: string
   folder?: string
   reconnectSnapshot?: Record<string, unknown> | null
@@ -546,6 +548,8 @@ export interface RecipeCheckpoint {
   isDeleted?: boolean
   hashInvalid?: boolean
   localPath?: string | null
+  /** Not matched by hash or version: the one library file with the same file name. */
+  possiblePath?: string | null
   preview_url?: string
   thumbnailUrl?: string
   reconnectSnapshot?: Record<string, unknown> | null

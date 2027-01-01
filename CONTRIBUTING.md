@@ -113,7 +113,7 @@ These come from bugs we already had. Check them before you start and again befor
   Such a field stands between ComfyUI's own: give it their row (height 24, `margin` 0) and set its look per view in CSS from the parent (`.dom-widget >` is the classic view), as `.mb-component` in `web/css/loaders.css`.
   `listedName` in `web/loaderstate.js` repeats the model rule for the notes of Load Combined; change both together.
 - A recipe links to a model by hash or Civitai version only. An import can run before the library has computed its hashes, so an empty hash of a model found by name must
-  never replace the one the image names (`entry_for` in `manager/core/recipe_analysis.py`).
+  never replace the one the image names (`entry_for` in `manager/core/recipe_analysis.py`). A file that matches by name alone is reported as `possiblePath`, never as `inLibrary`.
 - `LORA_STACK` is MooBox-internal: rows are `(name, model strength, clip strength, selection)` (`logic.stack_rows`), where `selection` is the entry's trigger
   word choices in the loader's shape or `None` for all words. It lives in memory only; other packs' nodes, which unpack three values, cannot read it.
 

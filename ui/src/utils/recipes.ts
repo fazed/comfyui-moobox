@@ -7,13 +7,17 @@
 
 import type { AnalysisLora, RecipeAnalysis, RecipeCheckpoint, RecipeItem, RecipeLora, MatchingRecipe } from '@/api/types'
 
-export type LoraState = 'library' | 'missing' | 'deleted' | 'excluded'
+export type LoraState = 'library' | 'possible' | 'missing' | 'deleted' | 'excluded'
 
-/** Same order as the classic card: excluded, deleted / hash-invalid (not downloadable), in library, missing. */
-export function loraState(lora: Pick<RecipeLora, 'inLibrary' | 'isDeleted' | 'hashInvalid' | 'exclude'>): LoraState {
+/**
+ * Same order as the classic card: excluded, deleted / hash-invalid (not downloadable), in library, missing. 'possible': not matched by hash or
+ * version, but one library file has the same name (`possiblePath`).
+ */
+export function loraState(lora: Pick<RecipeLora, 'inLibrary' | 'possiblePath' | 'isDeleted' | 'hashInvalid' | 'exclude'>): LoraState {
   if (lora.exclude) return 'excluded'
   if (lora.inLibrary) return 'library'
   if (lora.isDeleted || lora.hashInvalid) return 'deleted'
+  if (lora.possiblePath) return 'possible'
   return 'missing'
 }
 
@@ -25,6 +29,7 @@ export interface RecipeLoraView {
   strength: number
   state: LoraState
   previewUrl: string
+  /** The matched library file, or for 'possible' the file with the same name. */
   localPath: string
   hash: string
   versionId: number | null
@@ -50,7 +55,7 @@ export function recipeLoraViews(recipe: Pick<RecipeItem, 'loras'>): RecipeLoraVi
       strength: finite(lora.strength, 1),
       state: loraState(lora),
       previewUrl: lora.preview_url ?? '',
-      localPath: lora.localPath ?? '',
+      localPath: lora.localPath || lora.possiblePath || '',
       hash: (lora.hash ?? '').toLowerCase(),
       versionId: typeof lora.modelVersionId === 'number' && lora.modelVersionId > 0 ? lora.modelVersionId : null,
       previousName: snapshot ? previous || '?' : null,
@@ -63,13 +68,14 @@ export function recipeLoraViews(recipe: Pick<RecipeItem, 'loras'>): RecipeLoraVi
 export interface Availability {
   total: number
   library: number
+  possible: number
   missing: number
   deleted: number
 }
 
 /** Excluded LoRAs do not count (the backend skips them as well). */
 export function availability(loras: readonly RecipeLora[]): Availability {
-  const result: Availability = { total: 0, library: 0, missing: 0, deleted: 0 }
+  const result: Availability = { total: 0, library: 0, possible: 0, missing: 0, deleted: 0 }
   for (const lora of loras) {
     const state = loraState(lora)
     if (state === 'excluded') continue
@@ -189,7 +195,7 @@ export interface AnalysisLoraView {
   name: string
   version: string
   strength: number
-  state: Exclude<LoraState, 'excluded'>
+  state: Exclude<LoraState, 'excluded' | 'possible'>
   thumbnailUrl: string
   baseModel: string
   versionId: number | null
@@ -200,7 +206,7 @@ export interface AnalysisLoraView {
 export interface AnalysisCheckpointView {
   name: string
   version: string
-  state: Exclude<LoraState, 'excluded'>
+  state: Exclude<LoraState, 'excluded' | 'possible'>
   thumbnailUrl: string
 }
 

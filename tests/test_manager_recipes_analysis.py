@@ -331,6 +331,7 @@ class Save(RecipeCase):
         work(lambda c: c.executemany("UPDATE models SET sha256 = ?, hash_status = ?, autov3 = ?, civ_id = ? WHERE id = ?", known))
         response, detail = await self.get(f"recipe/{saved['recipe_id']}")
         self.assertEqual([(entry["hash"], entry["inLibrary"]) for entry in detail["loras"]], [("a1a1a1a1a1a1", True), ("", False), ("0123456789ab", False)])  # the image names no hash for the second
+        self.assertEqual([entry["possiblePath"] for entry in detail["loras"]], [None, f"{self.L}/styles/detail_tweaker.safetensors", None])
         self.assertTrue(detail["checkpoint"]["inLibrary"])
 
     async def test_no_root_save(self):
