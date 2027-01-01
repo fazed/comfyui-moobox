@@ -54,6 +54,11 @@ INK, EYES, ANIMA_LORA, BIG_LORA, KREA_LORA = "styles/ink_sketch.safetensors", "d
 INK_WORDS = ["inksketch", "pen lines, hatching"]
 
 
+def listed(name: str) -> str:
+    """The name that ComfyUI lists for a LoRA, with the slashes of this system; the nodes accept both."""
+    return name.replace("/", os.sep)
+
+
 def tensors(names, shape=(4, 4)) -> dict:
     return {name: {"dtype": "BF16", "shape": list(shape), "data_offsets": [0, 0]} for name in names}
 

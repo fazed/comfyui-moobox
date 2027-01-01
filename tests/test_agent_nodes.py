@@ -15,7 +15,7 @@ from test_manager_mcp import McpCase
 
 import agent_nodes_support as support
 from manager.core import charactertext
-from agent_nodes_support import ANIMA_LORA, BIG_LORA, EYES, INK, INK_WORDS, KREA_LORA, agent_nodes, comfy_nodes, folder_paths, pack
+from agent_nodes_support import ANIMA_LORA, BIG_LORA, EYES, INK, INK_WORDS, KREA_LORA, agent_nodes, comfy_nodes, folder_paths, listed, pack
 
 try:
     import execution
@@ -196,9 +196,9 @@ class Snippets(GuideCase):
             "MooBoxIllustriousResolution": (832, 1216), "MooBoxWildcards": ("a lighthouse in {spring|winter}",),
             LOADER: (None, None, "inksketch,, pen lines, hatching", "<lora:ink_sketch:0.75>"), TRIGGERS: (None, None, "inksketch, (pen lines:1.2)", "<lora:ink_sketch:0.75>"),
             CHARACTER: ({"name": "Mira Vale", "tags": "red hair, green eyes, tall, yellow raincoat, boots", "face_tags": "red hair, green eyes", "description": "A tall woman. She wears a raincoat.", "negative": "hat",
-                         "id": "0123456789abcdef0123456789abcdef", "outfit": "11111111", "outfit_name": "Raincoat", "images": [{"id": "0123456789abcdef" * 4, "role": "sheet", "outfit": ""}]}, [(INK, 0.75, 0.75, None)],
+                         "id": "0123456789abcdef0123456789abcdef", "outfit": "11111111", "outfit_name": "Raincoat", "images": [{"id": "0123456789abcdef" * 4, "role": "sheet", "outfit": ""}]}, [(listed(INK), 0.75, 0.75, None)],
                         "red hair, green eyes, tall, yellow raincoat, boots", "red hair, green eyes", "A tall woman. She wears a raincoat.", "hat"),
-            STACK: (None, None, [(INK, 0.75, 0.75, agent_nodes.INK_SELECTION)], "inksketch,, (pen lines:1.2)", "<lora:ink_sketch:0.75>"),
+            STACK: (None, None, [(listed(INK), 0.75, 0.75, agent_nodes.INK_SELECTION)], "inksketch,, (pen lines:1.2)", "<lora:ink_sketch:0.75>"),
         }
         for node_id, wanted in expected.items():
             inputs = {name: value for name, value in self.workflow(node_id)["it"]["inputs"].items() if not isinstance(value, list)}
@@ -220,7 +220,10 @@ class LoraValues(GuideCase):
     def test_the_shape_is_the_one_the_editor_reads(self):
         """tests/state.test.mjs gives the same file to the editor's own functions."""
         answer = self.value(TRIGGERS, {"name": INK, "strength": 0.75, "clip_strength": 0.5, "words": ["inksketch", "(pen lines:1.2)"]}, {"name": EYES, "active": False})
-        self.assertEqual({"loras": json.loads(answer["value"]), "trigger_words": answer["trigger_words_output"]}, json.loads(FIXTURE.read_text(encoding="utf-8")))
+        wanted = json.loads(FIXTURE.read_text(encoding="utf-8"))
+        for lora in wanted["loras"]:
+            lora["name"] = listed(lora["name"])
+        self.assertEqual({"loras": json.loads(answer["value"]), "trigger_words": answer["trigger_words_output"]}, wanted)
 
     def test_word_choices(self):
         for words, output in ((None, "inksketch, pen lines, hatching"), ([], ""), (["pen lines, hatching"], "pen lines, hatching"), (["Hatching"], "hatching"),
@@ -241,7 +244,7 @@ class LoraValues(GuideCase):
     def test_missing_double_and_ambiguous_files(self):
         answer = self.value(TRIGGERS, {"name": "styles/ink_sketsh.safetensors"}, {"name": EYES}, {"name": "eyes"})
         self.assertNotIn("value", answer)
-        self.assertRegex(answer["errors"][0], r"not found.*Close names: styles/ink_sketch\.safetensors")
+        self.assertRegex(answer["errors"][0], "not found.*Close names: " + re.escape(listed(INK)))
         self.assertIn("twice", answer["errors"][1])
         for name in ("/etc/x.safetensors", "../x.safetensors"):
             self.assertIn("configured LoRA folders", self.value(TRIGGERS, {"name": name})["errors"][0])
@@ -254,7 +257,7 @@ class LoraValues(GuideCase):
         value = json.loads(answer["value"])
         self.assertEqual({key: value[key] for key in stack}, stack)
         self.assertEqual(answer["trigger_words_output"], "pen lines, hatching")
-        self.assertEqual([item["name"] for item in value["loras"]], [INK, "gone.safetensors"])
+        self.assertEqual([item["name"] for item in value["loras"]], [listed(INK), "gone.safetensors"])
         self.assertIn("gone.safetensors", answer["warnings"][0])
         self.assertEqual(self.value(TRIGGERS, *loras, stack=stack)["trigger_words_output"], "pen lines, hatching")
         self.assertIn("always gives all trigger words", self.value(LOADER, *loras, stack=stack)["warnings"][0])
@@ -323,7 +326,7 @@ class Checks(GuideCase):
             return lora_node(TRIGGERS, entries, model=["loader", 0], clip=["loader", 1])
         for entries, problem in (({}, "list of LoRAs"), ([1], "object with a name"), ([{"strength": 1}], "object with a name"), ([entry(INK, strength="1")], "numbers as strength"), ([entry(INK, active="yes")], "true or false"),
                                  ([entry(INK, words="ink")], "list of texts"), ([entry(INK, selection=[])], "list groups"), ([entry(INK, selection={"groups": [{"active": True}]})], "text in every group"),
-                                 ([entry("styles/ink_sketc.safetensors")], r"Close names: styles/ink_sketch\.safetensors"), ([entry("../x")], "configured LoRA folders")):
+                                 ([entry("styles/ink_sketc.safetensors")], "Close names: " + re.escape(listed(INK))), ([entry("../x")], "configured LoRA folders")):
             self.assertFinds("error", "l", "loras", problem, l=loras(entries))
         self.assertFinds("warning", "l", "loras", "keys that do nothing: clip_strength", l=loras([entry(EYES, clip_strength=1)]))
         self.assertFinds("warning", "l", "loras", "in the list twice", l=loras([entry(EYES), entry("eyes")]))
@@ -333,7 +336,7 @@ class Checks(GuideCase):
 
     def test_a_stack_applied_twice(self):
         stack = lora_node(STACK, [entry(EYES)], model=["loader", 0], clip=["loader", 1])
-        self.assertFinds("warning", "l", "lora_stack", "stack of node 's' is applied twice.*detail/eyes", s=stack, l=lora_node(TRIGGERS, [], model=["s", 0], clip=["s", 1], lora_stack=["s", 2]))
+        self.assertFinds("warning", "l", "lora_stack", "stack of node 's' is applied twice.*" + re.escape(listed(EYES)), s=stack, l=lora_node(TRIGGERS, [], model=["s", 0], clip=["s", 1], lora_stack=["s", 2]))
         # Passed on by a second stack node, and through a node of ComfyUI on the way.
         between = {"class_type": "ModelSamplingDiscrete", "inputs": {"model": ["s", 0], "sampling": "eps", "zsnr": False}}
         self.assertFinds("warning", "l", "lora_stack", "applied twice", s=stack, t=lora_node(STACK, [], lora_stack=["s", 2]), m=between, l=lora_node(LOADER, [], model=["m", 0], lora_stack=["t", 2]))
@@ -374,12 +377,12 @@ class Checks(GuideCase):
         node = lora_node(LOADER, [entry(ANIMA_LORA), entry(EYES)], model=["m", 0])
         found = self.problems(u=anima, m=shift, l=node)
         self.assertEqual(len(found), 1, found)
-        self.assertRegex(found[0][2], r"detail/eyes.*made for SDXL, while the model is Anima.*anima_base\.safetensors")
+        self.assertRegex(found[0][2], re.escape(listed(EYES)) + r".*made for SDXL, while the model is Anima.*anima_base\.safetensors")
         # A LoRA for Stable Diffusion 1.5 has the layer names of SDXL.
         old = "detail/old.safetensors"
         support.write_model(Path(folder_paths.get_folder_paths("loras")[0]) / old, support.tensors(["lora_unet_input_blocks_4_1_transformer_blocks_0_attn2_to_k.lora_down.weight"], (4, 768)))
         folder_paths.filename_list_cache.clear()
-        self.assertFinds("warning", "l", None, r"detail/old.*made for SD 1\.x/2\.x, while the model is SDXL", l=lora_node(LOADER, [entry(old), entry(EYES)], model=["loader", 0]))
+        self.assertFinds("warning", "l", None, re.escape(listed(old)) + r".*made for SD 1\.x/2\.x, while the model is SDXL", l=lora_node(LOADER, [entry(old), entry(EYES)], model=["loader", 0]))
         self.assertEqual(len(self.problems(l=lora_node(LOADER, [entry(old), entry(EYES)], model=["loader", 0]))), 1)
         self.assertFinds("warning", "l", None, "only 28 of its 40 blocks", u=anima, l=lora_node(LOADER, [entry(BIG_LORA)], model=["u", 0]))
         self.assertFinds("warning", "l", None, "auto_remap is false", u=anima, l=lora_node(LOADER, [entry(BIG_LORA)], model=["u", 0], auto_remap=False))
@@ -418,7 +421,7 @@ class Checks(GuideCase):
         finds("error", "list of objects as outfits", outfits=["robe"])
         finds("error", "list of objects as images", images=[{"role": "face"}])
         finds("error", "list of LoRAs", loras={})
-        finds("error", r"not found.*Close names: styles/ink_sketch\.safetensors", loras=[entry("styles/ink_sketc.safetensors")])
+        finds("error", "not found.*Close names: " + re.escape(listed(INK)), loras=[entry("styles/ink_sketc.safetensors")])
         finds("warning", r"'Gala' is no outfit.*Raincoat \(11111111\)", outfit="Gala")
         self.assertEqual(self.problems(**character_workflow(character_node(outfit="", loras=[entry(INK), entry("gone.safetensors", active=False)]))), [])
 
@@ -428,7 +431,7 @@ class Checks(GuideCase):
         for stack in ({}, {"s": lora_node(STACK, [], lora_stack=["c", 1])}):
             loose = {**character_workflow(), **stack, "l": lora_node(TRIGGERS, [], model=["loader", 0], clip=["loader", 1])}
             [found] = self.problems(**loose)
-            self.assertRegex(found[2], r"not loaded \(styles/ink_sketch.*output 1 \(LORA_STACK\)")
+            self.assertRegex(found[2], r"not loaded \(" + re.escape(listed(INK)) + r".*output 1 \(LORA_STACK\)")
         self.assertEqual(self.problems(**{**loose, "c": character_node(loras=[entry(INK, active=False)])}), [])
 
     def test_the_loras_of_a_character(self):
@@ -441,7 +444,7 @@ class Checks(GuideCase):
         anima = {"class_type": "UNETLoader", "inputs": {"unet_name": "anima_base.safetensors", "weight_dtype": "default"}}
         self.assertFinds("warning", "l", None, "made for SDXL, while the model is Anima", **{**workflow, "u": anima, "l": lora_node(TRIGGERS, [], model=["u", 0], clip=["loader", 1], lora_stack=["c", 1])})
         both = lora_node(TRIGGERS, [entry(INK)], model=["loader", 0], clip=["loader", 1], lora_stack=["c", 1], default_active=True)
-        self.assertFinds("warning", "l", "lora_stack", "applied twice, because nodes 'c', 'l' each name them: styles/ink_sketch", **{**workflow, "l": both})
+        self.assertFinds("warning", "l", "lora_stack", "applied twice, because nodes 'c', 'l' each name them: " + re.escape(listed(INK)), **{**workflow, "l": both})
         self.assertFinds("warning", "k", None, "applied twice, here and by node 'l'", **workflow, k=lora_node(LOADER, [entry(INK)], model=["l", 0], clip=["l", 1]))
         self.assertFinds("error", "l", "lora_stack", "needs LORA_STACK, but output 2", **{**workflow, "l": lora_node(TRIGGERS, [], model=["loader", 0], clip=["loader", 1], lora_stack=["c", 2])})
 
@@ -456,7 +459,7 @@ class Checks(GuideCase):
             chain["l"]["inputs"]["loras"] = json.dumps([entry(INK, selection={"groups": []}), entry(EYES)])
             found = self.problems(**chain)
             self.assertEqual(len(found), 1, found)
-            self.assertRegex(found[0][2], f"applied twice, because nodes 'a', 'b', 'l' each name them: {INK}, {EYES}")
+            self.assertRegex(found[0][2], "applied twice, because nodes 'a', 'b', 'l' each name them: " + re.escape(f"{listed(INK)}, {listed(EYES)}"))
 
     def test_the_image_of_a_character(self):
         def image(role, **changes):
@@ -515,7 +518,8 @@ class Skill(GuideCase):
         self.assertEqual(self.guide.check(workflow)["problems"], [])
         self.assertLessEqual({"MooBoxCheckpointLoader", TRIGGERS, "MooBoxPromptEncode", "MooBoxSeeds", "KSampler", "VAEDecode", "MooBoxSaveImageSimple"}, {node["class_type"] for node in workflow.values()})
         value = self.guide.lora_value(TRIGGERS, [{"name": INK, "strength": 0.75, "clip_strength": 0.75, "active": True, "words": ["inksketch", "pen lines"]}], None, None)["value"]
-        self.assertEqual(next(node["inputs"]["loras"] for node in workflow.values() if node["class_type"] == TRIGGERS), value)
+        shown = next(node["inputs"]["loras"] for node in workflow.values() if node["class_type"] == TRIGGERS)
+        self.assertEqual(shown.replace(INK, json.dumps(listed(INK))[1:-1]), value)
 
     def test_the_part_with_a_character_passes_the_check(self):
         part = next(json.loads(text) for text in re.findall(r"```json\n(.*?)```", SKILL.read_text(encoding="utf-8"), re.S) if CHARACTER in text)
@@ -569,7 +573,7 @@ class NodeTools(McpCase):
     async def test_make_lora_value(self):
         answer = await self.tool("make_lora_value", node=TRIGGERS, loras=[{"name": f"loras:{INK}"}, {"name": EYES, "clip_strength": 0.5}, {"name": ANIMA_LORA, "strength": 2, "active": False}], model="base_xl.safetensors")
         value = json.loads(answer["value"])
-        self.assertEqual([(item["name"], item["strength"], item["clipStrength"]) for item in value], [(INK, 0.75, 0.75), (EYES, 1, 0.5), (ANIMA_LORA, 2, 2)])
+        self.assertEqual([(item["name"], item["strength"], item["clipStrength"]) for item in value], [(listed(INK), 0.75, 0.75), (listed(EYES), 1, 0.5), (listed(ANIMA_LORA), 2, 2)])
         self.assertEqual([item["strength_from"] for item in answer["loras"]], ["recommended in the library", "1, because the library recommends none", "you"])
         self.assertEqual((answer["loras"][0]["base_model"], answer["model"]["family"], answer["input"]), ("SDXL 1.0", "SDXL", "loras"))
         self.assertEqual((len(answer["warnings"]), answer["trigger_words_output"]), (1, "inksketch, pen lines, hatching"))
@@ -590,7 +594,7 @@ class NodeTools(McpCase):
         answer = await self.tool("make_lora_value", node=STACK, stack_id=stack["id"])
         value = json.loads(answer["value"])
         self.assertEqual((value["id"], value["name"], value["revision"]), (stack["id"], "Sketchbook", 1))
-        self.assertEqual({key: value["loras"][0][key] for key in ("name", "strength", "clipStrength", "active")}, {"name": INK, "strength": 0.6, "clipStrength": 0.4, "active": True})
+        self.assertEqual({key: value["loras"][0][key] for key in ("name", "strength", "clipStrength", "active")}, {"name": listed(INK), "strength": 0.6, "clipStrength": 0.4, "active": True})
         self.assertEqual((answer["trigger_words_output"], answer["loras"][0]["strength_from"], answer["input"]), ("pen lines, hatching", "the stack", "stack"))
 
     async def test_make_character_value(self):
