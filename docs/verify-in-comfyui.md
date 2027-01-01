@@ -228,6 +228,9 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] After a ComfyUI restart: Load LoRA Stack, **Refresh** (or **Choose**) that stack: the row shows **N words off**; run it and check that `trigger_words` lacks the
       switched-off words and holds all words of a LoRA you never opened. Same with `MOOBOX_MANAGER=0` (the saved copy still filters). An older workflow with a Load
       LoRA Stack node opens and runs unchanged (all words).
+- [ ] LoRA Loader and LoRA Loader + Triggers, Nodes 2.0 and classic, dark and light: add a LoRA with the usage tips strength 0.8 and CLIP 0.4: it starts at 0.8 with
+      **CLIP 0.4** beside it. **Link** makes CLIP equal and the value goes away; one Ctrl+Z brings it back. The strength fields of all cards stay in one column. A LoRA without
+      a text encoder part says **No CLIP**, also in Load LoRA Stack, Character and the LoRA rows of MooBox LM. With `MOOBOX_MANAGER=0` the label stays and a new LoRA starts at 1.
 - [ ] After a ComfyUI restart, with central metadata storage on: a LoRA Loader + Triggers or Load LoRA Stack with a LoRA whose sidecar sits only in the central
       folder outputs its trigger words.
 - [ ] An older workflow with LoRA Loaders opens unchanged; the new `lora_stack` socket is empty and the saved lists and **family** are intact.

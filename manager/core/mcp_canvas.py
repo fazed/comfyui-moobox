@@ -13,7 +13,7 @@ from collections.abc import Callable
 from .agent_tools import LIBRARY_NAMES, READ, WRITE, Tool, ToolError, check_value, text
 from .bridge import MAX_CODE, MAX_VALUE, PROMPT_TARGET, Bridge, Report, excluded, node_key
 from .charactertext import chosen_text, saved_character
-from .mcp_tools import MAX_LORAS, OFFSET, RESULT_CHARS, STRENGTH, Answer, McpTools, lean, serialised, tips_of
+from .mcp_tools import MAX_LORAS, OFFSET, RESULT_CHARS, STRENGTH, Answer, McpTools, lean, recommended_clip, serialised, tips_of
 from .sidecar import DetailError
 from .workflowfile import workflow_format
 
@@ -64,7 +64,7 @@ CANVAS_TOOLS = (
               "type": "object", "required": ["name"], "additionalProperties": False, "properties": {
                   "name": text(description="loader_name or path, as search_models gave it."),
                   "strength": {**STRENGTH, "description": "Left out: the strength the library recommends, else 1."},
-                  "clip_strength": {**STRENGTH, "description": "Left out: the same as strength."}}}},
+                  "clip_strength": {**STRENGTH, "description": "Left out: in the proportion to strength that the library recommends, else the same as strength."}}}},
           "text": text(description=f"For nodes that take text: at most {MAX_VALUE} characters, with commas between tags."),
           "mode": text(enum=["append", "replace"], description="append when left out.")}, ("tab", "nodes"), danger=True),
     Tool("open_workflow", WRITE,
@@ -263,11 +263,13 @@ class McpCanvasTools(McpTools):
         loader_name, tags, reports = await self.loader_names(), [], []
         for lora in loras:
             name, data = await self.sendable(lora["name"], loader_name)
-            recommended = tips_of(data.get("usage_tips")).get("recommended_strength")
+            tips = tips_of(data.get("usage_tips"))
+            recommended = tips.get("recommended_strength")
             strength = lora.get("strength", 1 if recommended is None else recommended)
             source = "you" if "strength" in lora else "1, because the library recommends none" if recommended is None else "recommended in the library"
-            clip = lora.get("clip_strength", strength)
             check_value("strength", STRENGTH, strength)
+            clip = lora.get("clip_strength", recommended_clip(tips, strength))
+            check_value("clip_strength", STRENGTH, clip)
             tags.append(f"<lora:{name}:{tag_number(strength)}:{tag_number(clip)}>")
             reports.append({"file": name, "strength": strength, "clip_strength": clip, "strength_from": source})
         code = " ".join(tags)

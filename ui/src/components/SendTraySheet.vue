@@ -18,7 +18,7 @@ import { buildTrayCode, useSendTray } from '@/composables/useSendTray'
 import { useSendToWorkflow } from '@/composables/useSendToWorkflow'
 import { useStackPicker } from '@/composables/useStacks'
 import { stackEntryOf } from '@/utils/stacks'
-import { loraStrengths, type SendMode } from '@/utils/workflow'
+import { clipStrengthFor, type SendMode } from '@/utils/workflow'
 import { t } from '@/i18n'
 
 const emit = defineEmits<{ close: [] }>()
@@ -41,12 +41,12 @@ function send(mode: SendMode): void {
   void workflow.sendCode(code.value, mode, () => void copyCode())
 }
 
-/** The tray's LoRAs at their tray strength; the CLIP strength comes from the usage tips when there is one, as the syntax sends it. */
+/** The tray's LoRAs at their tray strength; the CLIP strength follows from the usage tips, as the syntax sends it. */
 function saveAsStack(): void {
   const entries = tray.entries.value
   useStackPicker().open({
     filePaths: entries.map((entry) => entry.item.file_path),
-    entries: entries.map((entry) => stackEntryOf(entry.item, entry.strength, loraStrengths(entry.item.usage_tips).clipStrength ?? entry.strength)),
+    entries: entries.map((entry) => stackEntryOf(entry.item, entry.strength, clipStrengthFor(entry.item.usage_tips, entry.strength))),
     fromTray: true,
   })
 }

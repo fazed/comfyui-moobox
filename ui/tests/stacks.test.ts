@@ -38,7 +38,7 @@ function entry(name: string, overrides: Partial<StackEntryDetail> = {}): StackEn
     model_name: name.replace(/\.safetensors$/, ''),
     base_model: 'SDXL 1.0',
     preview_url: '',
-    trigger_words: [],
+    trigger_words: [], text_encoder: null,
     ...overrides,
   }
 }
@@ -314,6 +314,14 @@ describe('Preset Stacks page', () => {
     expect(page.get('[data-testid="stack-row-0-link"]').attributes('aria-pressed')).toBe('true')
     expect(page.get('[data-testid="stack-row-1-link"]').attributes('aria-pressed')).toBe('false')
     expect(page.get('[data-testid="stack-row-0-clip"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('marks only a LoRA that is known to have no text encoder part', async () => {
+    const files = [entry('a.safetensors', { text_encoder: false }), entry('b.safetensors', { text_encoder: true }), entry('c.safetensors', { text_encoder: null })]
+    installBackend({ entries: files })
+    const { page } = await mountPage()
+    expect(files.map((_, index) => page.find(`[data-testid="stack-row-${index}-no-clip"]`).exists())).toEqual([true, false, false])
+    expect(page.get('[data-testid="stack-row-0-no-clip"]').attributes('title')).toContain('no text encoder part')
   })
 
   it('names every control of the rows', async () => {
@@ -1002,13 +1010,14 @@ describe('Add to preset stack picker', () => {
     installBackend()
     const tray = useSendTray()
     tray.clear()
-    tray.add([{ ...lora, usage_tips: '{"strength": 0.7}', civitai: {} }])
+    tray.add([{ ...lora, usage_tips: '{"strength": 0.8, "clip_strength": 0.4}', civitai: {} }])
+    tray.setStrength('D:/loras/style/d.safetensors', 0.6)
     wrapper = mount(SendTraySheet, { attachTo: document.body })
     await flushPromises()
     await body().get('[data-testid="send-tray-stack"]').trigger('click')
     expect(useStackPicker().pickerState.value).toEqual({
       filePaths: ['D:/loras/style/d.safetensors'],
-      entries: [{ sha256: 'f'.repeat(64), name: 'style/d.safetensors', strength: 0.7, clip_strength: 0.7, active: true }],
+      entries: [{ sha256: 'f'.repeat(64), name: 'style/d.safetensors', strength: 0.6, clip_strength: 0.3, active: true }],
       fromTray: true,
     })
     tray.clear()

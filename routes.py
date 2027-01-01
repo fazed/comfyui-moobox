@@ -81,7 +81,7 @@ def lora_fits(names: list, model_blocks: int | None, auto_remap: bool) -> dict[s
     return fits
 
 
-# The file of each LoRA and how it goes on an Anima model of model_blocks blocks. Names are matched as the loaders match them; those they would not find are left out.
+# The file of each LoRA, whether it has a text encoder part and how it goes on an Anima model of model_blocks blocks. Names are matched as the loaders match them; those they would not find are left out.
 @PromptServer.instance.routes.post("/moobox-lora/fit")
 async def fit(request: web.Request) -> web.Response:
     body = await request.json()

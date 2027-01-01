@@ -477,6 +477,8 @@ class Limits(unittest.TestCase):
     def test_usage_tips_of_any_shape(self):
         for tips in ("", "{broken", "[1]", None, {"strength": None}, {"strength": "strong"}):
             self.assertNotIn("recommended_strength", mcp_tools.tips_of(tips))
+        for case in json.loads(Path(__file__).with_name("clip_cases.json").read_text(encoding="utf-8")):
+            self.assertEqual(mcp_tools.recommended_clip(mcp_tools.tips_of(case["tips"]), case["strength"]), case["clip"], case)
         self.assertEqual(mcp_tools.tips_of({"strength": 0.5, "strength_max": 1, "note": ""}), {"recommended_strength": 0.5, "usage_tips": {"strength_max": 1}})
 
 

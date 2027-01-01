@@ -105,6 +105,7 @@ MooBox also adds eight schedulers to the scheduler list of ComfyUI's samplers (w
 
 The LoRA nodes show for which size of Anima (2B, 2.9B or 3.8B) a LoRA was made and how it fits the connected model. With the advanced
 option `auto_remap` (on by default) a LoRA of another size is renumbered for that model while it loads; the file is never changed.
+They also show **No CLIP** on a LoRA without a text encoder part, whose CLIP strength does nothing. A LoRA you add starts with the strengths recommended in MooBox LM.
 See [Anima sizes](docs/nodes.md#anima-sizes).
 
 <!-- generated:nodes -->

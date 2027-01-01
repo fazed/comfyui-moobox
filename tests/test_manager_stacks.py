@@ -35,7 +35,7 @@ class Crud(StackCase):
         self.assertEqual((stack["name"], stack["revision"], stack["created"], stack["modified"]), ("Portrait", 1, self.now, self.now))
         self.assertEqual(stack["entries"][0], {"sha256": SHA_A, "name": "film_grain.safetensors", "strength": 0.8, "clip_strength": 0.5, "active": True, "missing": False,
                                                "file_path": f"{self.L}/film_grain.safetensors", "current_name": "film_grain.safetensors", "model_name": "Film Grain",
-                                               "base_model": "SDXL 1.0", "preview_url": stack["entries"][0]["preview_url"], "trigger_words": ["grain", "film look, 35mm"]})
+                                               "base_model": "SDXL 1.0", "preview_url": stack["entries"][0]["preview_url"], "trigger_words": ["grain", "film look, 35mm"], "text_encoder": stack["entries"][0]["text_encoder"]})
         self.assertIn("film_grain.webp", stack["entries"][0]["preview_url"])
         _, body = await self.get(f"stacks/{stack['id']}")
         self.assertEqual(body["stack"], stack)

@@ -3,6 +3,7 @@ import asyncio
 import json
 import os
 import unittest
+from unittest.mock import AsyncMock, patch
 
 from bridge_support import CANVAS, FakeTabs
 from manager.core import mcp, mcp_canvas
@@ -236,6 +237,13 @@ class Send(CanvasCase):
         self.assertEqual({result["node_id"]: result.get("error", "")[:19] for result in answer["results"]}, {1: "", 2: "This node takes no ", 99: "There is no such no"})
         self.assertEqual([(lora["file"], lora["strength_from"]) for lora in answer["loras"]], [(ink, "recommended in the library"), (one, "you")])
         self.assertIn("Ctrl+Z", answer["note"])
+
+    async def test_the_clip_strength_follows_the_recommended_proportion(self):
+        for tips, lora, tag in (({"strength": 0.8, "clip_strength": 0.4}, {}, "0.8:0.4"), ({"strength": 0.8, "clip_strength": 0.4}, {"strength": 0.6}, "0.6:0.3"),
+                                ({"strength": 0.8, "clip_strength": 0.4}, {"strength": 0.6, "clip_strength": 0.6}, "0.6:0.6"), ({"strength": 0.8}, {"strength": 0.6}, "0.6:0.6")):
+            with patch.object(mcp_canvas.McpCanvasTools, "stored", AsyncMock(return_value={"usage_tips": json.dumps(tips)})):
+                await self.tool("send_to_canvas", tab=self.tab, nodes=[{"node_id": 1}], loras=[{"name": INK, **lora}])
+            self.assertEqual(self.sent(LORA_CODE)[-1]["code"], f"<lora:{INK.replace('/', os.sep)}:{tag}>")
 
     async def test_text(self):
         answer = await self.tool("send_to_canvas", tab=self.tab, nodes=[{"node_id": 2}, {"node_id": 5, "graph_id": "sg-1"}], text="a lighthouse", mode="replace")

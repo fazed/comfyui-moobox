@@ -66,7 +66,7 @@ async function harness(fetchApi, manager = false, fit) {
     addEventListener: (type, listener) => listeners.add(listener),
     removeEventListener: (type, listener) => listeners.delete(listener),
   };
-  const context = vm.createContext({ document, window: { innerWidth: 1200, innerHeight: 800 }, URL, AbortController, Event, setTimeout, clearTimeout, queueMicrotask, console });
+  const context = vm.createContext({ document, window: { innerWidth: 1200, innerHeight: 800 }, URL, AbortController, AbortSignal, Event, setTimeout, clearTimeout, queueMicrotask, console });
   const synthetic = (exports) => new vm.SyntheticModule(Object.keys(exports), function () {
     for (const [name, value] of Object.entries(exports)) this.setExport(name, value);
   }, { context });
@@ -316,11 +316,12 @@ test('the rows show the Anima size of their LoRA and the list takes the wheel', 
   const asked = [];
   const { widget, configure } = await harness(async () => answer({}), false, (body) => {
     asked.push(body);
-    return answer({ loras: { 'styles/film.safetensors': { family: 'Anima', size: '2B', exact: true, fit: null, applied: null, used: null }, 'gone.safetensors': { family: 'SDXL', size: null, fit: null } } });
+    return answer({ loras: { 'styles/film.safetensors': { family: 'Anima', size: '2B', exact: true, fit: null, applied: null, used: null, text_encoder: false }, 'gone.safetensors': { family: 'SDXL', size: null, fit: null } } });
   });
   configure(SNAPSHOT);
   for (let turn = 0; turn < 5; turn++) await tick();
   const rows = find(widget.element, (el) => el.className === 'mb-list mb-stack-list').children;
+  assert.deepEqual(rows.map((row) => find(row, (el) => el.className?.endsWith('mb-no-clip')).hidden), [false, true]);
   assert.deepEqual(rows.map((row) => find(row, (el) => el.className === 'mb-fit')).map((el) => (el.hidden ? '' : el.textContent)), ['2B', '']);
   assert.deepEqual(asked, [{ names: ['gone.safetensors', 'styles/film.safetensors'], model_blocks: null, auto_remap: true }]);
   assert.equal(find(widget.element, (el) => el.textContent === 'missing'), undefined, 'only the library says missing here');
