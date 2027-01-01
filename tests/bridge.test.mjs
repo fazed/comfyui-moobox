@@ -437,6 +437,17 @@ for (const format of ['ui', 'api']) {
   });
 }
 
+test('the nodes of an opened workflow are reported before the answer, so a canvas read right after it is not of the tab before', async () => {
+  const { api, app, requests } = await harness();
+  withStore(app, ['Lighthouse'], 'Lighthouse');
+  app.loadGraphData = async (...args) => { app.activate(args[3]); return {}; };
+  const before = requests.length;
+  api.dispatch('moobox_lm.open_workflow', { request_id: 'n3', workflow: { nodes: [], links: [] }, format: 'ui', name: 'Harbour', file_path: null, sha256: null });
+  await settle();
+  const [report, reply] = requests.slice(before);
+  assert.deepEqual([report.path, report.body.workflow_name, reply.path], ['/lm/register-nodes', 'Harbour', '/lm/bridge/reply']);
+});
+
 test('a load that ComfyUI gives up on is an error, which says when a tab was left behind', async () => {
   for (const [load, expected] of [
     [async () => false, /^ComfyUI could not load this workflow\.$/],

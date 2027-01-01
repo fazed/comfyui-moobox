@@ -253,6 +253,9 @@ export function createBridge(available) {
       } catch (error) {
         answer = { error: messageOf(error) };
       }
+      // The nodes of the new tab first: who gets the answer may ask for the canvas at once.
+      clearTimeout(timer);
+      await send();
       await reply(detail.request_id, answer).catch(() => {});
       schedule("open_workflow");
     },

@@ -126,6 +126,7 @@ These come from bugs we already had. Check them before you start and again befor
   `family_entries`), and test it by running the node and comparing its output with `extract_generation` for the same graph.
 
 - ComfyUI puts a workflow you load under the name of an open tab in that tab. Symptom: opening a recipe's workflow called "Lighthouse" while an unsaved "Lighthouse" was open replaced it without a question, and under the name of a
+- The canvas report of `web/bridge.js` waits 300 ms for more changes. Symptom: `get_canvas` right after `open_workflow` gave the nodes of the tab before with the workflow of the new one. An event that answers a caller sends the report first, then the answer (`tests/bridge.test.mjs`).
   saved workflow it opened in the tab of that file, so that Save would overwrite it. Cause: `loadGraphData` and `loadApiJson` look for a workflow by its name. Choose a name that no open or saved workflow has (`freeName` in `web/bridgestate.js`) and pass `newWorkflow: true`, which frontends
   that know it follow. A file of the Workflows library goes back to its own tab, recognised by `file_path` in `extra.moobox_lm` and never by the name alone, and only after a question when that tab has unsaved changes (`libraryTarget`).
   ComfyUI's `isModified` does not answer that: it misses an edit that is not recorded yet and is also true for a workflow nobody edited. Use the marker's `dirty`, which the bridge also writes into the state ComfyUI keeps for a tab that is not active, and for the active tab the live graph.
