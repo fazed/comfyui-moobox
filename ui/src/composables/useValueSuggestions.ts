@@ -3,11 +3,12 @@
  * a debounced lookup that aborts the previous one, the option list, the
  * highlighted option and the listbox keys (Up/Down wrap, Enter picks the
  * highlighted option, Escape closes). The lookup is passed in, so the same
- * logic serves local filtering and the manager's search routes. Nothing runs
- * after the owning component unmounts.
+ * logic serves local filtering and the manager's search routes. `first` is
+ * the option a new list highlights; none by default. Nothing runs after the
+ * owning component unmounts.
  */
 
-import { onScopeDispose, ref } from 'vue'
+import { onScopeDispose, ref, shallowRef } from 'vue'
 import { moveActive, SUGGEST_DEBOUNCE_MS } from '@/utils/suggest'
 
 export interface ValueSuggestion {
@@ -18,10 +19,10 @@ export interface ValueSuggestion {
   detail?: string
 }
 
-export type SuggestionLookup = (query: string, signal: AbortSignal) => Promise<ValueSuggestion[]>
+export type SuggestionLookup<T = ValueSuggestion> = (query: string, signal: AbortSignal) => Promise<T[]>
 
-export function useValueSuggestions(lookup: SuggestionLookup, debounceMs = SUGGEST_DEBOUNCE_MS) {
-  const options = ref<ValueSuggestion[]>([])
+export function useValueSuggestions<T = ValueSuggestion>(lookup: SuggestionLookup<T>, { debounceMs = SUGGEST_DEBOUNCE_MS, first = -1 } = {}) {
+  const options = shallowRef<T[]>([])
   const active = ref(-1)
   const open = ref(false)
   let controller: AbortController | null = null
@@ -41,7 +42,7 @@ export function useValueSuggestions(lookup: SuggestionLookup, debounceMs = SUGGE
       const list = await lookup(query, current.signal)
       if (current.signal.aborted) return
       options.value = list
-      active.value = -1
+      active.value = first
       open.value = list.length > 0
     } catch {
       if (!current.signal.aborted) close()
@@ -61,7 +62,7 @@ export function useValueSuggestions(lookup: SuggestionLookup, debounceMs = SUGGE
   }
 
   /** Listbox keys; returns true when the key was handled (the caller then does nothing else with it). */
-  function onKeydown(event: KeyboardEvent, pick: (option: ValueSuggestion) => void): boolean {
+  function onKeydown(event: KeyboardEvent, pick: (option: T) => void): boolean {
     if (!open.value || !options.value.length) return false
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()

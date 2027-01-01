@@ -7,7 +7,7 @@ import type { CharacterSummary } from '@/api/characters'
 import { useAppSettings } from '@/composables/useAppSettings'
 import { SAVE_DELAY_MS, useCharacters, type CharactersState } from '@/composables/useCharacters'
 import { useConfirm, useToasts } from '@/composables/useFeedback'
-import { applyEdits, checkImages, draftTags, editsBody, fieldLabel, imageKey, listCharacters, missingEntries, outfitKey, rebaseEdits, sectionText, summaryOf } from '@/utils/characters'
+import { addDraftTag, applyEdits, checkImages, draftTags, editsBody, fieldLabel, imageKey, listCharacters, missingEntries, outfitKey, rebaseEdits, removeDraftTag, sectionText, summaryOf } from '@/utils/characters'
 import { character, ID, image, installCharacters, json, lora, OUTFIT } from './characterBackend'
 
 const TAGS = outfitKey(OUTFIT, 'tags')
@@ -86,6 +86,30 @@ describe('list, images and draft helpers', () => {
     const tags = draftTags({ name: '', face: 'a, (b, c:1.2)', body: '', outfit: 'd', description: '', negative: '', loras: [], left_out: [{ tag: 'e', section_label: 'Places' }] })
     expect(tags.map((entry) => [entry.tag, entry.section])).toEqual([['a', 'face'], ['(b, c:1.2)', 'face'], ['d', 'outfit'], ['e', 'left']])
     expect(sectionText(tags, 'face')).toBe('a, (b, c:1.2)')
+  })
+
+  it('adds, moves and removes one tag of a draft and leaves the other chips as they are', () => {
+    const tags = draftTags({ name: '', face: 'a, (b, c:1.2)', body: '(Long Hair:1.1)', outfit: 'd', description: '', negative: '', loras: [], left_out: [{ tag: 'e_f', section_label: 'Places' }] })
+    const shown = (list: typeof tags) => list.map((entry) => `${entry.section}:${entry.tag}`)
+    const added = addDraftTag(tags, 'face', 'solo')
+    expect(added.slice(0, -1)).toEqual(tags)
+    expect(added.at(-1)).toMatchObject({ section: 'face', tag: 'solo', group: '' })
+
+    // From Left out with its id and group, from another section with its weight, and out of a weight group.
+    expect(addDraftTag(tags, 'outfit', 'e f').at(-1)).toEqual({ ...tags[4], section: 'outfit' })
+    expect(shown(addDraftTag(tags, 'face', 'long hair'))).toEqual(['face:a', 'face:(b, c:1.2)', 'outfit:d', 'left:e_f', 'face:(Long Hair:1.1)'])
+    expect(shown(addDraftTag(tags, 'body', 'b'))).toEqual(['face:a', 'face:(c:1.2)', 'body:(Long Hair:1.1)', 'outfit:d', 'left:e_f', 'body:b'])
+
+    const removed = removeDraftTag(tags, 'c', 'face')
+    expect(removed[1]).toEqual({ ...tags[1], tag: '(b:1.2)' })
+    expect(removeDraftTag(tags, 'd', 'face')).toEqual(tags)
+    // An id is never given out again.
+    const gone = removeDraftTag(added, 'solo', 'face')
+    expect(added.map((entry) => entry.id)).not.toContain(addDraftTag(gone, 'face', 'new').at(-1)!.id)
+    // A weight that no longer fits is left behind, as the picker counted without it.
+    const full = [...tags, { id: -1, tag: 'x'.repeat(8000 - 11), section: 'outfit' as const, group: '' }].filter((entry) => entry.tag !== 'd')
+    expect(addDraftTag(full, 'outfit', 'long hair').at(-1)!.tag).toBe('long hair')
+    expect(sectionText(addDraftTag(full, 'outfit', 'long hair'), 'outfit')).toHaveLength(8000)
   })
 })
 

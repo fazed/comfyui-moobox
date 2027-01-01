@@ -190,6 +190,7 @@ class Routes(SyncCase):
         self.assertEqual((await self.get("tags/search", 409, q="hair"))["code"], "no_catalog")
         self.assertEqual((await self.get("tags/detail", 409, name="ahoge"))["code"], "no_catalog")
         self.assertEqual((await self.get("tags/slots", 409))["code"], "no_catalog")
+        self.assertEqual((await self.get("tags/suggest", 409, q="ha"))["code"], "no_catalog")
         self.assertEqual((await self.post("tag-catalog/remove"))["success"], True)
 
     async def test_download_build_search_and_remove(self):
@@ -253,6 +254,35 @@ class Routes(SyncCase):
         await self.post("tag-catalog/remove")
         self.assertEqual(self.files(), [])
         self.assertEqual((await self.get("tag-catalog/status"))["state"], "missing")
+
+    async def test_suggestions_complete_a_half_typed_tag(self):
+        rows = ["100%_orange,general,a,b,,1,approved,70,", "1000_orange,general,a,b,,1,approved,900,", "hat,general,a,b,,1,approved,500,headwear", "top_hat,general,a,b,,1,approved,90,"]
+        taxonomy = (TAXONOMY.decode() + "\n".join(rows) + "\n").encode()
+        self.tags.sources = sources(taxonomy=taxonomy)
+        await self.build(taxonomy=taxonomy)
+        await self.post("tags/notes", {"name": "jitome", "aliases": "deadpan, Sleepy lids"})
+
+        async def names(**params):
+            return [item["name"] for item in (await self.get("tags/suggest", **params))["items"]]
+        # Names that start with the text, then names that hold it, each by post count.
+        self.assertEqual((await self.get("tags/suggest", q="ha"))["items"][0], {"name": "hair_over_one_eye", "category": "general", "postCount": 300000, "alias": None})
+        self.assertEqual(await names(q="ha"), ["hair_over_one_eye", "hat", "long_hair", "top_hat", "big_hat_(artist)"])
+        self.assertEqual(await names(q=" Long HA"), ["long_hair"])
+        self.assertEqual(await names(q="ha", limit=2), ["hair_over_one_eye", "hat"])
+        # An alias of the catalog and a search word of the user, each only from its start.
+        self.assertEqual((await self.get("tags/suggest", q="twin_"))["items"], [{"name": "twintails", "category": "general", "postCount": 900000, "alias": "twin_tails"}])
+        self.assertEqual((await self.get("tags/suggest", q="sleepy l"))["items"], [{"name": "jitome", "category": "general", "postCount": 90000, "alias": "sleepy_lids"}])
+        self.assertEqual((await self.get("tags/suggest", q="jito"))["items"][0]["alias"], None)
+        self.assertEqual((await names(q="lids"), await names(q="wear")), ([], []))
+        # _ and % are plain characters, and escaped brackets count as brackets.
+        self.assertEqual(await names(q="100%"), ["100%_orange"])
+        self.assertEqual(await names(q="g_h"), ["long_hair", "big_hat_(artist)"])
+        self.assertEqual(await names(q="big hat \\(ar"), ["big_hat_(artist)"])
+        self.assertEqual(await names(q="ha", category="artist"), ["big_hat_(artist)"])
+        self.assertEqual(await names(q="sleepy", category="artist"), [])
+        self.assertEqual((await names(q=" "), await names()), ([], []))
+        for params in ({"category": "nope"}, {"limit": "0"}, {"limit": "51"}):
+            self.assertEqual((await self.get("tags/suggest", 400, q="ha", **params))["code"], "invalid_parameter", params)
 
     async def test_a_wrong_download_keeps_the_catalog(self):
         await self.build()

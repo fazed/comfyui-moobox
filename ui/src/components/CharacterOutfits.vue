@@ -12,7 +12,7 @@ import type { Character, CharacterOutfit, NewOutfit } from '@/api/characters'
 import type { CharactersState } from '@/composables/useCharacters'
 import { useConfirm } from '@/composables/useFeedback'
 import { outfitSwatches, withColour } from '@/utils/characterColours'
-import { CHARACTER_MAX_OUTFITS, CHARACTER_MAX_TEXT } from '@/utils/characters'
+import { CHARACTER_MAX_OUTFITS, CHARACTER_MAX_TEXT, TAG_START } from '@/utils/characters'
 import { rovingIndex } from '@/utils/settingsTabs'
 import { nameError } from '@/utils/stacks'
 import { t } from '@/i18n'
@@ -114,6 +114,8 @@ async function remove(outfit: CharacterOutfit): Promise<void> {
             :label="t('characters.outfit.tags')"
             :value="outfit.tags"
             :max="CHARACTER_MAX_TEXT"
+            tags
+            :slot-filter="TAG_START.outfit"
             @input="state.editOutfit(outfit.id, 'tags', $event, true)"
             @commit="emit('commit')"
           />

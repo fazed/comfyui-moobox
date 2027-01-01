@@ -25,7 +25,7 @@ import type { CharactersState } from '@/composables/useCharacters'
 import { copyText, useToasts } from '@/composables/useFeedback'
 import { useSendToWorkflow } from '@/composables/useSendToWorkflow'
 import { bodySwatches, withColour } from '@/utils/characterColours'
-import { CHARACTER_MAX_NOTES, CHARACTER_MAX_TEXT } from '@/utils/characters'
+import { CHARACTER_MAX_NOTES, CHARACTER_MAX_TEXT, TAG_START } from '@/utils/characters'
 import { rekaLayerOpen } from '@/utils/dismiss'
 import { formatDateTime } from '@/utils/format'
 import { nameError, stackTags } from '@/utils/stacks'
@@ -181,6 +181,8 @@ async function startExport(): Promise<void> {
         :hint="t(`characters.field.${field}.hint`)"
         :value="character[field]"
         :max="CHARACTER_MAX_TEXT"
+        tags
+        :slot-filter="TAG_START[field]"
         @input="state.edit({ [field]: $event }, true)"
         @commit="commit"
       />
@@ -204,6 +206,7 @@ async function startExport(): Promise<void> {
         :hint="t(`characters.field.${field}.hint`)"
         :value="character[field]"
         :rows="field === 'negative' ? 2 : 3"
+        :tags="field === 'negative'"
         :max="field === 'notes' ? CHARACTER_MAX_NOTES : CHARACTER_MAX_TEXT"
         @input="state.edit({ [field]: $event }, true)"
         @commit="commit"

@@ -38,6 +38,7 @@ SUMMARY_CAP = 240
 BEST = 60
 CANDIDATES = 300
 MAX_LIMIT = 200
+MAX_SUGGESTIONS = 50
 MAX_NOTE = 2000
 MAX_WORDS = 500
 MAX_NAME = 200
@@ -324,6 +325,29 @@ def favourite_rows(connection: sqlite3.Connection, notes: dict[str, dict], text:
     return [row for row in rows if wanted <= terms_of(f"{row[0]} {row[4]} {notes[row[0]]['aliases']}")]
 
 
+def completions(connection: sqlite3.Connection, query: str, category: str, own: dict[str, list[str]], limit: int) -> list[dict]:
+    """The tags for a half-typed tag, by the rules of `searchTags` in web/tags.js: names and aliases that start with it, then names that hold it, each by post count.
+    `own` maps a tag name to the user's own search words for it, which count as aliases. `instr` and `substr` take the text as it is, without wildcards."""
+    text = re.sub(r"\\([()])", r"\1", query.lstrip().lower().replace(" ", "_"))
+    if not text:
+        return []
+    mine = {name: word for name, words in own.items() for word in reversed(words) if word.startswith(text)}
+    scope, values = within(category, 0)
+    columns = "SELECT name, category, post_count, aliases FROM tags WHERE"
+    # The names are found in their index and the aliases by reading every row; the tags that only hold the text are looked up when there is room left.
+    rows = connection.execute(f"{columns} id IN (SELECT id FROM tags WHERE name >= ? AND name < ? UNION SELECT id FROM tags WHERE aliases != '' AND instr(char(10) || aliases, char(10) || ?) "
+                              f"UNION SELECT id FROM tags WHERE name IN ({','.join('?' * len(mine))})){scope} ORDER BY post_count DESC LIMIT ?",
+                              (text, text + chr(0x10FFFF), text, *mine, *values, limit)).fetchall()
+    if len(rows) < limit:
+        found = {row[0] for row in rows}
+        held = connection.execute(f"{columns} id IN (SELECT id FROM tags WHERE instr(name, ?)){scope} ORDER BY post_count DESC LIMIT ?", (text, *values, limit)).fetchall()
+        rows += [row for row in held if row[0] not in found][:limit - len(rows)]
+
+    def alias(name: str, aliases: str) -> str | None:
+        return None if name.startswith(text) else next((alias for alias in aliases.split("\n") if alias.startswith(text)), mine.get(name))
+    return [{"name": name, "category": kind, "postCount": posts, "alias": alias(name, aliases)} for name, kind, posts, aliases in rows]
+
+
 def own_words(notes: dict[str, dict]) -> dict[str, set[str]]:
     return {name: terms_of(note["aliases"]) for name, note in notes.items() if note["aliases"]}
 
@@ -513,6 +537,21 @@ class TagCatalog:
                     page, more = [rows[rowid] for rowid in ids[offset:offset + limit]], len(ids) > offset + limit
                 blank = {"favorite": False, "note": "", "aliases": ""}
                 return {"items": [{"name": row[0], "category": row[1], "postCount": row[2], "slot": row[3], "slotLabel": slot_label(row[3]), "summary": row[4], **notes.get(row[0], blank)} for row in page], "hasMore": more}
+            finally:
+                connection.close()
+        return await asyncio.to_thread(work)
+
+    async def suggest(self, query) -> dict:
+        """The tags that complete `q`, of one category or `all`; `alias` is the other name that matched, None when the tag's own name did."""
+        text, category, limit = query.get("q", ""), query.get("category", "all"), number(query, "limit", 10, 1, MAX_SUGGESTIONS)
+        if category != "all" and category not in CATEGORIES:
+            raise invalid(f"category must be all or one of {', '.join(CATEGORIES)}.")
+        own = {name: [tag_name(word) for word in note["aliases"].split(",")] for name, note in (await self.notes()).items() if note["aliases"]}
+
+        def work() -> dict:
+            connection = self.open()
+            try:
+                return {"items": completions(connection, text, category, own, limit)}
             finally:
                 connection.close()
         return await asyncio.to_thread(work)

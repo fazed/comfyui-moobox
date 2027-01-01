@@ -60,7 +60,8 @@ Open MooBox LM with its button in ComfyUI's top bar, or go to your ComfyUI addre
 and explains the [**Tags** page](https://github.com/fazed/comfyui-moobox/wiki/MooBox-LM-Web-UI#tags), which finds a Danbooru tag from a description of what it looks like.
 
 The **Characters** page keeps the characters you use again and again: the tags for face, body and outfits, a description, the LoRAs with
-their strengths, and pictures such as a character sheet. Start empty, paste a prompt, or start from a picture, a recipe or a LoRA, and send
+their strengths, and pictures such as a character sheet. With the tag catalog of the **Tags** page, the tag fields suggest tags while you
+type and **Browse tags** lets you pick them. Start empty, paste a prompt, or start from a picture, a recipe or a LoRA, and send
 the tags and LoRAs to your workflow with one click. In ComfyUI, right-click a node with pictures and choose **Add to character…** to keep one
 with a character. **Export** makes a file of one character to share; the prompt and workflow inside its pictures are left out unless you keep them.
 A character can also hold its **proportions** (a neutral figure with a slider per measure), its **colours** and a **base**: what it wears without an

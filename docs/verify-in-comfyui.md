@@ -331,6 +331,15 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
       is in the character with its role and outfit; adding it again says that it is already there.
 - [ ] **New character** from an image with a prompt, from one without, and from the details of a LoRA. The picture is added to the new character.
 - [ ] The details of a LoRA list the characters that use it.
+- [ ] With a tag catalog, type `long ha` in the face, body, clothing tags and negative fields and in the pasted prompt of **New character**: the list stands at the caret,
+      also near the bottom of the window and in the dialog, and is not cut off. Up, Down, Tab and Enter choose, a click or tap too; Escape closes the list and not the dialog.
+      `@` suggests artists only. The description, outfit description and notes suggest nothing. A chosen tag is still there after a reload.
+- [ ] **Browse tags** beside those fields (not the pasted prompt) opens at hair, *Appearance*, *Clothing* and all groups. A tag goes into the field and out of it at once, also one
+      written as `(Long Hair:1.2)`; the dialog stays open. Over **New character**, Escape and a click outside close only the picker.
+- [ ] **New character** from a prompt: **Browse tags** at Face and hair, Body and Outfit adds a tag as a chip; one from another section or from Left out moves there. A draft without
+      tags (an image without a prompt) offers the same buttons. The created character has the tags as shown.
+- [ ] Without a tag catalog the field says once that suggestions need it, and **Browse tags** explains it, both with a link to the Tags page. After a build both work without a reload.
+- [ ] The list and the picker in the dark and the light theme, on a phone-width window, and in the overlay and the sidebar panel.
 - [ ] **Export** a character and **Import** the file: everything is back under a new name, and the pictures hold no prompt or workflow unless you kept them.
 
 ## Known limits to expect
