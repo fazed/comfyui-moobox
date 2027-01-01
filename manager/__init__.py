@@ -78,7 +78,7 @@ def make_context(user_dir: str, folders: Callable[[str], list[str]], standalone:
     return Context(settings, themes, os.path.join(PACK_DIR, "ui", "dist"), library, detail, fileops, sync, downloads, recipes, analysis, updates, usage, examples, example_downloads, secondary, bridge=bridge,
                    workflows=WorkflowService(library, fileops, sync, downloads), wildcards=WildcardService(library, fileops, detail.temp_path),
                    sidecars=sidecars, backups=backups, doctor=doctor, agent=agent, stacks=stacks, tags=tags, characters=characters,
-                   mcp=McpServer(McpCanvasTools(bridge, stacks, *tool_services)))
+                   mcp=McpServer(McpCanvasTools(bridge, stacks, characters, *tool_services)))
 
 
 def clear_folder(folder: str) -> None:

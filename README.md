@@ -75,9 +75,9 @@ links to MooBox LM on nodes follow that setting. [Open it](https://github.com/fa
 
 ### Let an agent use your library
 
-Agents such as Claude Code and Codex can look up your models, trigger words, notes, recipes and Preset Stacks through an MCP server
-in MooBox LM. It also explains the MooBox nodes to the agent, writes the value of the LoRA loaders and checks the MooBox nodes in a
-workflow. An agent cannot change, download or delete anything in your library with it. It is off until you switch it on.
+Agents such as Claude Code and Codex can look up your models, trigger words, notes, recipes, Preset Stacks and characters through an MCP
+server in MooBox LM. It also explains the MooBox nodes to the agent, writes the value of the LoRA loaders and the Character node, and
+checks the MooBox nodes in a workflow. An agent cannot change, download or delete anything in your library with it. It is off until you switch it on.
 
 1. Open **Settings > Integrations > MCP server** in MooBox LM, switch it on and save.
 2. Press **Create token** and copy the command that appears. For Claude Code it looks like this:

@@ -13,7 +13,7 @@ Thanks for helping out. Please also read [AGENTS.md](AGENTS.md), which holds the
 | `anima_connector.py` | The network of the Qwen3.5 connector inside Anima 3.8B models, adapted from another project (see `THIRD_PARTY.md`). |
 | `anima_expanded.py` | Runs that connector on ComfyUI's own classes: the Qwen3.5 encoder, a CLIP with both text encoders, the conditioning and the connector on the model. Load Combined and Prompt Encode use it. |
 | `logic.py` | Pure logic without ComfyUI imports (tags, trigger words, prompts), easy to test. |
-| `agent_nodes.py` | What agents are told about the nodes: the handwritten texts (`TEXTS`) and `NodeGuide`, which describes, writes LoRA values and checks workflows from the live schemas. `__init__.py` hands it to the manager with `manager.offer_nodes`; without it the MCP server leaves those three tools out. |
+| `agent_nodes.py` | What agents are told about the nodes: the handwritten texts (`TEXTS`) and `NodeGuide`, which describes the nodes, writes LoRA and character values and checks workflows from the live schemas. `__init__.py` hands it to the manager with `manager.offer_nodes`; without it the MCP server leaves the node tools out. |
 | `save_image.py`, `image_metadata.py` | Save Image and Save Image Advanced nodes, which share `save_images`; `image_metadata.py` holds its pure graph reading, metadata formats, file naming and preview export. |
 | `jobs.py` | Read-only job monitor (snapshot route and `moobox_jobs.snapshot` event). |
 | `routes.py` | Local HTTP endpoints (`/moobox-lora/...`, `/moobox-model/...`, `/moobox-tags`). |

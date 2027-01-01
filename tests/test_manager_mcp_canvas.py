@@ -7,7 +7,7 @@ import unittest
 from bridge_support import CANVAS, FakeTabs
 from manager.core import mcp, mcp_canvas
 from manager.core.bridge import LORA_CODE, MAX_VALUE, OPEN_WORKFLOW, READ_CANVAS, WIDGET
-from test_manager_mcp import McpCase
+from test_manager_mcp import CHARACTER, McpCase
 
 NAMES = ["get_canvas", "send_to_canvas", "open_workflow"]
 INK = "styles/ink_sketch.safetensors"
@@ -183,6 +183,18 @@ class GetCanvas(CanvasCase):
         answer = await self.canvas(node_ids=["7", "8"])
         self.assertEqual(answer["workflow"], {number: prompt[number] for number in ("7", "8")})
         self.assertNotIn("workflow", await self.canvas(node_ids=list(prompt)[:40]))
+
+    async def test_a_character_is_named_and_its_value_is_whole(self):
+        value = json.loads(CHARACTER.read_text(encoding="utf-8"))["value"]
+        character = {"class_type": "MooBoxCharacter", "inputs": {"character_data": json.dumps(value)}}
+        await self.connect(nodes=[*NODES, node(4, "Mira", marker_role="send_prompt_target", comfy_class="MooBoxCharacter")])
+        self.answers(read={"prompt": {**PROMPT, "9": character}})
+        answer = await self.canvas(include_workflow=True)
+        self.assertEqual((answer["workflow"]["9"], answer["characters"]), (character, [{"node": "9", "name": "Mira Vale", "outfit": "Gala", "loras": [INK]}]))
+        self.assertNotIn(4, [entry["node_id"] for entry in answer["nodes"]], "the page would not write text there")
+        self.answers(read={"prompt": {"9": character, "8": {"class_type": "MooBoxCharacter", "inputs": {}}, "7": {"class_type": "CLIPTextEncode", "inputs": {"text": "x" * 60_000}}}})
+        answer = await self.canvas(include_workflow=True)
+        self.assertEqual(("workflow" in answer, [entry["node"] for entry in answer["characters"]]), (False, ["9", "8"]))
 
     async def test_many_nodes_are_read_in_parts(self):
         await self.connect(nodes=[node(number, "Prompt " + "x" * 100, text=True) for number in range(600)])

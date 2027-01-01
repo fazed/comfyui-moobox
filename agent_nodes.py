@@ -1,4 +1,5 @@
-"""What an agent has to know about the MooBox nodes, for the tools get_nodes, make_lora_value and check_moobox_nodes of the MCP server.
+"""What an agent has to know about the MooBox nodes, for the tools get_nodes, make_lora_value, make_character_value and check_moobox_nodes of
+the MCP server.
 
 Types, defaults, options and outputs come from the registered node classes at the moment of the question; only what a schema cannot say is written here
 (`TEXTS`). `NodeGuide` is handed to the manager when the pack loads, so the manager itself imports nothing of the pack. Its methods read files and block:
@@ -11,6 +12,7 @@ import inspect
 import json
 import logging
 import math
+import os
 import re
 import struct
 from dataclasses import dataclass, field
@@ -24,16 +26,23 @@ from comfy_execution.validation import validate_node_input
 
 from .loaders import CHECKPOINT_ENTRY, MODEL_FOLDERS, misfits, model_name, model_path, unet_path
 from .logic import family_entries, group_key, merge_words, model_family, read_state, resolve_lora_name, split_words, stack_entries
+from .manager.core.characterfiles import ROLES, image_file
+from .manager.core.charactertext import added_negative, chosen_image, chosen_text, saved_character
 from .nodes import MAX_SEEDS, file_family, file_fit, file_words, resolve_lora
 from .routes import family_info
 
 logger = logging.getLogger(__name__)
 
 LOADER, TRIGGERS, STACK, WORDS = "MooBoxLoraLoader", "MooBoxLoraTriggers", "MooBoxLoraStackLoader", "MooBoxTriggerWords"
+CHARACTER, CHARACTER_IMAGE, ENCODE = "MooBoxCharacter", "MooBoxCharacterImage", "MooBoxPromptEncode"
 LORA_NODES = (LOADER, TRIGGERS, STACK)
-# The input of each LoRA node that holds its LoRAs, and the output with the trigger words.
-LORA_INPUT = {LOADER: "loras", TRIGGERS: "loras", STACK: "stack"}
+# The nodes that add their LoRAs to a LORA_STACK; a character applies none itself.
+STACK_NODES = (STACK, CHARACTER)
+# The input of each of these nodes that holds its LoRAs, and the output with the trigger words.
+LORA_INPUT = {LOADER: "loras", TRIGGERS: "loras", STACK: "stack", CHARACTER: "character_data"}
 WORDS_OUTPUT = {LOADER: 2, TRIGGERS: 2, STACK: 3, WORDS: 0}
+# The inputs through which the text of a prompt passes, from Prompt Encode back to a character.
+PROMPT_INPUTS = ("text", "tags", "natural_text", "extra_tags", "character")
 CORE_LORA_NODES = ("LoraLoader", "LoraLoaderModelOnly")
 # The loaders a model can be followed back to: the folder of their list (None: the list of Load Combined) and the input with the name.
 MODEL_LOADERS = {"MooBoxCheckpointLoader": ("checkpoints", "ckpt_name"), "CheckpointLoaderSimple": ("checkpoints", "ckpt_name"), "MooBoxCombinedLoader": (None, "unet_name"),
@@ -76,7 +85,7 @@ class Text:
 
 # The nodes that the links of the snippets name, by the type of an input.
 SOURCES = {"MODEL": ["loader", 0], "CLIP": ["loader", 1], "VAE": ["loader", 2], "IMAGE": ["decode", 0], "LATENT": ["latent", 0], "CONTROL_NET": ["controlnet", 0],
-           "CONDITIONING": ["prompt", 0], "STRING": ["loras", 2], "LORA_STACK": ["stack", 2]}
+           "CONDITIONING": ["prompt", 0], "STRING": ["loras", 2], "LORA_STACK": ["stack", 2], "MOOBOX_CHARACTER": ["character", 0]}
 NEGATIVE = ["prompt", 1]
 
 LORA_KEYS = ("A list of objects, applied in order. name: loader_name of search_models. strength: on the model, 1 when left out. clipStrength: on the text encoder, equal to strength "
@@ -91,10 +100,11 @@ LORA_NAME = "make_lora_value writes this value."
 LORA_NOTES = (
     "Connect clip as well, unless the LoRA has no text encoder part; without clip the CLIP output is empty.",
     "trigger_words does nothing until it is connected to the prompt node (trigger_words of Prompt Encode) or the words are typed in the prompt.",
-    "LoRAs of lora_stack are applied first. Connect LORA_STACK only from a Load LoRA Stack without model and clip, or its LoRAs are applied twice.",
+    "LoRAs of lora_stack are applied first. Connect LORA_STACK from a Character node, or from a Load LoRA Stack without model and clip, or its LoRAs are applied twice.",
     "The same LoRA may be in the list only once.",
 )
 FAMILY = "Leave it out, or Any, unless one lora_stack serves two models."
+CHARACTER_TEXTS = "Of a Character node (output 0): its tags go before tags, its description before natural_text. Connect it to Prompt Encode too, for the negative tags."
 SAMPLERS = "An option of ComfyUI's KSampler (nodes of comfy-mcp lists them). Take the value of the recipe or the model notes."
 CHECKPOINT = "search_models with library checkpoints and sub_type checkpoint -> loader_name."
 DIFFUSION = "search_models with library checkpoints and sub_type diffusion_model -> loader_name."
@@ -143,26 +153,52 @@ TEXTS = {
     "MooBoxImageCompare": Text(
         "Shows two or more images to compare them in the editor.", "For the user in the editor; an agent reads images from a save node.",
         notes=("It saves previews in the temp folder only.",)),
+    CHARACTER: Text(
+        "Puts a character of the library in a prompt: its tags, description, negative tags and LoRAs in one outfit.",
+        "When the user names one of their characters, or wants the same person in several pictures.",
+        inputs={"character_data": "make_character_value writes this value.", "lora_stack": "Only to pass on LoRAs of an earlier stack or character."},
+        json={"character_data": ("An object. id, name and revision of the character; outfit, the id of the outfit that is worn, empty for none; face, body, description and negative, texts; outfits, objects with "
+                                 "id, name, tags and description; loras, a list like that of LoRA Loader without words, with an optional selection as in Load LoRA Stack; images, objects with id, role (sheet, "
+                                 "face, full_body or other), outfit (an id, or empty) and nsfw_level; cover, null or the id and nsfw_level of an image.",
+                                 {"id": "0123456789abcdef0123456789abcdef", "name": "Mira Vale", "revision": 1, "outfit": "11111111", "cover": None, "face": "red hair, green eyes", "body": "tall",
+                                  "description": "A tall woman.", "negative": "hat", "outfits": [{"id": "11111111", "name": "Raincoat", "tags": "yellow raincoat, boots", "description": "She wears a raincoat."}],
+                                  "loras": [{"name": INK["name"], "strength": 0.75, "clipStrength": 0.75, "active": True}],
+                                  "images": [{"id": "0123456789abcdef" * 4, "role": "sheet", "outfit": "", "nsfw_level": 0}]})},
+        outputs={"character": "Connect it to the character input of the prompt node (Illustrious Tags, Anima Prompt, Tag + Text Prompt) and to that of Prompt Encode.",
+                 "tags": "For other nodes. Do not connect it to a prompt that already gets character."},
+        notes=("Connect character twice: the prompt node adds the tags and the description, Prompt Encode only the negative tags, with negative_mode text.",
+               "The node loads no LoRA. Connect LORA_STACK to lora_stack of LoRA Loader or LoRA Loader + Triggers, whose trigger_words then hold the words of these LoRAs; do not put the same LoRAs in that loader.",
+               "A value that cannot be read, or an outfit the character does not have, gives no error: the prompt then lacks those tags.",
+               "The node runs from the copy in character_data, not from the library.")),
+    CHARACTER_IMAGE: Text(
+        "Loads a reference image of a character.", "For an IP-Adapter, ControlNet or edit node that needs a picture of the character.",
+        inputs={"character": "Of a Character node (output 0).", "role": "make_character_value lists in image_roles which ones the character has."},
+        notes=("The run stops when the character has no image with this role for the outfit that is worn and none without an outfit.",
+               "The image comes from the library of this computer; it is not in the workflow.")),
     "MooBoxTagPrompt": Text(
         "Tidies a list of tags: spaces, empty and double tags.", "When the user wants the tag field of the editor; else write the tags in Prompt Encode.",
         inputs={"tags": "Tags with commas."}),
     "MooBoxTagTextPrompt": Text(
-        "Joins tags and natural language into one prompt.", "When the user wants both parts as separate fields.", notes=(JOINED,),
+        "Joins tags and natural language into one prompt.", "When the user wants both parts as separate fields, or for a character on a model that is not Anima or Illustrious.",
+        inputs={"character": CHARACTER_TEXTS}, notes=(JOINED,),
         example={"tags": "1girl, lighthouse", "natural_text": "A quiet evening at sea."}),
     "MooBoxIllustriousTags": Text(
         "Puts tags in the order Illustrious and NoobAI models were trained with.", "For a tag prompt on an Illustrious or NoobAI checkpoint.",
-        inputs={"trigger_words": "Sorted along. Then do not connect them to Prompt Encode too."}, notes=(TAG_LIST,), example={"tags": "lighthouse, 1girl, masterpiece"}),
+        inputs={"trigger_words": "Sorted along. Then do not connect them to Prompt Encode too.",
+                "character": "Of a Character node (output 0): its tags go before tags; its description is not used here. Connect it to Prompt Encode too, for the negative tags."},
+        notes=(TAG_LIST,), example={"tags": "lighthouse, 1girl, masterpiece"}),
     "MooBoxAnimaPrompt": Text(
         "Writes a prompt for Anima: tags in the order of its model card, artists as @name, then sentences.", "For a prompt on an Anima model.",
-        inputs={"tags": "Tags only: a sentence here is split at its commas.", "trigger_words": "Sorted along. Then do not connect them to Prompt Encode too."},
+        inputs={"tags": "Tags only: a sentence here is split at its commas.", "trigger_words": "Sorted along. Then do not connect them to Prompt Encode too.", "character": CHARACTER_TEXTS},
         notes=(TAG_LIST,), example={"tags": "1girl, lighthouse, masterpiece", "natural_text": "A quiet evening at sea."}),
     "MooBoxAnimaToIllustrious": Text(
         "Rewrites Anima tags for an Illustrious model.", "When an Illustrious model refines an Anima picture with the same prompt.",
         notes=(TAG_LIST,), example={"tags": "safe, 1girl, lighthouse", "extra_tags": "masterpiece, best quality"}),
-    "MooBoxPromptEncode": Text(
+    ENCODE: Text(
         "Encodes the positive prompt with its trigger words and the negative prompt in one node.",
         "Instead of two CLIPTextEncode nodes; needed when Load Combined uses a Qwen3.5 encoder.",
-        inputs={"trigger_words": "trigger_words of a LoRA node; added after text.", "negative_mode": "Take text, except for models without a negative prompt.", "negative_text": "Required, may be empty."},
+        inputs={"trigger_words": "trigger_words of a LoRA node; added after text.", "negative_mode": "Take text, except for models without a negative prompt.", "negative_text": "Required, may be empty.",
+                "character": "Of a Character node (output 0). Its tags do not go into text here: connect it to the prompt node before this one as well."},
         outputs={"prompt": "The positive text as it was encoded."}, notes=("Use the CLIP of the last LoRA node.", JOINED),
         example={"text": "a lighthouse on a cliff, pen drawing", "negative_text": "lowres", "trigger_words": SOURCES["STRING"]}),
     "MooBoxSeeds": Text(
@@ -326,6 +362,11 @@ def snippet_inputs(inputs: dict, text: Text) -> dict:
                 result[name] = options["default"] if "default" in options else options["options"][0]
             else:
                 result[name] = SOURCES[kind]
+
+
+def output_index(cls: type | None, kind: str) -> int | None:
+    """The index of the output of a type; None for a node without one."""
+    return cls.RETURN_TYPES.index(kind) if cls and kind in cls.RETURN_TYPES else None
 
 
 # ---------------------------------------------------------------- files
@@ -555,6 +596,20 @@ class NodeGuide:
         output = self.classes[node_id].execute(**{"model": None, LORA_INPUT[node_id]: value}).result
         return {**answer, "value": value, "trigger_words_output": output[WORDS_OUTPUT[node_id]]}
 
+    def character_value(self, snapshot: dict) -> dict:
+        """The widget value of a Character node for the snapshot of a character, and what the agent has to do with it."""
+        character, cls = chosen_text(snapshot), self.classes[CHARACTER]
+        files = self.lora_files([entry["name"] for entry in snapshot["loras"]])
+        active = [entry["name"] for entry in snapshot["loras"] if entry["active"]]
+        connect = [f"character (output {output_index(cls, 'MOOBOX_CHARACTER')}) to character of the prompt node (MooBoxIllustriousTags, MooBoxAnimaPrompt or MooBoxTagTextPrompt), and also to character of "
+                   f"{ENCODE}, which adds only the negative tags, with negative_mode text. Do not connect tags or description to the same prompt as well."]
+        if active:
+            connect.append(f"LORA_STACK (output {output_index(cls, 'LORA_STACK')}) to lora_stack of {TRIGGERS} or {LOADER}: this node loads no LoRA. Connect trigger_words of that loader to the prompt.")
+        warnings = [f"No file was found for {shown(name)}, and ComfyUI refuses a workflow with an active LoRA that is missing. Tell the user." for name in active if files[name] is None]
+        return {"node": CHARACTER, "input": LORA_INPUT[CHARACTER], "name": character["name"], "outfit": character["outfit_name"] or "no outfit", "outfit_id": character["outfit"],
+                "missing_loras": [name for name, file in files.items() if file is None], "image_roles": [role.replace("_", " ") for role in ROLES if chosen_image(character, role)],
+                "connect": connect, "warnings": warnings, "value": json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))}
+
     def check(self, workflow: dict) -> dict:
         return WorkflowCheck(self.classes, workflow).run()
 
@@ -586,6 +641,20 @@ def selection_problem(selection) -> str | None:
             return "needs a text in every group and item"
         if not all(is_number(part.get("strength", 1)) and isinstance(part.get("active", True), bool) for part in (group, *items)):
             return "needs a number as strength and true or false as active"
+    return None
+
+
+def character_problem(value) -> str | None:
+    """What is wrong with the shape of a saved character; the node would count such a part as empty."""
+    if not isinstance(value, dict):
+        return "must be an object that holds a character. make_character_value writes it."
+    wrong = [key for key in ("id", "name", "outfit", "face", "body", "description", "negative") if not isinstance(value.get(key, ""), str)]
+    if wrong:
+        return f"needs a text as {', '.join(wrong)}."
+    for key, texts in (("outfits", ("name", "tags", "description")), ("images", ("role", "outfit"))):
+        rows = value.get(key, [])
+        if not isinstance(rows, list) or not all(isinstance(row, dict) and row.get("id") and all(isinstance(row.get(text, ""), str) for text in ("id", *texts)) for row in rows):
+            return f"needs a list of objects as {key}, each with an id and texts as {', '.join(texts)}."
     return None
 
 
@@ -669,6 +738,7 @@ class WorkflowCheck:
         self.check_twice([node_id for node_id in self.workflow if self.kind(node_id) in (*LORA_NODES, *CORE_LORA_NODES)])
         for node_id in ours:
             self.check_words(node_id)
+            self.check_character(node_id)
         problems = self.errors + self.warnings
         others = len(self.workflow) - len(ours)
         if len(self.names) >= MAX_LORAS:
@@ -799,6 +869,17 @@ class WorkflowCheck:
             return problem and f"{problem}."
         if name == "stack" and (not isinstance(value, dict) or not isinstance(value.get("loras"), list)):
             return "must be an object with a list loras."
+        if name == "character_data":
+            problem = character_problem(value)
+            if problem:
+                return problem
+            outfits = {outfit["id"]: outfit.get("name") for outfit in value.get("outfits", [])}
+            if not any(value.get(key) for key in ("face", "body", "description", "negative", "outfits", "loras", "images")):
+                self.add(self.warnings, node_id, "holds no character, so the node gives nothing. make_character_value writes this value.", name)
+            elif value.get("outfit") and value["outfit"] not in outfits:
+                known = ", ".join(f"{cut(outfit)} ({cut(key)})" for key, outfit in list(outfits.items())[:OPTIONS_SHOWN])
+                self.add(self.warnings, node_id, f"outfit {shown(value['outfit'])} is no outfit of this character, so none is worn." + (f" Use the id of one: {known}." if known else ""), name)
+            return self.entries_problem(node_id, name, value.get("loras", []))
         return self.entries_problem(node_id, name, value["loras"] if name == "stack" else value)
 
     def entries_problem(self, node_id: str, name: str, entries) -> str | None:
@@ -849,17 +930,21 @@ class WorkflowCheck:
 
     # ------------------------------------------------------------ LoRAs through the workflow
 
+    def wrong(self, node_id: str, name: str) -> bool:
+        """Whether an error was found in an input."""
+        return any(found["node"] == node_id and found.get("input") == name for found in self.errors)
+
     def own_files(self, node_id: str) -> list[tuple[str, str]]:
-        """(file, node id) of the active LoRAs in the value of a LoRA node; empty when the value is wrong."""
+        """(file, node id) of the active LoRAs in the value of a LoRA or Character node; empty when the value is wrong."""
         kind = self.kind(node_id)
         if kind in CORE_LORA_NODES:
             names = [self.literal(node_id, "lora_name")]
         else:
             name = LORA_INPUT[kind]
-            if any(found["node"] == node_id and found.get("input") == name for found in self.errors) or not isinstance(self.literal(node_id, name), str):
+            if self.wrong(node_id, name) or not isinstance(self.literal(node_id, name), str):
                 return []
             value = read_state(self.literal(node_id, name))
-            names = [entry["name"] for entry in (stack_entries(value) if kind == STACK else value) if entry.get("active", True)]
+            names = [entry["name"] for entry in (stack_entries(value) if kind in STACK_NODES else value) if entry.get("active", True)]
         files = []
         for name in names:
             try:
@@ -869,15 +954,25 @@ class WorkflowCheck:
                 continue
         return files
 
-    def stacked_files(self, node_id: str) -> list[tuple[str, str]]:
-        """(file, stack node id) of the LoRAs that arrive at lora_stack."""
-        files, seen = [], {node_id}
-        source = self.link(node_id, "lora_stack")
-        while source and source[1] == 2 and source[0] not in seen and self.kind(source[0]) == STACK:
+    def stack_output(self, node_id: str) -> int | None:
+        return output_index(self.classes.get(self.kind(node_id)), "LORA_STACK")
+
+    def stacks(self, node_id: str, name: str = "lora_stack"):
+        """The stack and character nodes whose LORA_STACK arrives at an input, nearest first."""
+        seen, source = {node_id}, self.link(node_id, name)
+        while source and source[0] not in seen and source[1] == self.stack_output(source[0]):
             seen.add(source[0])
-            files = self.own_files(source[0]) + files
+            yield source[0]
             source = self.link(source[0], "lora_stack")
-        return files
+
+    def stacked_files(self, node_id: str) -> list[tuple[str, str]]:
+        """(file, id of its stack or character node) of the LoRAs that arrive at lora_stack, in the order they are applied."""
+        return [found for source in reversed(list(self.stacks(node_id))) for found in self.own_files(source)]
+
+    @cached_property
+    def delivered(self) -> set[str]:
+        """The stack and character nodes whose LORA_STACK ends at another kind of node, such as a loader."""
+        return {source for node_id in self.workflow if self.stack_output(node_id) is None for name in self.inputs(node_id) for source in self.stacks(node_id, name)}
 
     def applied(self, node_id: str) -> list[tuple[str, str]]:
         """(file, node id it comes from) of the LoRAs a node puts on its model and clip."""
@@ -921,10 +1016,17 @@ class WorkflowCheck:
                 self.add(self.warnings, node_id, f"{file}: {fit['why']} ({model['file']}).")
 
     def check_twice(self, loras: list[str]) -> None:
-        """A LoRA that two nodes put on the same model or clip."""
+        """A LoRA that is put on the same model or clip twice: by two nodes, or by one that gets it from several."""
         applied = {node_id: self.applied(node_id) for node_id in loras}
         told = set()
         for node_id in loras:
+            origins = {}
+            for file, origin in applied[node_id]:
+                origins.setdefault(file, set()).add(origin)
+            several = [file for file, nodes_with in origins.items() if len(nodes_with) > 1]
+            if several:
+                givers = ", ".join(shown(origin) for origin in dict.fromkeys(origin for file, origin in applied[node_id] if file in several))
+                self.add(self.warnings, node_id, f"These LoRAs are applied twice, because nodes {givers} each name them: {', '.join(several)}.", "lora_stack")
             for name in ("model", "clip"):
                 for other in self.upstream(node_id, name):
                     if other not in applied or (node_id, other) in told or not {self.kind(node_id), self.kind(other)} & set(LORA_NODES):
@@ -944,7 +1046,7 @@ class WorkflowCheck:
     # ------------------------------------------------------------ trigger words
 
     def result(self, node_id: str) -> tuple | None:
-        """What a LoRA node or Trigger Words outputs, from the node itself run without a model, so nothing is loaded; None when its values do not allow that."""
+        """What a LoRA node, Character or Trigger Words outputs, from the node itself run without a model, so nothing is loaded; None when its values do not allow that."""
         if node_id in self.results:
             return self.results[node_id]
         self.results[node_id] = None
@@ -953,7 +1055,7 @@ class WorkflowCheck:
         values = {name: value for name in names if (value := self.literal(node_id, name)) is not None}
         if "model" in names:
             values["model"] = None
-        for name, kinds in (("lora_stack", (STACK,)), ("trigger_words", WORDS_OUTPUT)):
+        for name, kinds in (("lora_stack", STACK_NODES), ("trigger_words", WORDS_OUTPUT)):
             source = self.link(node_id, name)
             if source is None or name not in names:
                 continue
@@ -980,10 +1082,11 @@ class WorkflowCheck:
         if kind not in WORDS_OUTPUT:
             return
         words, index = self.words(node_id, WORDS_OUTPUT[kind]), WORDS_OUTPUT[kind]
-        passed_on = kind == STACK and (node_id, 2) in self.used
+        passed_on = (node_id, self.stack_output(node_id)) in self.used
         if words and (node_id, index) not in self.used and not passed_on:
-            written = " ".join(value for other in self.workflow for name, value in self.inputs(other).items()
-                               if isinstance(value, str) and name not in getattr(TEXTS.get(self.kind(other)), "json", ())).casefold()
+            texts = [value for other in self.workflow for name, value in self.inputs(other).items() if isinstance(value, str) and name not in getattr(TEXTS.get(self.kind(other)), "json", ())]
+            texts += [character[key] for other in self.workflow if (character := self.character(other)) for key in ("tags", "description")]
+            written = " ".join(texts).casefold()
             left = [word for group in split_words(words, groups=True) for word in split_words(group) if word.strip("()").split(":")[0].casefold() not in written]
             if left:
                 self.add(self.warnings, node_id, f"Trigger words are on, but output {index} is not connected and they are not in a prompt: {', '.join(left)[:SHOWN * 2]}. Connect it to trigger_words of the prompt node.")
@@ -997,3 +1100,53 @@ class WorkflowCheck:
     def stored_words(self, name: str) -> list[str]:
         file = self.lora(name)
         return file_words(resolve_lora(file)) if file else []
+
+    # ------------------------------------------------------------ characters
+
+    def character(self, node_id: str) -> dict | None:
+        """What the character output of a Character node carries; None for another node and for a linked or wrong value."""
+        data = self.literal(node_id, LORA_INPUT[CHARACTER])
+        if self.kind(node_id) != CHARACTER or not isinstance(data, str) or self.wrong(node_id, LORA_INPUT[CHARACTER]):
+            return None
+        return chosen_text(saved_character(data))
+
+    def prompt_characters(self, node_id: str) -> list[str]:
+        """The Character nodes whose texts reach the text of a Prompt Encode."""
+        found, seen, waiting = [], set(), [self.link(node_id, "text")]
+        while waiting:
+            source = waiting.pop()
+            if source is None or source[0] in seen:
+                continue
+            seen.add(source[0])
+            if self.kind(source[0]) == CHARACTER:
+                found.append(source[0])
+            else:
+                waiting += [self.link(source[0], name) for name in PROMPT_INPUTS]
+        return found
+
+    def check_character(self, node_id: str) -> None:
+        kind = self.kind(node_id)
+        if kind == CHARACTER:
+            if not any(origin == node_id for origin, _ in self.used):
+                self.add(self.warnings, node_id, "No output of this character is connected, so it does nothing. Connect character to the prompt node and to Prompt Encode.")
+            elif node_id not in self.delivered and (files := self.own_files(node_id)):
+                self.add(self.warnings, node_id, f"The LoRAs of this character are not loaded ({', '.join(file for file, _ in files)[:SHOWN * 2]}): output {self.stack_output(node_id)} (LORA_STACK) "
+                                                 "does not reach a LoRA loader. Connect it to lora_stack of one.")
+        elif kind == CHARACTER_IMAGE and not self.wrong(node_id, "role"):
+            source, role = self.link(node_id, "character"), self.literal(node_id, "role")
+            character = self.character(source[0]) if source else None
+            if character is None or not isinstance(role, str):
+                return
+            image = chosen_image(character, role.replace(" ", "_"))
+            if image is None:
+                roles = [name.replace("_", " ") for name in ROLES if chosen_image(character, name)]
+                outfit = f" for the outfit {shown(character['outfit_name'] or character['outfit'])} or without an outfit" if character["outfit"] else " without an outfit"
+                self.add(self.errors, node_id, f"The run stops here: {shown(character['name'])} has no image with this role{outfit}. Roles it has an image for: {', '.join(roles) or 'none'}.", "role")
+            elif image_file(os.path.join(folder_paths.get_user_directory(), "moobox"), character["id"], image["id"]) is None:
+                self.add(self.errors, node_id, f"The run stops here: the image of {shown(character['name'])} with this role is not in the library of this computer.", "role")
+        elif kind == ENCODE and "character" not in self.inputs(node_id) and self.literal(node_id, "negative_mode") == "text":
+            negative = self.literal(node_id, "negative_text")
+            for source in self.prompt_characters(node_id):
+                character = self.character(source)
+                if character and isinstance(negative, str) and added_negative(negative, character["negative"]) != negative:
+                    self.add(self.warnings, node_id, f"The prompt holds the character of node {shown(source)}, but its negative tags are left out: connect character of that node here too.", "character")

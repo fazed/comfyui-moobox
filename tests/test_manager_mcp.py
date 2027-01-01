@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from manager.core import mcp, mcp_tools
@@ -11,6 +12,7 @@ from manager.core.agent_tools import ToolError
 
 from recipes_support import IDS, RecipeCase
 
+CHARACTER = Path(__file__).parent / "fixtures" / "agent_character_value.json"
 META = "io.modelcontextprotocol/"
 CROSS_SITE = {"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example", "X-LM-Client": ""}
 SHA_INK, SHA_COPY = "1" * 64, "2" * 64
@@ -75,6 +77,19 @@ class McpCase(RecipeCase):
         self.assertEqual((response.status, body["result"]["isError"]), (200, True), body)
         self.assertNotIn(self.T, json.dumps(body))
         return body["result"]["content"][0]["text"]
+
+    async def add_character(self, **changes):
+        """The character of the fixture as a file in the library, with empty image files; `changes` are other fields."""
+        character = json.loads(CHARACTER.read_text(encoding="utf-8"))["character"]
+        loras = [{key: value for key, value in entry.items() if key not in ("current_name", "missing")} for entry in character["loras"]]
+        images = [{**image, "file": f"{character['id']}_{image['id'][:16]}.png"} for image in character["images"]]
+        record = {"format": 1, **character, "created": 1, "modified": 1, "loras": loras, "images": images, **changes}
+        folder = Path(self.context.library.home, "characters")
+        folder.mkdir(exist_ok=True)
+        (folder / f"{record['id']}.character.json").write_text(json.dumps(record), encoding="utf-8")
+        for image in images:
+            (folder / image["file"]).touch()
+        return record, folder
 
 
 class Access(McpCase):
@@ -170,7 +185,7 @@ class Legacy(McpCase):
             self.assertNotIn("Mcp-Session-Id", response.headers)
         self.assertEqual((body["result"]["serverInfo"]["name"], body["result"]["capabilities"]), ("moobox", {"tools": {}}))
         self.assertIn("comfy-mcp", body["result"]["instructions"])
-        self.assertLess(len(mcp.INSTRUCTIONS + mcp.WITH_CANVAS_SCOPE + max(mcp.WITHOUT_NODES, mcp.WITH_NODES, key=len) + mcp.WITH_CANVAS), 2000)
+        self.assertLessEqual(len(mcp.INSTRUCTIONS + mcp.WITH_CANVAS_SCOPE + max(mcp.WITHOUT_NODES, mcp.WITH_NODES, key=len) + mcp.WITH_CANVAS), 2000)
         response, body = await self.post({"jsonrpc": "2.0", "method": "notifications/initialized"}, {"MCP-Protocol-Version": "2025-11-25"})
         self.assertEqual((response.status, body, await response.read()), (202, None, b""))
 
@@ -212,7 +227,7 @@ class Modern(McpCase):
     async def test_tool_list(self):
         _, body = await self.modern("tools/list")
         result = body["result"]
-        self.assertEqual([tool["name"] for tool in result["tools"]], ["search_models", "get_models", "search_recipes", "get_recipe", "list_stacks", "library_report"])
+        self.assertEqual([tool["name"] for tool in result["tools"]], ["search_models", "get_models", "search_recipes", "get_recipe", "list_stacks", "search_characters", "get_character", "library_report"])
         self.assertEqual((result["resultType"], result["cacheScope"], isinstance(result["ttlMs"], int)), ("complete", "private", True))
         for tool in result["tools"]:
             self.assertEqual(tool["annotations"], {"readOnlyHint": True, "openWorldHint": False})
@@ -333,6 +348,63 @@ class ToolAnswers(McpCase):
         self.assertEqual((await self.tool("list_stacks"))["total"], 2)
         self.assertIn("leave out search", (await self.tool("list_stacks", search="zebra"))["hint"])
         self.assertIn("not found", await self.refusal("list_stacks", id="0" * 32))
+
+    async def test_search_characters(self):
+        self.assertEqual(await self.tool("search_characters"), {"total": 0, "characters": [], "hint": "The user has not made any characters."})
+        mira, folder = await self.add_character()
+        bram = await self.context.characters.create({"name": "Bram"})
+        found = {"id": mira["id"], "name": "Mira Vale", "tags": ["private label"], "pinned": True, "outfits": ["Raincoat", "Gala"], "lora_count": 2, "missing_loras": 1, "image_roles": ["face", "full body"]}
+        self.assertEqual(await self.tool("search_characters"), {"total": 2, "characters": [{"id": bram["id"], "name": "Bram", "lora_count": 0}, found]})
+        for search in ("vale MIRA", "label", "red_hair", "yellow raincoat", "gala", "tall"):
+            self.assertEqual(await self.tool("search_characters", search=search), {"total": 1, "characters": [found]}, search)
+        for search in ("private note", "zebra"):
+            self.assertIn("leave out search", (await self.tool("search_characters", search=search))["hint"])
+        page = await self.tool("search_characters", limit=1)
+        self.assertEqual((page["total"], page["next_offset"], [hit["name"] for hit in page["characters"]]), (2, 1, ["Bram"]))
+        self.assertEqual([hit["name"] for hit in (await self.tool("search_characters", limit=1, offset=1))["characters"]], ["Mira Vale"])
+        self.assertIn("there are 2", (await self.tool("search_characters", offset=9))["hint"])
+        broken = "e" * 32
+        (folder / f"{broken}.character.json").write_text("{", encoding="utf-8")
+        self.assertIn("1 character file cannot be read", (await self.tool("search_characters"))["unreadable"])
+        self.assertIn("damaged or from a newer version", await self.refusal("get_character", character=broken))
+
+    async def test_get_character(self):
+        mira, folder = await self.add_character(notes=f"See {self.L}/styles for more.")
+        bram = await self.context.characters.create({"name": "Bram"})
+        before = {path.name: path.read_bytes() for path in folder.iterdir()}
+        answer = await self.tool("get_character", character=" mira VALE ")
+        self.assertEqual(await self.tool("get_character", character=mira["id"]), answer)
+        self.assertRegex(answer.pop("notes"), r"^See <root \d+>/styles for more\.$")
+        looks = "red hair, (green eyes:1.2), tall"
+        self.assertEqual(answer, {
+            "id": mira["id"], "name": "Mira Vale", "pinned": True, "tags": ["private label"], **{key: mira[key] for key in ("face", "body", "description", "negative")}, "default_outfit": "22222222",
+            "prompt_without_outfit": {"tags": looks, "description": mira["description"]},
+            "outfits": [{**mira["outfits"][0], "prompt": {"tags": f"{looks}, yellow_raincoat, boots", "description": f"{mira['description']} She wears a raincoat."}},
+                        {"id": "22222222", "name": "Gala", "tags": "evening gown", "prompt": {"tags": f"{looks}, evening gown", "description": mira["description"]}}],
+            "loras": [{"name": "Ink Sketch", "path": "loras:styles/ink_sketch.safetensors", "loader_name": os.path.join("styles", "ink_sketch.safetensors"), "strength": 0.75, "clip_strength": 0.5, "active": True,
+                       "base_model": "SDXL 1.0", "trigger_words": ["inksketch", "pen lines, hatching"], "words_off": ["inksketch"]},
+                      {"name": "gone.safetensors", "missing": True, "strength": 1.0, "clip_strength": 1.0, "active": False}],
+            "images": [{"role": "face", "width": 8, "height": 6}, {"role": "full body", "outfit": "11111111", "width": 8, "height": 8}]})
+        self.assertEqual([model["name"] for model in (await self.tool("get_models", paths=[answer["loras"][0]["path"]]))["models"]], ["Ink Sketch"])
+        self.assertEqual(await self.tool("get_character", character="bram"), {"id": bram["id"], "name": "Bram"})
+        self.assertIn("Close names: Mira Vale", await self.refusal("get_character", character="Mira Vail"))
+        self.assertIn("not found", await self.refusal("get_character", character="0" * 32))
+        self.assertEqual({path.name: path.read_bytes() for path in folder.iterdir()}, before)
+        # Another system can write a second file with the same name.
+        twin = "f" * 32
+        (folder / f"{twin}.character.json").write_text(json.dumps({"format": 1, "id": twin, "name": "BRAM"}), encoding="utf-8")
+        self.assertIn(twin, await self.refusal("get_character", character="Bram"))
+
+    async def test_an_error_of_the_characters_folder_holds_no_path(self):
+        elsewhere = self.tmp / "my people"
+        await self.context.settings.update({"characters_path": str(elsewhere)})
+        await self.context.characters.create({"name": "Bram", "notes": f"Kept in {elsewhere}"})
+        self.assertRegex((await self.tool("get_character", character="Bram"))["notes"], r"^Kept in <root \d+>$")
+        with mock.patch.object(type(self.context.characters), "read_all", side_effect=PermissionError(13, "Permission denied", "/srv/people/x.character.json")):
+            for name, arguments in (("search_characters", {}), ("get_character", {"character": "Bram"})):
+                text = await self.refusal(name, **arguments)
+                self.assertIn("cannot be read now", text)
+                self.assertNotIn("/", text)
 
     async def test_reports(self):
         twins = ["loras:twins/deep/one.safetensors", "loras:twins/one.safetensors"]

@@ -2,7 +2,7 @@
 
 export const mcpMessages = {
   'set.section.mcp': 'MCP server',
-  'set.section.mcp.desc': 'Lets agents such as Claude Code and Codex look things up in your library. An agent with the token can read model names, tags, trigger words, notes, prompts, recipes, stacks and library reports. It cannot change, download or delete anything in the library.',
+  'set.section.mcp.desc': 'Lets agents such as Claude Code and Codex look things up in your library. An agent with the token can read model names, tags, trigger words, notes, prompts, recipes, stacks, characters and library reports. It cannot change, download or delete anything in the library.',
   'set.mcp_enabled': 'Let agents read the library',
   'set.mcp_enabled.hint': 'Off by default. Agents also need a token, even on this computer.',
   'set.mcp_canvas': 'Let agents use the open ComfyUI tab',

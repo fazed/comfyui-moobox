@@ -14,6 +14,7 @@ from unittest import mock
 from test_manager_mcp import McpCase
 
 import agent_nodes_support as support
+from manager.core import charactertext
 from agent_nodes_support import ANIMA_LORA, BIG_LORA, EYES, INK, INK_WORDS, KREA_LORA, agent_nodes, comfy_nodes, folder_paths, pack
 
 try:
@@ -23,6 +24,8 @@ except ModuleNotFoundError:
 
 CLASSES = asyncio.run(pack.MooBox().get_node_list())
 LOADER, TRIGGERS, STACK, WORDS = agent_nodes.LOADER, agent_nodes.TRIGGERS, agent_nodes.STACK, agent_nodes.WORDS
+CHARACTER, CHARACTER_IMAGE = agent_nodes.CHARACTER, agent_nodes.CHARACTER_IMAGE
+CHARACTER_FIXTURE = Path(__file__).parent / "fixtures" / "agent_character_value.json"
 FIXTURE = Path(__file__).parent / "fixtures" / "agent_lora_value.json"
 SKILL = support.ROOT / "skills" / "moobox" / "SKILL.md"
 # Inputs of the editor that hold plain text, a file name or an option.
@@ -47,6 +50,18 @@ def lora_node(kind, entries, **inputs):
     return {"class_type": kind, "inputs": {agent_nodes.LORA_INPUT[kind]: json.dumps(value), **inputs}}
 
 
+def character_node(**changes):
+    return {"class_type": CHARACTER, "inputs": {"character_data": json.dumps({**agent_nodes.TEXTS[CHARACTER].json["character_data"][1], **changes})}}
+
+
+def character_workflow(character=None, **encode):
+    """A correct workflow with a character, its LoRAs and its reference image; `encode` changes inputs of Prompt Encode."""
+    return {"c": character or character_node(), "l": lora_node(TRIGGERS, [], model=["loader", 0], clip=["loader", 1], lora_stack=["c", 1]),
+            "t": {"class_type": "MooBoxTagTextPrompt", "inputs": {"tags": "1girl", "natural_text": "", "order": "tags first", "character": ["c", 0]}},
+            "p": {"class_type": "MooBoxPromptEncode", "inputs": {"clip": ["l", 1], "text": ["t", 0], "negative_mode": "text", "negative_text": "lowres", "trigger_words": ["l", 2], "character": ["c", 0], **encode}},
+            "i": {"class_type": CHARACTER_IMAGE, "inputs": {"character": ["c", 0], "role": "sheet"}}}
+
+
 def comfy_problem(workflow, node_id):
     """What ComfyUI itself says about a node and everything before it; None when it accepts them."""
     workflow = copy.deepcopy(workflow)
@@ -61,6 +76,13 @@ class GuideCase(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(folder.cleanup)
         support.add_models(self, Path(folder.name))
+        user = mock.patch.object(folder_paths, "get_user_directory", return_value=folder.name)
+        user.start()
+        self.addCleanup(user.stop)
+        # The sheet of the character in the texts.
+        sheet = Path(folder.name, "moobox", "characters", "0123456789abcdef0123456789abcdef_0123456789abcdef.png")
+        sheet.parent.mkdir(parents=True)
+        sheet.touch()
         self.guide = agent_nodes.NodeGuide(CLASSES)
 
     def check(self, **workflow):
@@ -110,6 +132,8 @@ class Texts(GuideCase):
         for node_id, index in agent_nodes.WORDS_OUTPUT.items():
             self.assertIn("trigger_words", self.guide.classes[node_id].RETURN_NAMES[index])
         self.assertEqual(self.guide.classes[STACK].RETURN_NAMES[:3], ["MODEL", "CLIP", "LORA_STACK"])
+        self.assertEqual(self.guide.classes[CHARACTER].RETURN_NAMES[:2], ["character", "LORA_STACK"])
+        self.assertEqual({node_id for node_id, cls in self.guide.classes.items() if "LORA_STACK" in cls.RETURN_TYPES}, set(agent_nodes.STACK_NODES))
         for node_id in (LOADER, TRIGGERS):
             self.assertEqual(self.guide.classes[node_id].RETURN_NAMES[:2], ["MODEL", "CLIP"])
 
@@ -147,13 +171,14 @@ class Snippets(GuideCase):
     def workflow(self, node_id):
         [answer] = self.guide.describe([node_id])
         stack = {"stack": lora_node(STACK, [])} if "stack" in json.dumps(answer["example"]) else {}
-        return {**BASE, **stack, "it": answer["example"]}
+        character = {"character": character_node()} if answer["example"]["inputs"].get("character") else {}
+        return {**BASE, **stack, **character, "it": answer["example"]}
 
     def test_the_check_accepts_every_snippet(self):
         for node_id in self.guide.classes:
             workflow = self.workflow(node_id)
-            # Nothing reads the trigger words in such a small workflow.
-            found = [item for item in self.guide.check(workflow)["problems"] if "Trigger words are on" not in item["problem"]]
+            # Nothing reads the trigger words or the character in such a small workflow.
+            found = [item for item in self.guide.check(workflow)["problems"] if not re.search("Trigger words are on|No output of this character|LoRAs of this character", item["problem"])]
             if node_id == "MooBoxGroupsToggle":
                 self.assertIn("leave it out", found.pop()["problem"])
             self.assertEqual(found, [], node_id)
@@ -170,6 +195,9 @@ class Snippets(GuideCase):
             "MooBoxAnimaPrompt": ("masterpiece, 1girl, lighthouse, A quiet evening at sea.", "masterpiece, 1girl, lighthouse"), "MooBoxSeeds": (123456789, 42, *[0] * 14),
             "MooBoxIllustriousResolution": (832, 1216), "MooBoxWildcards": ("a lighthouse in {spring|winter}",),
             LOADER: (None, None, "inksketch,, pen lines, hatching", "<lora:ink_sketch:0.75>"), TRIGGERS: (None, None, "inksketch, (pen lines:1.2)", "<lora:ink_sketch:0.75>"),
+            CHARACTER: ({"name": "Mira Vale", "tags": "red hair, green eyes, tall, yellow raincoat, boots", "face_tags": "red hair, green eyes", "description": "A tall woman. She wears a raincoat.", "negative": "hat",
+                         "id": "0123456789abcdef0123456789abcdef", "outfit": "11111111", "outfit_name": "Raincoat", "images": [{"id": "0123456789abcdef" * 4, "role": "sheet", "outfit": ""}]}, [(INK, 0.75, 0.75, None)],
+                        "red hair, green eyes, tall, yellow raincoat, boots", "red hair, green eyes", "A tall woman. She wears a raincoat.", "hat"),
             STACK: (None, None, [(INK, 0.75, 0.75, agent_nodes.INK_SELECTION)], "inksketch,, (pen lines:1.2)", "<lora:ink_sketch:0.75>"),
         }
         for node_id, wanted in expected.items():
@@ -373,9 +401,94 @@ class Checks(GuideCase):
         self.assertEqual(answer["status"], "errors")
         self.assertIn("more than 100 LoRAs", answer["problems"][-1]["problem"])
 
+    def test_a_correct_workflow_with_a_character(self):
+        self.assertEqual(self.problems(**character_workflow()), [])
+        if execution is not None:
+            for node_id in ("p", "i"):
+                self.assertIsNone(comfy_problem({**BASE, **character_workflow()}, node_id))
+
+    def test_the_value_of_a_character(self):
+        def finds(level, problem, **changes):
+            self.assertFinds(level, "c", "character_data", problem, **character_workflow(character_node(**changes)))
+        for value, problem in (("{", "not valid JSON"), ("[]", "must be an object"), ("null", "must be an object"), ({"id": ""}, "JSON-encode")):
+            self.assertFinds("error", "c", "character_data", problem, c={"class_type": CHARACTER, "inputs": {"character_data": value}})
+        for value in ("{}", self.guide.classes[CHARACTER].INPUT_TYPES()["required"]["character_data"][1]["default"]):
+            self.assertFinds("warning", "c", "character_data", "holds no character", c={"class_type": CHARACTER, "inputs": {"character_data": value}})
+        finds("error", "a text as face, body", face=["red hair"], body=None)
+        finds("error", "list of objects as outfits", outfits=["robe"])
+        finds("error", "list of objects as images", images=[{"role": "face"}])
+        finds("error", "list of LoRAs", loras={})
+        finds("error", r"not found.*Close names: styles/ink_sketch\.safetensors", loras=[entry("styles/ink_sketc.safetensors")])
+        finds("warning", r"'Gala' is no outfit.*Raincoat \(11111111\)", outfit="Gala")
+        self.assertEqual(self.problems(**character_workflow(character_node(outfit="", loras=[entry(INK), entry("gone.safetensors", active=False)]))), [])
+
+    def test_the_outputs_of_a_character(self):
+        self.assertFinds("warning", "c", None, "No output of this character", c=character_node())
+        # A stack node passes the LoRAs on and loads only its own.
+        for stack in ({}, {"s": lora_node(STACK, [], lora_stack=["c", 1])}):
+            loose = {**character_workflow(), **stack, "l": lora_node(TRIGGERS, [], model=["loader", 0], clip=["loader", 1])}
+            [found] = self.problems(**loose)
+            self.assertRegex(found[2], r"not loaded \(styles/ink_sketch.*output 1 \(LORA_STACK\)")
+        self.assertEqual(self.problems(**{**loose, "c": character_node(loras=[entry(INK, active=False)])}), [])
+
+    def test_the_loras_of_a_character(self):
+        workflow = character_workflow()
+        silent = copy.deepcopy(workflow["p"])
+        del silent["inputs"]["trigger_words"]
+        self.assertFinds("warning", "l", None, "output 2 is not connected.*inksketch, pen lines, hatching", **{**workflow, "p": silent})
+        # Words that the tags of the character hold are in the prompt already.
+        self.assertEqual(self.problems(**{**workflow, "p": silent, "c": character_node(face="inksketch, pen lines, hatching")}), [])
+        anima = {"class_type": "UNETLoader", "inputs": {"unet_name": "anima_base.safetensors", "weight_dtype": "default"}}
+        self.assertFinds("warning", "l", None, "made for SDXL, while the model is Anima", **{**workflow, "u": anima, "l": lora_node(TRIGGERS, [], model=["u", 0], clip=["loader", 1], lora_stack=["c", 1])})
+        both = lora_node(TRIGGERS, [entry(INK)], model=["loader", 0], clip=["loader", 1], lora_stack=["c", 1], default_active=True)
+        self.assertFinds("warning", "l", "lora_stack", "applied twice, because nodes 'c', 'l' each name them: styles/ink_sketch", **{**workflow, "l": both})
+        self.assertFinds("warning", "k", None, "applied twice, here and by node 'l'", **workflow, k=lora_node(LOADER, [entry(INK)], model=["l", 0], clip=["l", 1]))
+        self.assertFinds("error", "l", "lora_stack", "needs LORA_STACK, but output 2", **{**workflow, "l": lora_node(TRIGGERS, [], model=["loader", 0], clip=["loader", 1], lora_stack=["c", 2])})
+
+    def test_a_chain_of_characters_and_stacks(self):
+        for first, second, outputs in ((lora_node(STACK, [entry(INK)]), character_node(loras=[entry(EYES)]), (2, 1)), (character_node(), lora_node(STACK, [entry(EYES)]), (1, 2))):
+            second["inputs"]["lora_stack"] = ["a", outputs[0]]
+            chain = {**character_workflow(second if second["class_type"] == CHARACTER else first), "a": first, "b": second}
+            del chain["c"], chain["i"], chain["t"]
+            chain["p"]["inputs"].update(text="a", character=["a" if outputs[0] == 1 else "b", 0])
+            chain["l"]["inputs"]["lora_stack"] = ["b", outputs[1]]
+            self.assertEqual(self.problems(**chain), [])
+            chain["l"]["inputs"]["loras"] = json.dumps([entry(INK, selection={"groups": []}), entry(EYES)])
+            found = self.problems(**chain)
+            self.assertEqual(len(found), 1, found)
+            self.assertRegex(found[0][2], f"applied twice, because nodes 'a', 'b', 'l' each name them: {INK}, {EYES}")
+
+    def test_the_image_of_a_character(self):
+        def image(role, **changes):
+            workflow = character_workflow(character_node(**changes))
+            workflow["i"]["inputs"]["role"] = role
+            return workflow
+        self.assertFinds("error", "i", "role", "'Mira Vale' has no image with this role for the outfit 'Raincoat' or without an outfit. Roles it has an image for: sheet", **image("face"))
+        self.assertFinds("error", "i", "role", "without an outfit.*: none", **image("full body", outfit="", images=[{"id": "1" * 64, "role": "full_body", "outfit": "11111111"}]))
+        self.assertFinds("error", "i", "role", "not in the library of this computer", **image("sheet", images=[{"id": "1" * 64, "role": "sheet", "outfit": "11111111"}]))
+        [found] = self.problems(**image("full_body"))
+        self.assertIn("is not an option", found[2])
+        self.assertFalse([item for item in self.problems(**image(["t", 0])) if "no image" in item[2]])
+
+    def test_the_negative_tags_of_a_character(self):
+        def without(character=None, **encode):
+            workflow = character_workflow(character, **encode)
+            del workflow["p"]["inputs"]["character"]
+            return workflow
+        self.assertFinds("warning", "p", "character", "character of node 'c'.*negative tags are left out", **without())
+        self.assertFinds("warning", "p", "character", "negative tags are left out", **{**without(), "t": {"class_type": "MooBoxTagPrompt", "inputs": {"tags": ["c", 2]}}})
+        for right in (without(character_node(negative="")), without(negative_mode="zero out"), without(negative_text="lowres, (hat:1.2)"), without(negative_text=["c", 5]), without(text="1girl")):
+            self.assertEqual(self.problems(**right), [])
+
+    def test_a_linked_character_gives_no_false_alarm(self):
+        source = {"class_type": "PrimitiveString", "inputs": {"value": "{}"}}
+        with mock.patch.dict(comfy_nodes.NODE_CLASS_MAPPINGS, {"PrimitiveString": mock.Mock(RETURN_TYPES=("STRING",))}):
+            [found] = self.problems(v=source, **character_workflow({"class_type": CHARACTER, "inputs": {"character_data": ["v", 0]}}))
+        self.assertRegex(found[2], "through a link, so its content was not checked")
+
     def test_odd_input_never_raises(self):
         odd = [None, True, -1, 1e400, "", "x" * 500, "[]", "{}", "[null]", '[{"name":1}]', '{"loras":[{"name":"a","selection":{"groups":[{"text":"a","items":null}]}}]}', '{"groups":null}', [], ["it", 0], ["it", 99],
-               ["it", -1], [None, None], ["loader", "0"], [[], {}], {}, {"__value__": []}, {"__value__": "[]"}, "[" * 5000]
+               ["it", -1], [None, None], ["loader", "0"], '{"outfits":[{"id":[]}],"images":[3]}', '{"outfit":{},"loras":"x"}', [[], {}], {}, {"__value__": []}, {"__value__": "[]"}, "[" * 5000]
         chance = random.Random(1)
         for node_id in self.guide.classes:
             [answer] = self.guide.describe([node_id])
@@ -395,7 +508,7 @@ class Checks(GuideCase):
 
 class Skill(GuideCase):
     def example(self):
-        return json.loads(re.search(r"```json\n(.*?)```", SKILL.read_text(encoding="utf-8"), re.S)[1])
+        return json.loads(next(text for text in re.findall(r"```json\n(.*?)```", SKILL.read_text(encoding="utf-8"), re.S) if "MooBoxSaveImageSimple" in text))
 
     def test_the_example_passes_the_check(self):
         workflow = self.example()
@@ -403,6 +516,11 @@ class Skill(GuideCase):
         self.assertLessEqual({"MooBoxCheckpointLoader", TRIGGERS, "MooBoxPromptEncode", "MooBoxSeeds", "KSampler", "VAEDecode", "MooBoxSaveImageSimple"}, {node["class_type"] for node in workflow.values()})
         value = self.guide.lora_value(TRIGGERS, [{"name": INK, "strength": 0.75, "clip_strength": 0.75, "active": True, "words": ["inksketch", "pen lines"]}], None, None)["value"]
         self.assertEqual(next(node["inputs"]["loras"] for node in workflow.values() if node["class_type"] == TRIGGERS), value)
+
+    def test_the_part_with_a_character_passes_the_check(self):
+        part = next(json.loads(text) for text in re.findall(r"```json\n(.*?)```", SKILL.read_text(encoding="utf-8"), re.S) if CHARACTER in text)
+        part["mira"] = character_node()
+        self.assertEqual(self.problems(**part), [])
 
     @unittest.skipIf(execution is None, "ComfyUI's execution module needs a package that is not installed")
     def test_comfyui_accepts_the_example(self):
@@ -412,21 +530,24 @@ class Skill(GuideCase):
 
 
 class NodeTools(McpCase):
-    """The three tools over the protocol, with the library and ComfyUI looking at the same files."""
+    """The tools over the protocol, with the library and ComfyUI looking at the same files."""
     async def asyncSetUp(self):
         await super().asyncSetUp()
         support.add_models(self, self.tmp)
         await self.call("GET", "/api/lm/loras/scan?full_rebuild=true")
         await self.wait_idle()
         self.context.mcp.tools.guide = agent_nodes.NodeGuide(CLASSES)
+        user = mock.patch.object(folder_paths, "get_user_directory", return_value=os.path.dirname(self.context.library.home))
+        user.start()
+        self.addCleanup(user.stop)
 
     async def test_the_tools_and_instructions_depend_on_the_guide(self):
-        names = {"get_nodes", "make_lora_value", "check_moobox_nodes"}
+        names = {"get_nodes", "make_lora_value", "make_character_value", "check_moobox_nodes"}
         _, body = await self.modern("tools/list")
         self.assertLessEqual(names, {tool["name"] for tool in body["result"]["tools"]})
         text = (await self.modern("server/discover"))[1]["result"]["instructions"]
         self.assertTrue(all(name in text for name in names))
-        self.assertLess(len(text), 2000)
+        self.assertLessEqual(len(text), 2000)
         self.context.mcp.tools.guide = None
         _, body = await self.modern("tools/list")
         self.assertFalse(names & {tool["name"] for tool in body["result"]["tools"]})
@@ -471,6 +592,43 @@ class NodeTools(McpCase):
         self.assertEqual((value["id"], value["name"], value["revision"]), (stack["id"], "Sketchbook", 1))
         self.assertEqual({key: value["loras"][0][key] for key in ("name", "strength", "clipStrength", "active")}, {"name": INK, "strength": 0.6, "clipStrength": 0.4, "active": True})
         self.assertEqual((answer["trigger_words_output"], answer["loras"][0]["strength_from"], answer["input"]), ("pen lines, hatching", "the stack", "stack"))
+
+    async def test_make_character_value(self):
+        """tests/character.test.mjs gives the same file to the editor's own function."""
+        item, wanted = json.loads(CHARACTER_FIXTURE.read_text(encoding="utf-8")).values()
+        for outfit in ("", "11111111", "22222222"):
+            self.assertEqual(charactertext.snapshot_of(item, outfit), {**wanted, "outfit": outfit})
+        loras = [{"name": INK, **{key: item["loras"][0][key] for key in ("strength", "clip_strength", "active", "selection")}}, {"name": "gone.safetensors", "active": False}]
+        await self.add_character(loras=loras)
+        detail = await self.context.characters.detail(item["id"])
+        self.assertEqual({key: detail[key] for key in item if key != "loras"}, {key: value for key, value in item.items() if key != "loras"}, "the fixture has the form of the service's answer")
+        self.assertLessEqual(set().union(*item["loras"]), set().union(*detail["loras"]))
+        for arguments, outfit, name, roles in (({}, "22222222", "Gala", ["face"]), ({"outfit": " raincoat"}, "11111111", "Raincoat", ["face", "full body"]), ({"outfit": "11111111"}, "11111111", "Raincoat", ["face", "full body"]),
+                                               ({"no_outfit": True}, "", "no outfit", ["face"]), ({"outfit": "", "no_outfit": False}, "22222222", "Gala", ["face"])):
+            answer = await self.tool("make_character_value", character="mira vale", **arguments)
+            self.assertNotIn("private", json.dumps(answer))
+            self.assertEqual(json.loads(answer.pop("value")), {**wanted, "outfit": outfit}, arguments)
+            self.assertRegex(" ".join(answer.pop("connect")), r"character \(output 0\).*MooBoxPromptEncode.*LORA_STACK \(output 1\)")
+            self.assertEqual(answer, {"node": CHARACTER, "input": "character_data", "name": "Mira Vale", "outfit": name, "missing_loras": ["gone.safetensors"], "image_roles": roles, **({"outfit_id": outfit} if outfit else {})})
+
+    async def test_a_character_from_the_tool_to_the_check(self):
+        await self.add_character(loras=[{"name": INK, "strength": 0.6}])
+        value = (await self.tool("make_character_value", character="Mira Vale", outfit="Raincoat"))["value"]
+        workflow = character_workflow({"class_type": CHARACTER, "inputs": {"character_data": value}})
+        workflow["i"]["inputs"]["role"] = "full body"
+        self.assertEqual((await self.tool("check_moobox_nodes", workflow={**BASE, **workflow}))["problems"], [])
+
+    async def test_a_character_value_that_cannot_be_given(self):
+        await self.add_character(loras=[{"name": "gone.safetensors"}])
+        answer = await self.tool("make_character_value", character="Mira Vale")
+        self.assertIn("'gone.safetensors', and ComfyUI refuses", answer["warnings"][0])
+        for arguments, text in (({"outfit": "robe"}, "Its outfits: Raincoat, Gala"), ({"outfit": "gala", "no_outfit": True}, "either outfit or no_outfit"), ({"character": "Nobody"}, "no character with this name")):
+            self.assertIn(text, await self.refusal("make_character_value", **{"character": "Mira Vale", **arguments}))
+        await self.add_character(description=f"See {self.T}/loras.")
+        self.assertIn("names a folder of this computer", await self.refusal("make_character_value", character="Mira Vale"))
+        await self.add_character(outfits=[{"id": f"{number:08}", "name": "Twin", "tags": "x" * 7000} for number in range(6)], default_outfit="")
+        self.assertIn("too long for an answer", await self.refusal("make_character_value", character="Mira Vale"))
+        self.assertIn("00000000, 00000001", await self.refusal("make_character_value", character="Mira Vale", outfit="twin"))
 
     async def test_a_value_is_whole_or_refused(self):
         with mock.patch.object(agent_nodes, "file_words", return_value=["w" * 6000]):

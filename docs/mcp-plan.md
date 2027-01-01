@@ -48,10 +48,12 @@ searches nodes and templates. MooBox does not repeat that; the two servers are u
 | `get_models` | Several models at once: description, trigger words, notes, usage tips, source | Read |
 | `search_recipes`, `get_recipe` | Saved recipes: LoRAs, strengths, prompts, settings | Read |
 | `list_stacks` | Preset Stacks with their LoRAs and word choices | Read |
+| `search_characters`, `get_character` | Characters: prompt texts per outfit, LoRAs, and which reference images there are | Read |
 | `library_report` | One of: statistics, duplicates, name conflicts, updates, downloads, health | Read |
 | `get_nodes` | MooBox nodes: purpose, inputs, outputs, edge cases, and the format of the JSON values. Without names: a short list | Read |
 | `make_lora_value` | From LoRA names, strengths and words: the exact `loras` value, and whether each LoRA exists and fits the model | Read |
-| `check_moobox_nodes` | Checks the MooBox nodes in an API workflow: missing files, invalid values, a stack applied twice | Read |
+| `make_character_value` | From a character and an outfit: the exact `character_data` value, what to connect and which LoRAs are missing | Read |
+| `check_moobox_nodes` | Checks the MooBox nodes in an API workflow: missing files, invalid values, a stack applied twice, a character that is half connected | Read |
 | `get_canvas` | The nodes of the open tab that can receive something, and on request the workflow in API format | Canvas |
 | `send_to_canvas` | LoRAs or prompt text to chosen nodes | Canvas |
 | `open_workflow` | Opens a workflow in a new workflow tab; never saves or queues it | Canvas |
@@ -97,9 +99,9 @@ What it costs:
 
 ## Phases
 
-1. **Read the library** (built). Protocol, token, settings, the six library tools, the server instructions and the first version of the skill.
+1. **Read the library** (built). Protocol, token, settings, the library tools, the server instructions and the first version of the skill.
    Done when Claude Code finds a LoRA by description and names its trigger words and strength; a request without a token gets 401; off means 404.
-2. **Nodes** (built). `get_nodes`, `make_lora_value`, `check_moobox_nodes`. The texts for agents are in `agent_nodes.py`; a test fails when a node or an input with JSON has none.
+2. **Nodes** (built). `get_nodes`, `make_lora_value`, `make_character_value`, `check_moobox_nodes`. The texts for agents are in `agent_nodes.py`; a test fails when a node or an input with JSON has none.
    Done when an agent that only has these tools writes an API workflow with LoRA Loader + Triggers and Prompt Encode that ComfyUI accepts, and runs it through comfy-mcp.
 3. **Canvas** (built). `get_canvas`, `send_to_canvas`, `open_workflow`, behind the setting `mcp_canvas`. The tab id of `get_canvas` names the browser tab and the workflow in it, so a
    send after the user switched is refused. Folders and values that look like a secret are hidden in the workflow. A LoRA goes by its exact file name; its trigger words are chosen in the node.

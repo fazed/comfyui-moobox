@@ -606,10 +606,10 @@ class DoctorService:
         return [*self.named_folders(settings), (self.home_dir, "~")]
 
     def named_folders(self, settings: dict) -> list[tuple[str, str]]:
-        """Each library root, the recipes root, the example images folder, the central metadata folder, the data folder and its temporary
-        folder as `<root N>`, numbered in that order."""
+        """Each library root, the recipes root, the example images folder, the characters folder, the central metadata folder, the data folder and
+        its temporary folder as `<root N>`, numbered in that order."""
         found = [root.path for group in self.library.roots(settings).values() for root in group]
-        found += [self.recipes.root_of(settings) or "", settings["example_images_path"].strip(), central_folder(settings, self.library.home)[0],
+        found += [self.recipes.root_of(settings) or "", settings["example_images_path"].strip(), settings["characters_path"].strip(), central_folder(settings, self.library.home)[0],
                   self.library.home, self.detail.tmp_dir]
         unique: dict[str, str] = {}
         for path in found:

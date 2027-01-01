@@ -31,9 +31,9 @@ SERVER = {"name": "moobox", "title": "MooBox LM", "version": VERSION}
 CAPABILITIES = {"tools": {}}
 
 INSTRUCTIONS = """\
-MooBox LM is the user's own ComfyUI model library: LoRAs, checkpoints and other models, with trigger words, notes, saved recipes and Preset Stacks. {scope}
+MooBox LM is the user's own ComfyUI model library: LoRAs, checkpoints and other models, with trigger words, notes, recipes, Preset Stacks and characters. {scope}
 
-Order of work: search_models (search_recipes or list_stacks for something like before) -> get_models on the best hits -> build the workflow.
+Order of work: search_models (search_recipes or list_stacks for something like before, search_characters for a character) -> get_models on the best hits -> build the workflow.
 - Use loader_name exactly as given; never guess a file name.
 - A checkpoint with sub_type diffusion_model goes in Load Diffusion Model (UNETLoader) and needs a separate text encoder and VAE (library other); the rest go in Load Checkpoint.
 - Use a LoRA with a checkpoint of the same base model.
@@ -55,7 +55,7 @@ WITH_CANVAS_SCOPE = "It reads the library, and it reads and changes the open Com
 WITHOUT_NODES = "For LoRAs use ComfyUI's LoraLoader, one per LoRA; do not invent the JSON value of a MooBox LoRA loader."
 WITH_NODES = """\
 MooBox nodes: choose them when the user goes on working in ComfyUI or asks for them, or for stacks, seeds or a choice of trigger words; else a core LoraLoader is fine. \
-Route: get_nodes -> make_lora_value (never write that JSON yourself) -> build -> check_moobox_nodes -> validate_workflow -> run_workflow -> job -> fetch_outputs."""
+Route: get_nodes -> make_lora_value, make_character_value (never write that JSON yourself) -> build -> check_moobox_nodes -> validate_workflow -> run_workflow -> job -> fetch_outputs."""
 WITH_CANVAS = """\
 
 

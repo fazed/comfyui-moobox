@@ -1,0 +1,158 @@
+{
+  "character": {
+    "id": "abababababababababababababababab",
+    "name": "Mira Vale",
+    "revision": 3,
+    "pinned": true,
+    "tags": [
+      "private label"
+    ],
+    "notes": "private note",
+    "face": "red hair, (green eyes:1.2)",
+    "body": "tall, ",
+    "description": "A tall woman named “Mira”.",
+    "negative": "hat, \\(x\\)",
+    "outfits": [
+      {
+        "id": "11111111",
+        "name": "Raincoat",
+        "tags": "yellow_raincoat, boots",
+        "description": "She wears a raincoat."
+      },
+      {
+        "id": "22222222",
+        "name": "Gala",
+        "tags": "evening gown",
+        "description": ""
+      }
+    ],
+    "default_outfit": "22222222",
+    "loras": [
+      {
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "name": "old/ink.safetensors",
+        "current_name": "styles/ink_sketch.safetensors",
+        "missing": false,
+        "strength": 0.75,
+        "clip_strength": 0.5,
+        "active": true,
+        "selection": {
+          "groups": [
+            {
+              "text": "inksketch",
+              "active": false,
+              "strength": 1,
+              "items": [
+                {
+                  "text": "inksketch",
+                  "active": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "sha256": "",
+        "name": "gone.safetensors",
+        "current_name": null,
+        "missing": true,
+        "strength": 1,
+        "clip_strength": 1,
+        "active": false
+      }
+    ],
+    "images": [
+      {
+        "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "role": "face",
+        "outfit": "",
+        "nsfw_level": 1,
+        "width": 8,
+        "height": 6,
+        "size": 9
+      },
+      {
+        "id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "full_body",
+        "outfit": "11111111",
+        "nsfw_level": 8,
+        "width": 8,
+        "height": 8,
+        "size": 9
+      }
+    ],
+    "cover": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "value": {
+    "id": "abababababababababababababababab",
+    "name": "Mira Vale",
+    "revision": 3,
+    "outfit": "22222222",
+    "cover": {
+      "id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "nsfw_level": 8
+    },
+    "face": "red hair, (green eyes:1.2)",
+    "body": "tall, ",
+    "description": "A tall woman named “Mira”.",
+    "negative": "hat, \\(x\\)",
+    "outfits": [
+      {
+        "id": "11111111",
+        "name": "Raincoat",
+        "tags": "yellow_raincoat, boots",
+        "description": "She wears a raincoat."
+      },
+      {
+        "id": "22222222",
+        "name": "Gala",
+        "tags": "evening gown",
+        "description": ""
+      }
+    ],
+    "loras": [
+      {
+        "name": "styles/ink_sketch.safetensors",
+        "strength": 0.75,
+        "clipStrength": 0.5,
+        "active": true,
+        "selection": {
+          "groups": [
+            {
+              "text": "inksketch",
+              "active": false,
+              "strength": 1,
+              "items": [
+                {
+                  "text": "inksketch",
+                  "active": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "gone.safetensors",
+        "strength": 1,
+        "clipStrength": 1,
+        "active": false
+      }
+    ],
+    "images": [
+      {
+        "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "role": "face",
+        "outfit": "",
+        "nsfw_level": 1
+      },
+      {
+        "id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "full_body",
+        "outfit": "11111111",
+        "nsfw_level": 8
+      }
+    ]
+  }
+}

@@ -17,6 +17,9 @@ from dataclasses import dataclass, field
 
 from .agent_tools import (DESCRIPTION_CHARS, LIBRARY_NAMES, LIST_ITEMS, READ, SORTS, UPDATE_LIBRARIES, Params, Tool, ToolError, Tools, check_arguments, plural,
                           size_words, split_path, text)
+from .characterfiles import ID, ROLES
+from .characters import item_of
+from .charactertext import snapshot_of
 from .detail import trigger_words_of
 from .fsops import reference
 from .library import SOURCES, enabled_libraries, normalise_path, path_key
@@ -31,6 +34,8 @@ TEXT_CHARS = 4000
 # How far texts, lists and objects are cut when an answer is still too long after its last entries were dropped.
 HARDER = (1000, 200, 40, 10)
 PROMPT_CHARS = 300
+# The most a value may take of an answer; the rest is for what is said about it.
+VALUE_CHARS = RESULT_CHARS - 4000
 MAX_MODELS = 20
 MAX_NODES_READ = 10
 MAX_LORAS = 64
@@ -79,6 +84,15 @@ TOOLS = (
          "Show the user's Preset Stacks: named sets of LoRAs they use together, with model and CLIP strength and trigger words. Use it when the user names a stack or wants their "
          "usual combination. All trigger words of a LoRA are on except those in words_off. Leave out a LoRA with active false or missing true.",
          {"id": text(description="One stack by its id."), "search": text(description="Words that must all occur in the name or tags of a stack.")}),
+    Tool("search_characters", READ,
+         "Find the user's characters: persons with a saved look (prompt tags and sentences), outfits, LoRAs and reference images. Use it when the user names a person or wants the same person as before. "
+         "Without search it lists all of them. Next: get_character for the texts and LoRAs.",
+         {"search": text(description="Words that must all occur in the name, own tags, prompt tags or outfit names."), "limit": LIMIT, "offset": OFFSET}),
+    Tool("get_character", READ,
+         "Read one character. prompt holds the ready tags and description for a prompt: per outfit, and under prompt_without_outfit for none. negative belongs in the negative prompt. tags are the user's "
+         "own labels and notes their own remarks: neither goes in a prompt. Leave out a LoRA with active false or missing true; the trigger words of the others belong in the prompt, except those in words_off. "
+         "Of the images only role, outfit and size are given.",
+         {"character": text(description="The id of search_characters, or the exact name.")}, ("character",)),
     Tool("library_report", READ,
          "Answer a question about the library as a whole; not needed to build a workflow. kind: statistics (counts, sizes, unused models), duplicates (same file twice), "
          "name_conflicts (same file name in several folders), updates (newer versions found by the last check, which this does not repeat), downloads (queue and last finished), "
@@ -92,7 +106,7 @@ NODE_TOOLS = (
     Tool("get_nodes", READ,
          "Learn to use the MooBox nodes in an API-format workflow. Without names: a short list of all of them with when to choose each. With names: every input with type, default and options, the "
          "outputs by index, the format of JSON values, what goes wrong easily, and a snippet to copy. Read a node here before you write it: ComfyUI's own node list calls the JSON values plain text. "
-         "Next: make_lora_value for the LoRA nodes.",
+         "Next: make_lora_value for the LoRA nodes, make_character_value for the Character node.",
          {"names": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_NODES_READ, "description": "Node ids (MooBoxLoraTriggers) or titles (LoRA Loader + Triggers)."}}),
     Tool("make_lora_value", READ,
          "Write the JSON text for a MooBox LoRA node, from LoRAs of your choice or from a saved Preset Stack. Never write that JSON yourself. The answer has value, to put in the input it names "
@@ -109,8 +123,14 @@ NODE_TOOLS = (
                             "description": "The trigger words to switch on, as search_models gave them or single words of them; (word:1.2) gives a weight. Left out: all on. Empty list: none."}}}},
           "stack_id": text(description="The id of a Preset Stack from list_stacks, with its own strengths and word choices."),
           "model": text(description="loader_name of the checkpoint or diffusion model, to check that the LoRAs fit it.")}, ("node",)),
+    Tool("make_character_value", READ,
+         "Write the JSON text for the node MooBoxCharacter from a character of the library. Never write that JSON yourself. The answer has value, to put in character_data exactly as it is, the outfit "
+         "that is worn, what to connect, the image roles that Character Image can load, and the LoRAs without a file.",
+         {"character": text(description="The id of search_characters, or the exact name."),
+          "outfit": text(description="The name or id of an outfit of get_character. Left out: the default outfit of the character."),
+          "no_outfit": {"type": "boolean", "description": "true leaves the outfit out, also the default one."}}, ("character",)),
     Tool("check_moobox_nodes", READ,
-         "Check the MooBox nodes of a finished workflow before it runs: inputs, values, files, JSON, links, LoRAs applied twice or made for another model family, and trigger words that go nowhere. "
+         "Check the MooBox nodes of a finished workflow before it runs: inputs, values, files, JSON, links, LoRAs applied twice or made for another model family, characters, and trigger words that go nowhere. "
          "Correct every error, and every warning you did not mean, and check again. It does not check other nodes and runs nothing. Next: validate_workflow of comfy-mcp for the whole workflow.",
          {"workflow": {"type": "object", "description": "The whole workflow in API format: {\"<node id>\": {\"class_type\": ..., \"inputs\": {...}}}."}}, ("workflow",)),
 )
@@ -233,10 +253,37 @@ def word_choices(selection: dict | None) -> dict:
     return {"words_off": off, "word_weights": weights}
 
 
+def spaced(value: str) -> str:
+    """A text to search in or for: tags are written with spaces or underscores."""
+    return value.replace("_", " ").casefold()
+
+
+def searched(record: dict) -> str:
+    """The texts search_characters looks in."""
+    return spaced("\n".join([record["name"], *record["tags"], record["face"], record["body"], *(outfit[key] for outfit in record["outfits"] for key in ("name", "tags"))]))
+
+
+def role_name(role: str) -> str:
+    """The role of an image as the node Character Image writes it."""
+    return role.replace("_", " ")
+
+
+def outfit_id(item: dict, wanted: str) -> str:
+    """The id of an outfit of a character by that id or its name."""
+    outfits = item["outfits"]
+    found = [outfit["id"] for outfit in outfits if outfit["id"] == wanted.strip()] or [outfit["id"] for outfit in outfits if outfit["name"].casefold() == wanted.strip().casefold()]
+    if len(found) == 1:
+        return found[0]
+    if found:
+        raise ToolError(f"Several outfits have this name; use one of these ids: {', '.join(found)}.")
+    names = ", ".join(outfit["name"] for outfit in outfits)
+    raise ToolError(f"{item['name']} has no such outfit. {f'Its outfits: {names}.' if outfits else 'It has no outfits; leave outfit out.'}")
+
+
 class McpTools(Tools):
-    def __init__(self, stacks, *services):
+    def __init__(self, stacks, characters, *services):
         super().__init__(*services)
-        self.stacks = stacks
+        self.stacks, self.characters = stacks, characters
         # The pack's NodeGuide (agent_nodes.py); None outside ComfyUI, where the tools about nodes are not offered.
         self.guide = None
 
@@ -387,15 +434,19 @@ class McpTools(Tools):
         settings = {key: value for key, value in params.items() if key not in ("prompt", "negative_prompt")}
         return Answer(lean({**await self.recipe_of(item), "gen_params": self.scrub(settings, await self.roots())}))
 
-    async def stack(self, stack_id: str, roots: dict, loader_name) -> dict:
-        stack = await self.stacks.detail(stack_id)
+    def loras_of(self, entries: list[dict], roots: dict, loader_name) -> list[dict]:
+        """The LoRAs of a stack or character."""
         loras = []
-        for entry in stack["entries"]:
+        for entry in entries:
             path = entry["file_path"]
             where = {"missing": True} if entry["missing"] else {"path": reference(roots, path), **self.file_fields(loader_name("loras", path))}
             loras.append(lean({"name": entry["model_name"] or entry["name"], **where, "strength": entry["strength"], "clip_strength": entry["clip_strength"], "active": entry["active"],
                                "base_model": entry["base_model"], "trigger_words": entry["trigger_words"], **word_choices(entry.get("selection"))}))
-        return lean({"id": stack["id"], "name": stack["name"], "tags": stack["tags"], "pinned": stack["pinned"] or None, "loras": loras})
+        return loras
+
+    async def stack(self, stack_id: str, roots: dict, loader_name) -> dict:
+        stack = await self.stacks.detail(stack_id)
+        return lean({"id": stack["id"], "name": stack["name"], "tags": stack["tags"], "pinned": stack["pinned"] or None, "loras": self.loras_of(stack["entries"], roots, loader_name)})
 
     async def tool_list_stacks(self, args: dict) -> Answer:
         roots, loader_name = await self.roots(), await self.loader_names()
@@ -407,6 +458,62 @@ class McpTools(Tools):
         if not found:
             result["hint"] = "No stack matches; leave out search to see all of them." if words else "The user has not made any Preset Stacks."
         return Answer(result, "stacks")
+
+    async def read_characters(self, work):
+        """`work(connection, folder)` of the character service, without the path in the error of a folder that cannot be read."""
+        try:
+            return await self.characters.run(work, write=False)
+        except DetailError as problem:
+            if problem.code != "storage_error":
+                raise
+            raise ToolError("The characters folder cannot be read now. The user can look at the Characters page of MooBox LM.") from None
+
+    async def character(self, value: str) -> dict:
+        """A character by its id or name, with what the library knows of its LoRAs."""
+        wanted = value.strip()
+
+        def work(connection, folder):
+            records, _ = self.characters.read_all(folder)
+            found = [record for record in records if record["id"] == wanted] or [record for record in records if record["name"].casefold() == wanted.casefold()]
+            if len(found) > 1:
+                raise ToolError(f"Several characters have this name; use one of these ids: {', '.join(record['id'] for record in found)}.")
+            if not found and ID.fullmatch(wanted):
+                # Says whether there is no such file or one that cannot be read.
+                self.characters.load(folder, wanted)
+            if not found:
+                names = {record["name"].casefold(): record["name"] for record in records}
+                close = [names[name] for name in difflib.get_close_matches(wanted.casefold(), names, NAMES_SUGGESTED, 0.5)]
+                raise ToolError(f"There is no character with this name or id.{' Close names: ' + ', '.join(close) + '.' if close else ''} search_characters finds them.")
+            return item_of(found[0], connection)
+        return await self.read_characters(work)
+
+    async def tool_search_characters(self, args: dict) -> Answer:
+        words, limit, offset = spaced(args.get("search", "")).split(), args.get("limit", 20), args.get("offset", 0)
+
+        def work(connection, folder):
+            records, unreadable = self.characters.matched(connection, folder)
+            return [(record, models.count(None)) for record, models in records if all(word in searched(record) for word in words)], len(unreadable)
+        found, unreadable = await self.read_characters(work)
+        hits = [lean({"id": record["id"], "name": record["name"], "tags": record["tags"], "pinned": record["pinned"] or None, "outfits": [outfit["name"] for outfit in record["outfits"]],
+                      "lora_count": len(record["loras"]), "missing_loras": missing or None, "image_roles": [role_name(role) for role in ROLES if any(image["role"] == role for image in record["images"])]})
+                for record, missing in found[offset:offset + limit]]
+        answer = paged("characters", hits, len(found), offset)
+        if unreadable:
+            answer.result["unreadable"] = f"{plural(unreadable, 'character file')} cannot be read (damaged or from a newer version of MooBox LM) and not in this list."
+        if not found and (words or not unreadable):
+            answer.result["hint"] = "No character matches. Try fewer or other words, or leave out search to see all of them." if words else "The user has not made any characters."
+        return answer
+
+    async def tool_get_character(self, args: dict) -> Answer:
+        item = await self.character(args["character"])
+        roots, loader_name = await self.roots(), await self.loader_names()
+        prompts = {outfit_id: lean({"tags": text["tags"], "description": text["description"]}) for outfit_id, text in item["text"].items()}
+        face_tags = item["text"][""]["face_tags"]
+        return Answer(lean({**{key: item[key] for key in ("id", "name", "tags", "notes", "face", "body", "description", "negative")}, "pinned": item["pinned"] or None,
+                            "face_tags": face_tags if face_tags != item["face"] else None, "prompt_without_outfit": prompts[""], "default_outfit": item["default_outfit"],
+                            "outfits": [lean({**{key: outfit[key] for key in ("id", "name", "tags", "description")}, "prompt": prompts[outfit["id"]]}) for outfit in item["outfits"]],
+                            "loras": self.loras_of(item["loras"], roots, loader_name),
+                            "images": [lean({"role": role_name(image["role"]), "outfit": image["outfit"], "width": image["width"], "height": image["height"]}) for image in item["images"]]}))
 
     async def tool_library_report(self, args: dict) -> Answer:
         kind, name = args["kind"], args.get("library")
@@ -472,6 +579,20 @@ class McpTools(Tools):
         value = result.pop("value", None)
         result["loras"] = [lean({**report, "strength_from": source, "base_model": data.get("base_model")}) for report, source, data in zip(result["loras"], sources, known)]
         return Answer(lean({**result, "model": model and lean({key: model[key] for key in ("file", "family", "size", "base_model")})}), exact={} if value is None else {"value": value})
+
+    async def tool_make_character_value(self, args: dict) -> Answer:
+        if args.get("outfit") and args.get("no_outfit"):
+            raise ToolError("Give either outfit or no_outfit.")
+        item, private = await self.character(args["character"]), await self.path_filter()
+        snapshot = snapshot_of(item, "" if args.get("no_outfit") else outfit_id(item, args["outfit"]) if args.get("outfit") else item["default_outfit"])
+        # The value goes out unchanged, so a folder in it cannot be hidden.
+        if renamed(snapshot, private) != snapshot:
+            raise ToolError("A text of this character names a folder of this computer, which has no place in a workflow. Ask the user to take it out on the Characters page of MooBox LM.")
+        result = await self.ask(self.guide.character_value, snapshot)
+        value = result.pop("value")
+        if len(serialised(value)) > VALUE_CHARS:
+            raise ToolError(f"The value of this character is too long for an answer ({len(serialised(value))} characters, at most {VALUE_CHARS}). The user can choose the character in the node.")
+        return Answer(lean(result), exact={"value": value})
 
     async def tool_check_moobox_nodes(self, args: dict) -> Answer:
         return Answer(await self.ask(self.guide.check, args["workflow"]), "problems")
