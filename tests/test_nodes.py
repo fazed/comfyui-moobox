@@ -627,6 +627,14 @@ class LoraFamilyTests(unittest.TestCase):
         self.assertEqual([pack.file_family(name + ".safetensors") for name in ("anima", "sdxl", "sd", "krea", "odd", "broken")], ["Anima", "SDXL", "SD 1.x/2.x", "Krea 2", "Unknown", "Unknown"])
         self.assertEqual(pack.file_family("old.ckpt"), "Unknown")
 
+    def test_the_fit_says_whether_there_is_a_text_encoder_part(self):
+        write_lora(self.folder / "both.safetensors", {"lora_unet_blocks_0_self_attn_q_proj.lora_down.weight": [16, 2048], "lora_te_layers_0_mlp_up_proj.lora_down.weight": [16, 1024]})
+        self.assertEqual([pack.file_fit(name, None)["text_encoder"] for name in ("anima.safetensors", "both.safetensors", "odd.safetensors", "broken.safetensors", "old.ckpt")],
+                         [False, True, None, None, None])
+        self.assertIs(pack.file_fit("anima.safetensors", 40)["text_encoder"], False)
+        # One header read per file, shared with the family.
+        self.assertEqual((pack.file_family("anima.safetensors"), utils.safetensors_header.call_count), ("Anima", 4))
+
     def test_header_is_cached_until_the_file_changes(self):
         self.assertEqual((pack.file_family("anima.safetensors"), pack.file_family("anima.safetensors")), ("Anima", "Anima"))
         self.assertEqual(utils.safetensors_header.call_count, 1)
@@ -705,15 +713,15 @@ class AutoRemapTests(unittest.TestCase):
         self.assertNotIn("diffusion_model.blocks.2.self_attn.q_proj.lora_A.weight", small.args[2])
         self.assertEqual(big.args[2].keys(), anima_lora(range(40)).keys())
         self.assertEqual(report, [{"blocks": 40, "loras": [
-            {"name": "small", "family": "Anima", "size": "2B", "exact": True, "fit": "remap", "applied": 28, "used": 28},
-            {"name": "medium", "family": "Anima", "size": "2.9B", "exact": True, "fit": "same", "applied": 40, "used": 40},
-            {"name": "big", "family": "Anima", "size": "3.8B", "exact": True, "fit": "partial", "applied": 40, "used": 52},
-            {"name": "sdxl", "family": "SDXL", "size": None, "exact": None, "fit": None, "applied": None, "used": None},
+            {"name": "small", "family": "Anima", "size": "2B", "exact": True, "fit": "remap", "applied": 28, "used": 28, "text_encoder": False},
+            {"name": "medium", "family": "Anima", "size": "2.9B", "exact": True, "fit": "same", "applied": 40, "used": 40, "text_encoder": False},
+            {"name": "big", "family": "Anima", "size": "3.8B", "exact": True, "fit": "partial", "applied": 40, "used": 52, "text_encoder": False},
+            {"name": "sdxl", "family": "SDXL", "size": None, "exact": None, "fit": None, "applied": None, "used": None, "text_encoder": False},
         ]}])
 
     def test_switched_off_or_without_strength_the_native_loader_does_the_work(self):
         report = self.run_loader(52, "few", auto_remap=False)
-        self.assertEqual(report[0]["loras"], [{"name": "few", "family": "Anima", "size": "2B", "exact": False, "fit": "mismatch", "applied": 4, "used": 4}])
+        self.assertEqual(report[0]["loras"], [{"name": "few", "family": "Anima", "size": "2B", "exact": False, "fit": "mismatch", "applied": 4, "used": 4, "text_encoder": False}])
         output = pack.MooBoxLoraLoader.execute(self.model(52), json.dumps([{"name": "small", "strength": 0}]))
         self.assertEqual(output.ui["anima"], [{"blocks": 52, "loras": []}])
         self.assertEqual(native.LoraLoader.return_value.load_lora.call_count, 2)
@@ -733,7 +741,7 @@ class AutoRemapTests(unittest.TestCase):
         self.assertEqual(self.apply.call_args.args[2].keys(), anima_lora([25, 26, 29, 30]).keys())
 
     def test_file_fit_without_a_model_still_names_the_size(self):
-        self.assertEqual(pack.file_fit("few.safetensors", None), {"family": "Anima", "size": "2B", "exact": False, "fit": None, "applied": None, "used": None})
+        self.assertEqual(pack.file_fit("few.safetensors", None), {"family": "Anima", "size": "2B", "exact": False, "fit": None, "applied": None, "used": None, "text_encoder": False})
 
 
 class Img2ImgPassTests(unittest.TestCase):

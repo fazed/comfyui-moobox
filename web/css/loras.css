@@ -35,6 +35,10 @@
 .mb-order > .mb-btn { min-height: 13px; height: 13px; padding: 0 3px; }
 .mb-order svg { width: 12px; height: 12px; }
 .mb-lora .mb-number { flex: 0 0 58px; width: 58px; height: 26px; padding: 0 4px; text-align: center; }
+/* The CLIP strength when it differs from the model strength. */
+.mb-clip-slot { display: flex; flex: 0 0 34px; flex-direction: column; align-items: center; min-width: 0; color: var(--mb-accent); font-size: 11px; line-height: 13px; font-variant-numeric: tabular-nums; cursor: default; }
+.mb-clip-label { color: var(--mb-muted); font-size: 9px; font-weight: 600; line-height: 11px; }
+.mb-clip-value { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mb-icon { min-width: 26px; min-height: 26px; padding: 0 5px; }
 .mb-attention { color: var(--mb-accent); }
 .mb-lora.mb-dragging { opacity: .4; }

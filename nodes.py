@@ -26,6 +26,7 @@ from .manager import active_wildcards, sidecar_of, wildcards_revision
 from .manager.core.characterfiles import ROLES, image_file
 from .manager.core.charactertext import added_negative, chosen_image, chosen_text, joined_tags, saved_character, sentences
 from .manager.core.expand import expand
+from .manager.core.loraheader import text_encoder_part
 
 TAGS_FILE = os.path.join(folder_paths.get_user_directory(), "moobox", "tags.csv")
 _categories = (None, {})
@@ -65,14 +66,14 @@ def file_words(path: str) -> list[str]:
 
 
 # Header classifications by path, valid while size and mtime are unchanged; memory only.
-_families: dict[str, tuple[tuple[int, int], tuple[str, set[int]]]] = {}
+_families: dict[str, tuple[tuple[int, int], tuple[str, set[int], bool | None]]] = {}
 
 
-def lora_info(name: str) -> tuple[str, set[int]]:
-    """The model family of a LoRA file and, for an Anima LoRA, the main blocks it uses."""
+def lora_info(name: str) -> tuple[str, set[int], bool | None]:
+    """The model family of a LoRA file, for an Anima LoRA the main blocks it uses, and whether it has a text encoder part (None when unknown)."""
     path = folder_paths.get_full_path("loras", name)
     if path is None or not path.lower().endswith(".safetensors"):
-        return "Unknown", set()
+        return "Unknown", set(), None
     stat = os.stat(path)
     key = (stat.st_size, stat.st_mtime_ns)
     cached = _families.get(path)
@@ -84,7 +85,7 @@ def lora_info(name: str) -> tuple[str, set[int]]:
             tensors = {}
         tensors.pop("__metadata__", None)
         family = lora_family(tensors)
-        cached = _families[path] = (key, (family, anima_lora_blocks(tensors) if family == "Anima" else set()))
+        cached = _families[path] = (key, (family, anima_lora_blocks(tensors) if family == "Anima" else set(), text_encoder_part(tensors)))
     return cached[1]
 
 
@@ -93,10 +94,12 @@ def file_family(name: str) -> str:
 
 
 def file_fit(name: str, model_blocks: int | None, auto_remap: bool = True) -> dict:
-    """Family and Anima size of a LoRA file and how it goes on an Anima model of `model_blocks` blocks (anima_lora_fit); None where that does not apply."""
-    family, blocks = lora_info(name)
+    """Family and Anima size of a LoRA file, whether it has a text encoder part, and how it goes on an Anima model of `model_blocks` blocks (anima_lora_fit);
+    None where that does not apply."""
+    family, blocks, text_encoder = lora_info(name)
     size = anima_lora_size(blocks) if family == "Anima" else None
-    info = {"family": family, "size": ANIMA_SIZES.get(size), "exact": None if size is None else max(blocks) + 1 == size, "fit": None, "applied": None, "used": None}
+    info = {"family": family, "size": ANIMA_SIZES.get(size), "exact": None if size is None else max(blocks) + 1 == size, "fit": None, "applied": None, "used": None,
+            "text_encoder": text_encoder}
     return {**info, **anima_lora_fit(blocks, model_blocks, auto_remap)} if family == "Anima" and model_blocks is not None else info
 
 

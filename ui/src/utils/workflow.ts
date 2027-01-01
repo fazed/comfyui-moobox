@@ -48,6 +48,17 @@ export function loraStrengths(usageTips: unknown): UsageStrengths {
   return { strength: strength ?? 1, hasStrength: strength !== null, clipStrength: clip }
 }
 
+/**
+ * The CLIP strength that goes with a model strength: in the proportion of the usage tips (tips 0.8 / 0.4 at 0.6 give
+ * 0.3), where a missing model strength counts as 1. Without a CLIP tip, or with a model strength of 0, it is the model
+ * strength itself. `recommended_clip` in manager/core/mcp_tools.py is the same rule; tests/clip_cases.json holds the cases of both.
+ */
+export function clipStrengthFor(usageTips: unknown, strength: number): number {
+  const tips = loraStrengths(usageTips)
+  if (tips.clipStrength === null || tips.strength === 0) return strength
+  return Number(formatStrength((strength * tips.clipStrength) / tips.strength))
+}
+
 export interface LoraSyntaxOptions {
   /** `lora_syntax_format` setting: "legacy" (default) uses the bare file name. */
   format?: string
@@ -69,7 +80,7 @@ export function buildLoraSyntax(
   const tips = loraStrengths(item.usage_tips)
   const strength =
     typeof options.strength === 'number' && Number.isFinite(options.strength) ? options.strength : tips.strength
-  if (tips.clipStrength !== null) return `<lora:${name}:${formatStrength(strength)}:${formatStrength(tips.clipStrength)}>`
+  if (tips.clipStrength !== null) return `<lora:${name}:${formatStrength(strength)}:${formatStrength(clipStrengthFor(item.usage_tips, strength))}>`
   return `<lora:${name}:${formatStrength(strength)}>`
 }
 

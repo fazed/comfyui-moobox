@@ -12,6 +12,12 @@ overview and the table of inputs and outputs.
   × removes a LoRA. A LoRA whose saved folder does not exist here is found by its file name in any folder, so a workflow
   works on two systems with different LoRA folders; the card keeps showing the saved folder. A card says **missing** when
   there is no file with its name, or several and none in the saved folder; the LoRA stays in the list and in the saved workflow. The labelled Model and CLIP strengths can be tied together with **Linked**.
+  A LoRA you add starts with the recommended strength and CLIP strength from its usage tips in MooBox LM. Without a recommended CLIP strength, CLIP
+  is equal to the strength; without any recommendation, without the manager, or when it does not answer within two seconds, both are 1 and linked. A LoRA that is
+  already in the list keeps its strengths, and a recipe brings its own.
+  When CLIP differs from the strength, the card shows it as **CLIP** with the value beside the strength, also while the CLIP settings are folded.
+  **No CLIP** on a card means that the file has no text encoder part, so its CLIP strength does nothing. This is read from the file itself, also with
+  `MOOBOX_MANAGER=0`; a file that cannot be read or has names MooBox does not know gets no label. Load LoRA Stack and Character show the same label.
   Existing different strengths are left unchanged when a workflow loads.
   In a strength field Up and Down change the value by 0.05; text that is not a number puts the last value back.
   Every action is its own undo step, and holding an arrow key is one step.

@@ -339,6 +339,20 @@ function usageTips(value) {
   }
 }
 
+const tipNumber = (value) => { const number = Number.parseFloat(value); return Number.isFinite(number) ? number : undefined; };
+
+// The strengths a LoRA starts with in a loader, from the usage tips of MooBox LM: 1 without a recommended strength, and the CLIP strength equal to the
+// strength without a recommended one. At a recommended strength of 0 the CLIP strength has no proportion to it and is equal too (clipStrengthFor in ui/).
+export function startStrengths(tips) {
+  const { strength: model, clip_strength, clipStrength: other } = usageTips(tips);
+  const strength = tipNumber(model) ?? 1;
+  const clipStrength = (strength === 0 ? undefined : tipNumber(clip_strength ?? other)) ?? strength;
+  return { strength, clipStrength, linked: strength === clipStrength };
+}
+
+// The CLIP strength to show beside the model strength, rounded for its narrow slot; empty when they are the same.
+export const clipText = (entry) => (Number(entry.clipStrength) === Number(entry.strength) ? "" : String(Number(Number(entry.clipStrength).toFixed(3))));
+
 export function loraDetails(metadata, name) {
   const tips = usageTips(metadata.usage_tips);
   const parts = [];

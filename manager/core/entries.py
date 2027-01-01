@@ -9,6 +9,7 @@ import re
 
 from .detail import trigger_words_of
 from .library import normalise_path
+from .loraheader import file_text_encoder
 from .recipes import Matcher, preview_link
 from .sidecar import DetailError
 
@@ -165,7 +166,7 @@ def details_of(entries: list[dict], matcher: Matcher) -> list[dict]:
         result.append({**entry, "missing": found is None, "file_path": found["file_path"] if found else None, "current_name": relative_name(found) if found else None,
                        "model_name": found["model_name"] if found else "", "base_model": found["base_model"] if found else "",
                        "preview_url": preview_link(found["preview_path"], found["preview_mtime_ns"]) if found else "",
-                       "trigger_words": words_of(matcher, found) if found else []})
+                       "trigger_words": words_of(matcher, found) if found else [], "text_encoder": file_text_encoder(found["file_path"]) if found else None})
     return result
 
 

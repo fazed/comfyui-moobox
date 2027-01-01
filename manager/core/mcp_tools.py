@@ -117,7 +117,7 @@ NODE_TOOLS = (
               "type": "object", "required": ["name"], "additionalProperties": False, "properties": {
                   "name": text(description="loader_name or path, as search_models gave it."),
                   "strength": {**STRENGTH, "description": "Left out: the strength the library recommends, else 1."},
-                  "clip_strength": {**STRENGTH, "description": "Left out: the same as strength."},
+                  "clip_strength": {**STRENGTH, "description": "Left out: in the proportion to strength that the library recommends, else the same as strength."},
                   "active": {"type": "boolean", "description": "false keeps the LoRA in the list but switched off."},
                   "words": {"type": "array", "items": {"type": "string"}, "maxItems": 200,
                             "description": "The trigger words to switch on, as search_models gave them or single words of them; (word:1.2) gives a weight. Left out: all on. Empty list: none."}}}},
@@ -236,6 +236,17 @@ def tips_of(value) -> dict:
     except (KeyError, TypeError, ValueError):
         return {"usage_tips": tips}
     return {"recommended_strength": strength, "usage_tips": {key: item for key, item in tips.items() if key != "strength"}}
+
+
+def recommended_clip(tips: dict, strength: float) -> float:
+    """The CLIP strength that goes with a model strength, from `tips_of`: in the proportion of the stored tips, else the same as the strength.
+    The rule of `clipStrengthFor` in ui/src/utils/workflow.ts; tests/clip_cases.json holds the cases of both."""
+    stored, base = tips["usage_tips"], tips.get("recommended_strength", 1)
+    try:
+        clip = float(stored.get("clip_strength", stored.get("clipStrength")))
+    except (TypeError, ValueError):
+        return strength
+    return round(strength * clip / base, 3) + 0.0 if base and math.isfinite(clip / base) else strength
 
 
 def word_choices(selection: dict | None) -> dict:
@@ -568,13 +579,14 @@ class McpTools(Tools):
         known = [await self.stored("loras", files[lora["name"]]) for lora in loras]
         sources = []
         for lora, data in zip(loras, known):
-            recommended = tips_of(data.get("usage_tips")).get("recommended_strength")
+            tips = tips_of(data.get("usage_tips"))
+            recommended = tips.get("recommended_strength")
             if stack or "strength" in lora:
                 sources.append("the stack" if stack else "you")
             else:
                 sources.append("1, because the library recommends none" if recommended is None else "recommended in the library")
                 lora["strength"] = 1 if recommended is None else recommended
-            lora.setdefault("clip_strength", lora["strength"])
+            lora.setdefault("clip_strength", recommended_clip(tips, lora["strength"]))
         result = await self.ask(self.guide.lora_value, args["node"], loras, model, stack and {key: stack[key] for key in ("id", "name", "revision")})
         value = result.pop("value", None)
         result["loras"] = [lean({**report, "strength_from": source, "base_model": data.get("base_model")}) for report, source, data in zip(result["loras"], sources, known)]

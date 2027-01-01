@@ -112,7 +112,10 @@ const strengthInput = 'lm-input min-h-control-sm w-[4.5rem] px-2 tabular-nums ph
         <span v-if="entry.missing" class="flex items-center gap-1 text-xs text-warning" :title="t('stacks.missingHint')">
           <AppIcon name="alert" :size="12" class="flex-none" /><span class="truncate">{{ t('stacks.missing') }}</span><span class="sr-only">. {{ t('stacks.missingHint') }}</span>
         </span>
-        <span v-else class="truncate text-xs text-muted">{{ entry.base_model || entry.name }}</span>
+        <span v-else class="flex items-center gap-1 text-xs text-muted">
+          <span v-if="entry.text_encoder === false" class="lm-badge flex-none" :title="t('stacks.noClipHint')" :data-testid="`stack-row-${index}-no-clip`">{{ t('stacks.noClip') }}<span class="sr-only">. {{ t('stacks.noClipHint') }}</span></span>
+          <span class="truncate">{{ entry.base_model || entry.name }}</span>
+        </span>
       </div>
       <button
         v-if="entry.trigger_words.length"

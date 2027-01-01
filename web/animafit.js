@@ -35,6 +35,13 @@ export function fitLabels(node, names) {
     el.hidden = true;
     return el;
   };
+  const noClip = () => {
+    const el = tag();
+    el.className = "mb-fit mb-no-clip";
+    paint(el, { text: "No CLIP", tone: "muted", title: "This LoRA has no text encoder part: its CLIP strength does nothing." });
+    el.hidden = true;
+    return el;
+  };
   const missingBadge = () => {
     const el = document.createElement("span");
     el.className = "mb-badge mb-stack-missing";
@@ -51,8 +58,10 @@ export function fitLabels(node, names) {
   };
   // The server leaves out the names it cannot find; only an answer that was asked for a name says so.
   const isLost = (name) => Boolean(answer.fits) && answer.names.includes(name) && !answer.fits[name];
-  const showTags = () => tags.forEach(({ name, el, missing }) => {
+  const showTags = () => tags.forEach(({ name, el, clip, missing }) => {
     paint(el, fitLabel(answer.fits?.[name], answer.blocks));
+    // Only a header that was read and holds nothing for the text encoder; null is unknown.
+    clip.hidden = answer.fits?.[name]?.text_encoder !== false;
     missing.hidden = !isLost(name);
   });
 
@@ -96,9 +105,9 @@ export function fitLabels(node, names) {
     get blocks() { return blocks; },
     // ComfyUI's file for a saved name, which can have the folder of another system; the name itself until the server answered.
     file: (name) => answer.fits?.[name]?.file ?? name,
-    // New cards: a size label (el) and a missing badge for each name, filled from the last answer.
+    // New cards: a size label (el), a No CLIP label (clip) and a missing badge for each name, filled from the last answer.
     tags(list) {
-      tags = list.map((name) => ({ name, el: tag(), missing: missingBadge() }));
+      tags = list.map((name) => ({ name, el: tag(), clip: noClip(), missing: missingBadge() }));
       showTags();
       refresh();
       return tags;

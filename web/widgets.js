@@ -6,7 +6,7 @@ import { managerAvailable, managerFound, registerLoraHandler } from "./bridge.js
 import { glyph } from "./icons.js";
 import { followButtonSetting } from "./launcher.js";
 import { STACK_MODES, skippedNote, stackRows } from "./stackstate.js";
-import { activeWords, addLora, allWords, blockGroups, blurred, filterCount, filterIndex, filterLabel, folderRows, hidden, indexItems, infoTabs, isLoraFile, levelOf, libraryRows, loraBlurred, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, nsfwLevels, nsfwPolicy, parentFolder, pathKey, pickerRows, pickLora, recipeEntries, recipeMeta, recipeRows, readEntries, readSelection, reconcileWords, rememberRecent, removeWords, sameLora, searchRows, sfwIndex, splitWords, triggerOutput } from "./state.js";
+import { activeWords, addLora, allWords, blockGroups, blurred, clipText, filterCount, filterIndex, filterLabel, folderRows, hidden, indexItems, infoTabs, isLoraFile, levelOf, libraryRows, loraBlurred, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, nsfwLevels, nsfwPolicy, parentFolder, pathKey, pickerRows, pickLora, recipeEntries, recipeMeta, recipeRows, readEntries, readSelection, reconcileWords, rememberRecent, removeWords, sameLora, searchRows, sfwIndex, splitWords, startStrengths, triggerOutput } from "./state.js";
 import "./styles.js";
 import { closeEditor, textField } from "./textfield.js";
 
@@ -475,6 +475,14 @@ function showTabs(tabs, body, names, panels) {
   select(0);
 }
 
+function clipSlot(text, entry) {
+  const slot = element("span", "mb-clip-slot");
+  if (!text) return slot;
+  slot.title = `CLIP strength ${entry.clipStrength}, other than the model strength`;
+  slot.append(element("span", "mb-clip-label", "CLIP"), element("span", "mb-clip-value", text));
+  return slot;
+}
+
 function showPreview(anchor, name) {
   if (!previewBox) {
     previewBox = element("img", "mb-popup mb-preview");
@@ -496,16 +504,35 @@ function hidePreview() {
 }
 
 // A reachable manager is the source of trigger words; without it, or when it cannot read the LoRA, the sidecar and header words.
-async function loraWords(name) {
+async function loraWords(name, signal) {
   if (managerFound()) {
     try {
-      const data = await json(`/lm/loras/get-trigger-words?name=${encodeURIComponent(stem(name))}`);
+      const data = await json(`/lm/loras/get-trigger-words?name=${encodeURIComponent(stem(name))}`, { signal });
       if (data.success !== false) return data.trigger_words || [];
     } catch {
       // The native words below still apply.
     }
   }
   return (await json(`/moobox-lora/words?name=${encodeURIComponent(name)}`)).words;
+}
+
+// How long adding a LoRA waits for the manager, in milliseconds.
+const MANAGER_WAIT = 2000;
+
+async function recommended(name, signal) {
+  if (!managerFound()) return startStrengths();
+  try {
+    return startStrengths((await json(`/lm/loras/details?name=${encodeURIComponent(stem(name))}`, { signal })).metadata?.usage_tips);
+  } catch {
+    return startStrengths();
+  }
+}
+
+// What a LoRA that is new in a list starts with: the strengths MooBox LM recommends, else 1 / 1, and its trigger words.
+async function newLora(name) {
+  const signal = AbortSignal.timeout(MANAGER_WAIT);
+  const [strengths, words] = await Promise.all([recommended(name, signal), loraWords(name, signal)]);
+  return { name, ...strengths, active: true, words };
 }
 
 // MooBox's names may lack the extension or the folder; the loader needs ComfyUI's own file name.
@@ -674,8 +701,10 @@ function openQuickPick(node, widget, anchor) {
       const resolved = [];
       for (const pick of picks) {
         const name = await comfyName(pick.name, signal);
-        const words = loraIndex(JSON.parse(widget.value), name, widget.fits.file) < 0 ? await loraWords(name) : [];
-        resolved.push({ ...pick, name, words });
+        // A LoRA that is in the list already keeps its strengths and words (pickLora); one of a recipe brings its own strengths.
+        const listed = loraIndex(JSON.parse(widget.value), name, widget.fits.file) >= 0;
+        const fresh = listed ? undefined : await newLora(name);
+        resolved.push({ ...fresh, ...pick, name, words: fresh?.words ?? [] });
       }
       if (signal.aborted) return;
       change(node, widget, resolved.reduce((entries, pick) => pickLora(entries, pick, widget.fits.file), JSON.parse(widget.value)));
@@ -726,7 +755,7 @@ function openQuickPick(node, widget, anchor) {
       const entries = recipeEntries(row);
       if (entries.length) add(entries, row.title, keepOpen);
       else status.textContent = "No LoRAs of this recipe are in the library";
-    } else add([{ name: row.path, strength: 1, clipStrength: 1, linked: true, active: true }], row.title, keepOpen, () => {
+    } else add([{ name: row.path }], row.title, keepOpen, () => {
       recent = rememberRecent(recent, row);
       writeRecent(recent);
     });
@@ -1051,9 +1080,8 @@ function loaderWidget(node, name, triggers = false) {
     try {
       const listed = isListed(name);
       if (!listed) {
-        const words = await loraWords(name);
+        const entry = await newLora(name);
         if (disposed) return;
-        const entry = { name, strength: 1, clipStrength: 1, linked: true, active: true, words };
         change(node, widget, addLora(JSON.parse(widget.value), entry));
       }
       search.value = "";
@@ -1160,6 +1188,9 @@ function loaderWidget(node, name, triggers = false) {
         : "Search above and choose a result to add your first LoRA."));
       list.append(empty);
     }
+    // A CLIP strength that differs shows beside the model strength. Then every card has the slot, so the controls stay in columns.
+    const clips = entries.map(clipText);
+    const clipSlots = clips.some(Boolean);
     const sizes = fits.tags(entries.map((entry) => entry.name));
     entries.forEach((entry, index) => {
       const card = element("div", "mb-card mb-lora");
@@ -1221,7 +1252,7 @@ function loaderWidget(node, name, triggers = false) {
       label.title = entry.name;
       const identity = element("div", "mb-identity");
       const details = element("div", "mb-lora-details");
-      details.append(sizes[index].el, sizes[index].missing);
+      details.append(sizes[index].el, sizes[index].clip, sizes[index].missing);
       identity.append(label, details);
       const thumb = element("img", "mb-thumb mb-lora-thumb");
       thumb.addEventListener("pointerenter", () => showPreview(thumb, entry.name));
@@ -1260,7 +1291,7 @@ function loaderWidget(node, name, triggers = false) {
       const row = element("div", "mb-card-head");
       row.append(handle, order, toggle(entry.active !== false, `Enable ${entry.name}`, (active) => update({ active })), thumb, identity,
         number(entry.strength, `Model strength ${entry.name}`, (strength) => update({ strength, ...(linked ? { clipStrength: strength } : {}) })),
-        settings, ...(triggers ? [wordCount, wordsToggle] : []));
+        ...(clipSlots ? [clipSlot(clips[index], entry)] : []), settings, ...(triggers ? [wordCount, wordsToggle] : []));
       if (managerFound()) {
         const info = button("", `Show details for ${entry.name}`, () => showInfo(info, entry), "ghost");
         info.classList.add("mb-icon");

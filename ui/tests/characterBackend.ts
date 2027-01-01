@@ -12,7 +12,7 @@ export const json = (body: unknown, status = 200) => new Response(JSON.stringify
 export function lora(name: string, overrides: Partial<StackEntryDetail> = {}): StackEntryDetail {
   return {
     sha256: '', name, strength: 1, clip_strength: 1, active: true, missing: false, file_path: `D:/loras/${name}`, current_name: name,
-    model_name: name.replace(/\.safetensors$/, ''), base_model: 'SDXL 1.0', preview_url: '', trigger_words: [], ...overrides,
+    model_name: name.replace(/\.safetensors$/, ''), base_model: 'SDXL 1.0', preview_url: '', trigger_words: [], text_encoder: null, ...overrides,
   }
 }
 

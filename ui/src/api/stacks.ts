@@ -46,6 +46,8 @@ export interface StackEntryDetail extends StackEntry {
   preview_url: string
   /** The trigger words of the library LoRA (`civitai.trainedWords`); empty for a missing one. */
   trigger_words: string[]
+  /** Whether the file has a part for the text encoder, which the CLIP strength works on; null when its header does not tell. */
+  text_encoder: boolean | null
 }
 
 /** The preview of one of the first switched-on LoRAs of a stack: the link ('' without a preview) and the levels the lists hide (`nsfw`) and blur by. */
