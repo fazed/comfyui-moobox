@@ -124,6 +124,8 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] From the browser extension: Send to ComfyUI reaches the same tab. (Owner's extension; not part of this pack.)
 - [ ] A recipe whose LoRA or checkpoint has no hash, with one library file of the same name: its details show **Same name** instead of *Missing*, with a link to that file;
       **Re-match** with **Relaxed matching** turns it into *In library*. The recipe preview in the LoRA quick add shows *same name only*.
+- [ ] Settings, **Recipes folder**: after a change and the confirmation every recipe is in the new folder with its image and subfolder, and the Recipes page shows the same list. A folder
+      inside the current one is refused and nothing moves.
 - [ ] A recipe: **Send workflow** opens the embedded workflow as a **new tab** and does not replace the one you were working in.
 - [ ] Workflows library: **Open in ComfyUI** opens a saved workflow in a new tab; edit it in ComfyUI, then **Update from ComfyUI** in the library: the file on
       disk changes, the card shows the new node count. Reload the workflow in ComfyUI: it is still linked (no stray data in the saved file).

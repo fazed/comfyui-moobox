@@ -24,11 +24,12 @@ from ..core.example_downloads import ExampleDownloads
 from ..core.examples import ExampleService, check_root
 from ..core.fileops import FileOps
 from ..core.service import LibraryService
+from ..core.sidecar import DetailError
 from ..core.sidecar_migration import SidecarService
 from ..core.stacks import StackService
 from ..core.sync import SyncService
 from ..core.tagcatalog import TagCatalog
-from ..core.settings import SettingsError, SettingsStore, public_view
+from ..core.settings import SettingsError, SettingsStore, public_view, validate_patch
 from ..core.ui_files import BUILD_HINT, THEME_FILE, inject_base, inside, list_themes
 from ..core.version import version_info
 from ..core.wildcards import WildcardService
@@ -138,9 +139,17 @@ def register(target: web.RouteTableDef, context: Context) -> None:
                 except ValueError as reason:
                     raise SettingsError(f"example_images_path is not usable: {reason}.") from None
             await context.sidecars.check_settings(patch)
-            await context.settings.update(patch)
+            cleaned = validate_patch(patch)
+            current = await context.settings.get()
+            if cleaned.get("recipes_path", current["recipes_path"]) != current["recipes_path"]:
+                context.recipes_secondary.guard_rematch()
+                await context.recipes.change_root({**current, **cleaned}, lambda: context.settings.update(patch))
+            else:
+                await context.settings.update(patch)
         except SettingsError as error:
             return failure(str(error), 400, "invalid_parameter")
+        except DetailError as error:
+            return failure(str(error), error.status, error.code)
         except OSError:
             return failure("The settings file could not be written.", 500, "storage_error")
         return web.json_response({"success": True})

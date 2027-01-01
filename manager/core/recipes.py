@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import os
 import re
 import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import PureWindowsPath
 from urllib.parse import quote
 
@@ -20,6 +21,8 @@ from .listing import MAX_PAGE_SIZE, ParamError, Query, SFW_LIMIT, folder_tree, v
 from .natural import natural_key
 from .service import LibraryError, LibraryService
 from .sidecar import DetailError, atomic_write, dumps
+
+log = logging.getLogger(__name__)
 
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 SUFFIX = ".recipe.json"
@@ -808,6 +811,70 @@ class RecipeService:
         finally:
             self.lane.release()
         return {"recipe_id": recipe_id, "message": "", **result}
+
+    async def change_root(self, settings: dict, save: Callable[[], Awaitable[None]]) -> None:
+        """Move every recipe to the recipes folder of `settings`, then `save` them; when either fails the recipes are back where they were."""
+        wanted = settings["recipes_path"]
+        if wanted and not is_absolute(wanted):
+            raise invalid("The recipes folder must be an absolute path.")
+        await self.acquire()
+        try:
+            old, new = await self.root(), self.root_of(settings)
+            moved = await asyncio.to_thread(self.relocate_sync, old, new) if old and new else []
+            try:
+                await save()
+            except BaseException:
+                await asyncio.to_thread(self.put_back, moved)
+                raise
+            self.scanned = False  # the next reader scans the new folder
+        finally:
+            self.lane.release()
+
+    def relocate_sync(self, old: str, new: str) -> list[tuple[str, str]]:
+        """Move the recipe files (JSON and media) below `old` to the same subfolders of `new`, all or nothing. Returns the (source, target) pairs."""
+        real_old, real_new = (fsops.fold(os.path.realpath(path)).rstrip(os.sep) + os.sep for path in (old, new))
+        if real_old == real_new or not os.path.isdir(old):
+            return []
+        pairs, ids = [], set()
+        for directory, folder, names in self.walk(old):
+            for name in names:
+                recipe_id = name[: -len(SUFFIX)]
+                if not name.endswith(SUFFIX) or not ID.match(recipe_id) or not os.path.isfile(f"{directory}/{name}"):
+                    continue
+                ids.add(fsops.fold(recipe_id))
+                target = f"{new}/{folder}" if folder else new
+                media = find_media(directory, recipe_id, names)
+                pairs += [(path, f"{target}/{os.path.basename(path)}") for path in (f"{directory}/{name}", media) if path]
+        if not pairs:
+            return []
+        if real_new.startswith(real_old) or real_old.startswith(real_new):
+            raise invalid("The new recipes folder may not lie inside the current one or contain it.")
+        taken = {target for _, target in pairs if os.path.lexists(target)}
+        if os.path.isdir(new):
+            taken |= {name for _, _, names in self.walk(new) for name in names if name.endswith(SUFFIX) and fsops.fold(name[: -len(SUFFIX)]) in ids}
+        if taken:
+            raise invalid("The new folder already holds recipes with the same id as the current ones. Nothing was moved.", "target_exists", 409)
+        done: list[tuple[str, str]] = []
+        try:
+            for source, target in pairs:
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                fsops.move_file(source, target)
+                done.append((source, target))
+        except (OSError, DetailError) as problem:
+            self.put_back(done)
+            raise invalid(f"The recipes could not be moved, so the folder was not changed: {problem}", "io_error", 500) from None
+        for directory in {os.path.dirname(source) for source, _ in done}:
+            fsops.remove_empty(directory, old)
+        return done
+
+    @staticmethod
+    def put_back(moved: list[tuple[str, str]]) -> None:
+        for source, target in reversed(moved):
+            try:
+                os.makedirs(os.path.dirname(source), exist_ok=True)
+                fsops.move_file(target, source)
+            except (OSError, DetailError) as problem:
+                log.warning("A recipe file could not be moved back from %s to %s: %s", target, source, problem)
 
     async def move_bulk(self, ids, target) -> dict:
         root = await self.need_root()

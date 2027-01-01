@@ -132,6 +132,62 @@ class SameName(RecipeCase):
             self.assertEqual(await self.shown("checkpoint", **{key: row["stem"]}), (False, row["file_path"]))
 
 
+class ChangeRoot(RecipeCase):
+    def files(self, root):
+        return {str(path.relative_to(root)): path.read_bytes() for path in Path(root).rglob("*") if path.is_file()} if Path(root).exists() else {}
+
+    async def change(self, path):
+        return await self.call("POST", "/api/lm/settings", json={"recipes_path": str(path)})
+
+    async def stored(self):
+        return (await self.context.settings.get())["recipes_path"]
+
+    async def test_every_recipe_moves_with_its_image_and_folder_and_back_again(self):
+        names, before = await self.ids("recipes?page_size=50")
+        old, new = self.files(self.R), self.tmp / "moved" / "recipes"
+        response, body = await self.change(new)
+        self.assertEqual(response.status, 200, body)
+        moved = self.files(new)
+        self.assertGreaterEqual(len(moved), len(names))
+        self.assertEqual({**moved, **self.files(self.R)}, old)  # nothing lost or altered; what is not a recipe stays
+        self.assertFalse(moved.keys() & self.files(self.R).keys())
+        after_names, after = await self.ids("recipes?page_size=50")
+        self.assertEqual(after_names, names)
+        self.assertEqual([item["folder"] for item in after["items"]], [item["folder"] for item in before["items"]])
+        self.assertTrue(all(item["file_path"].startswith(str(new).replace("\\", "/")) for item in after["items"] if item["file_path"]))
+        response, body = await self.change("")
+        self.assertEqual((response.status, self.files(self.R)), (200, old), body)
+
+    async def test_refusals_change_nothing(self):
+        other = self.tmp / "other"
+        other.mkdir()
+        (other / f"{IDS['r1']}.recipe.json").write_text("{}", encoding="utf-8")
+        old = self.files(self.R)
+        for path, status in ((other, 409), (f"{self.R}/inside", 400), (self.L, 400), ("relative/folder", 400)):
+            response, body = await self.change(path)
+            self.assertEqual(response.status, status, (path, body))
+            self.assertEqual((self.files(self.R), await self.stored()), (old, ""), path)
+
+    async def test_a_failure_halfway_or_while_saving_puts_everything_back(self):
+        from unittest import mock
+        from manager.core import fsops
+        old, real, calls = self.files(self.R), fsops.move_file, []
+
+        def failing(source, target):
+            calls.append(source)
+            if len(calls) == 3:
+                raise OSError("disk full")
+            real(source, target)
+        with mock.patch.object(fsops, "move_file", failing):
+            response, body = await self.change(self.tmp / "moved")
+        self.assertEqual((response.status, body["code"]), (500, "io_error"))
+        self.assertEqual((self.files(self.R), await self.stored()), (old, ""))
+        with mock.patch.object(self.context.settings, "_write", side_effect=OSError("read only")):
+            response, body = await self.change(self.tmp / "moved")
+        self.assertEqual((response.status, body["code"]), (500, "storage_error"))
+        self.assertEqual((self.files(self.R), await self.stored()), (old, ""))
+
+
 class NoRoot(RecipeCase):
     roots = False
 
