@@ -172,6 +172,7 @@ SCHEMA: dict[str, tuple[Any, Any]] = {
     "enable_wildcards": (False, _bool),
     "wildcard_path": ("", _text),
     "recipes_path": ("", _text),
+    "characters_path": ("", _text),
     "trash_retention_days": (0, _int_range(0, 3650)),
     "extra_folder_paths": ({name: [] for name in EXTRA_FOLDER_KEYS}, _object({name: _list for name in EXTRA_FOLDER_KEYS})),
     "version_grouping": ("same_base", _choice("same_base", "any")),

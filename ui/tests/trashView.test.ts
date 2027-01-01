@@ -173,7 +173,7 @@ describe('TrashDialog', () => {
     await open()
     expect(calls(fetchMock)[0]).toEqual({ url: '/api/lm/trash', method: 'GET', body: undefined })
     expect(body().get('[data-testid="trash-summary"]').text()).toBe('2 items, 2.0 MB')
-    expect(body().text()).toContain('Deleted models and recipes are kept here for 14 days, then removed for good.')
+    expect(body().text()).toContain('Deleted models, recipes and characters are kept here for 14 days, then removed for good.')
     expect(rows()).toHaveLength(2)
     const first = rows()[0].text()
     for (const part of ['ONE', 'one.safetensors', 'Model', 'SDXL 1.0', 'chars', '1.0 MB', 'Deleted 2 days ago', '12 days left']) expect(first).toContain(part)

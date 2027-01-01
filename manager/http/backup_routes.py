@@ -26,7 +26,7 @@ async def read_archive(request: web.Request, temp: str) -> bool:
             while block := await part.read_chunk(CHUNK):
                 total += len(block)
                 if total > MAX_UPLOAD:
-                    raise DetailError("too_large", "The backup file is larger than 256 MiB.", 413)
+                    raise DetailError("too_large", "The backup file is larger than 2 GiB.", 413)
                 await asyncio.to_thread(file.write, block)
     return found
 

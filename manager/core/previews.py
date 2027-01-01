@@ -80,6 +80,11 @@ def prepare(path: str) -> tuple[str, bytes | None]:
     _, extension, keep = KINDS[kind]
     if keep or (kind == "webp" and is_animated_webp(path)):
         return extension, None
+    return extension, shrink(path)
+
+
+def shrink(path: str) -> bytes:
+    """An image as a WebP of at most PREVIEW_WIDTH wide, turned as its EXIF says; the first frame of an animation. Raises unsupported_media."""
     try:
         with Image.open(path) as image:
             if image.width * image.height > MAX_PIXELS:
@@ -96,7 +101,7 @@ def prepare(path: str) -> tuple[str, bytes | None]:
         raise
     except Exception:
         raise unsupported() from None
-    return extension, buffer.getvalue()
+    return buffer.getvalue()
 
 
 def place(target: str, temp: str, data: bytes | None) -> None:

@@ -3,7 +3,7 @@
  * Command palette, opened from the rail's Search button, `/` outside text
  * fields or Ctrl/Cmd+K (those keys are handled by the rail, which mounts this
  * on first use). One box for models, recipes and tags (the global
- * search suggester), folders of the model libraries, pages, actions (the
+ * search suggester), characters, folders of the model libraries, pages, actions (the
  * current page's and the app's) and settings tabs and cards. Groups are
  * listed in a Reka listbox: Up/Down/Home/End move, Enter or a click runs.
  * "Search everywhere" (always last while typing) opens the search results
@@ -22,6 +22,7 @@ import { useTheme } from '@/composables/useTheme'
 import { useTrashDialog } from '@/composables/useTrashDialog'
 import { useAppSettings } from '@/composables/useAppSettings'
 import { TEXT_SCALES, useAppearance } from '@/composables/useAppearance'
+import { charactersApi } from '@/api/characters'
 import { createModelApi } from '@/api/endpoints'
 import { GLOBAL_PER_GROUP, GLOBAL_SCOPES, GLOBAL_TAG_SCOPE, MAX_TAGS, MODEL_SCOPES } from '@/api/suggestSource'
 import { enabledFeatureTabs, globalSearchTarget, itemTarget, NAV_TABS, queryParam, RAIL_MORE, RAIL_PAGES, RAIL_TOOLS, seeAllTarget, tagTarget } from '@/config/navigation'
@@ -100,7 +101,7 @@ function chooseHistory(option: SuggestOption): void {
   else if (option.kind === 'clear') clearHistory()
 }
 
-// --- Folders, pages, actions and settings ------------------------------------
+// --- Characters, folders, pages, actions and settings ------------------------------------
 
 /** Folder entries of the model libraries, read when the palette opens. */
 const folders = shallowRef<Entry[]>([])
@@ -115,6 +116,22 @@ async function loadFolders(): Promise<void> {
       run: () => void router.push({ path: `/${prefix}`, query: { folder: entry.id.slice(`folder:${prefix}:`.length) } }),
     }))
   })
+}
+
+/** The characters by name and tag, read when the palette opens; without an answer the group stays away. */
+const characters = shallowRef<Entry[]>([])
+
+async function loadCharacters(): Promise<void> {
+  const answer = await charactersApi.list().catch(() => null)
+  if (!answer) return
+  characters.value = answer.characters.map(({ id, name, tags }) => ({
+    id: `character:${id}`,
+    group: 'characters',
+    label: name,
+    hint: tags.join(', '),
+    icon: 'user',
+    run: () => void router.push({ path: '/characters', query: { open: id } }),
+  }))
 }
 
 const refresh = useRefresh()
@@ -193,6 +210,7 @@ const settings = computed<Entry[]>(() =>
 )
 
 const entries = computed<Entry[]>(() => [
+  ...characters.value,
   ...folders.value,
   ...pages.value,
   ...pageActions.value.map((action): Entry => ({ ...action, id: `page-action:${action.id}`, group: 'actions' })),
@@ -201,6 +219,7 @@ const entries = computed<Entry[]>(() => [
 ])
 const localSections = computed(() => rankPalette(entries.value, text.value))
 const GROUP_LABEL: Record<string, MessageKey> = {
+  characters: 'nav.characters',
   pages: 'palette.group.pages',
   folders: 'palette.group.folders',
   actions: 'palette.group.actions',
@@ -238,7 +257,9 @@ function onKeydown(event: KeyboardEvent): void {
 watch(
   open,
   (value) => {
-    if (value) void loadFolders()
+    if (!value) return
+    void loadFolders()
+    void loadCharacters()
   },
   { immediate: true },
 )

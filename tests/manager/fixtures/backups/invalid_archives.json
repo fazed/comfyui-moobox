@@ -32,8 +32,8 @@
       "code": "invalid_backup"
     },
     {
-      "name": "manifest_version 2",
-      "build": "V with manifest_version = 2",
+      "name": "manifest_version 3",
+      "build": "V with manifest_version = 3",
       "status": 400,
       "code": "backup_too_new"
     },

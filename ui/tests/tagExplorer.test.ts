@@ -168,9 +168,9 @@ describe('tags API and wiring', () => {
     expect(backend.posts('tag-catalog/build')[0].query.get('download_id')).toBe('tag_catalog_1')
   })
 
-  it('has its route and its rail entry after Preset Stacks', () => {
+  it('has its route and its rail entry after Preset Stacks and Characters', () => {
     expect(routes.find((route) => route.path === '/tags')?.meta).toEqual({ title: 'nav.tags', layout: 'content' })
-    expect(RAIL_PAGES.map((page) => page.to).slice(0, 2)).toEqual(['/stacks', '/tags'])
+    expect(RAIL_PAGES.map((page) => page.to).slice(0, 3)).toEqual(['/stacks', '/characters', '/tags'])
   })
 })
 

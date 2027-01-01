@@ -59,6 +59,13 @@ Open MooBox LM with its button in ComfyUI's top bar, or go to your ComfyUI addre
 `http://127.0.0.1:8188/lm-ui/`. The [wiki](https://github.com/fazed/comfyui-moobox/wiki/MooBox-LM-Web-UI) lists every page and its address,
 and explains the [**Tags** page](https://github.com/fazed/comfyui-moobox/wiki/MooBox-LM-Web-UI#tags), which finds a Danbooru tag from a description of what it looks like.
 
+The **Characters** page keeps the characters you use again and again: the tags for face, body and outfits, a description, the LoRAs with
+their strengths, and pictures such as a character sheet. Start empty, paste a prompt or use a recipe, and send the tags and LoRAs to your
+workflow with one click.
+
+**Settings > Backups & maintenance** makes a backup of your settings, notes, recipes and characters, pictures included. Your model files are
+not in it. Keep a backup to yourself: it also holds your API keys.
+
 You do not need a second browser tab: MooBox LM shows inside ComfyUI as an **overlay** on top of the canvas or as a **sidebar panel**
 next to it, and is there as you left it when you open it again. The arrow next to the top bar button picks the overlay, the sidebar
 panel or a browser tab each time; **Settings > MooBox > MooBox LM > The MooBox LM button opens** sets what the button itself does, and

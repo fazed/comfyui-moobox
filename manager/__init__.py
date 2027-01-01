@@ -13,6 +13,7 @@ from .core.agent import AgentService
 from .core.agent_tools import Tools
 from .core.backups import BackupService, work_in_progress
 from .core.bridge import Bridge
+from .core.characters import CharacterService
 from .core.db import Database
 from .core.detail import DetailService
 from .core.doctor import DoctorService
@@ -62,14 +63,17 @@ def make_context(user_dir: str, folders: Callable[[str], list[str]], standalone:
     secondary = RecipeSecondary(recipes, analysis, fileops)
     sidecars = SidecarService(library, detail, fileops)
     themes = os.path.join(folder, "themes")
-    backups = BackupService(folder, settings, fileops, detail, themes)
+    tags = TagCatalog(folder, library, downloads)
+    characters = CharacterService(library, fileops, recipes, tags)
+    backups = BackupService(folder, settings, fileops, detail, themes, recipes, characters)
     backups.active = lambda: work_in_progress(library, recipes, downloads, sync, example_downloads, fileops, secondary, sidecars)
     backups.after_restore = downloads.poke
     doctor = DoctorService(library, detail, fileops, sync, downloads, recipes, logring.install(logging.getLogger(__name__)))
     agent = AgentService(library, detail, sync, Tools(library, detail, fileops, sync, downloads, recipes, updates, doctor))
     return Context(settings, themes, os.path.join(PACK_DIR, "ui", "dist"), library, detail, fileops, sync, downloads, recipes, analysis, updates, usage, examples, example_downloads, secondary, bridge=Bridge(bridge_transport),
                    workflows=WorkflowService(library, fileops, sync, downloads), wildcards=WildcardService(library, fileops, detail.temp_path),
-                   sidecars=sidecars, backups=backups, doctor=doctor, agent=agent, stacks=StackService(library, lambda: fileops.clock()), tags=TagCatalog(folder, library, downloads))
+                   sidecars=sidecars, backups=backups, doctor=doctor, agent=agent, stacks=StackService(library, lambda: fileops.clock()), tags=tags,
+                   characters=characters)
 
 
 def clear_folder(folder: str) -> None:
@@ -82,8 +86,9 @@ def clear_folder(folder: str) -> None:
 
 
 async def scan_recipes(context: Context) -> None:
-    """The recipe scan after the startup scans of the libraries."""
+    """The characters deleted in an earlier run, then the recipe scan after the startup scans of the libraries."""
     try:
+        await context.characters.adopt_staged()
         await context.background
         await context.recipes.scan()
     except (asyncio.CancelledError, Exception):

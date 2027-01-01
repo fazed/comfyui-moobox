@@ -172,8 +172,8 @@ export function listStacks(stacks: readonly StackSummary[], sort: StackSort, fil
   return shown.sort((a, b) => Number(b.pinned) - Number(a.pinned) || order[sort](a, b))
 }
 
-/** Every tag of the stacks with the number of stacks that carry it, by name; the spelling is the first one met. */
-export function stackTags(stacks: readonly StackSummary[]): { tag: string; count: number }[] {
+/** Every tag of the stacks (or characters) with the number that carry it, by name; the spelling is the first one met. */
+export function stackTags(stacks: readonly { tags: string[] }[]): { tag: string; count: number }[] {
   const found = new Map<string, { tag: string; count: number }>()
   for (const stack of stacks)
     for (const tag of stack.tags) {

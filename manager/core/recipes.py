@@ -119,7 +119,7 @@ def read_object(path: str) -> dict | None:
     try:
         with open(path, "rb") as file:
             data = json.loads(file.read().decode("utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) else None
 
@@ -326,7 +326,11 @@ class RecipeService:
             return False
         row = self.build_row(recipe_id, path, folder, record, stat, media, media_stat)
         connection.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
-        connection.execute(f"INSERT INTO recipes ({','.join(row['columns'])}) VALUES ({','.join('?' * len(row['columns']))})", [row["columns"][key] for key in row["columns"]])
+        try:
+            connection.execute(f"INSERT INTO recipes ({','.join(row['columns'])}) VALUES ({','.join('?' * len(row['columns']))})", [row["columns"][key] for key in row["columns"]])
+        except (UnicodeEncodeError, OverflowError):
+            # Text or a number SQLite cannot hold: this file is not shown, the scan of the others goes on.
+            return False
         connection.executemany("INSERT INTO recipe_tags (id, tag) VALUES (?, ?)", [(recipe_id, tag) for tag in row["tags"]])
         return True
 

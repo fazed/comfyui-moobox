@@ -991,15 +991,15 @@ export interface DeleteFolderResponse {
   manifest?: { model_count?: number; excluded_model_count?: number; file_count?: number; trash_count?: number; trash_bytes?: number } | null
 }
 
-export type TrashKind = 'model' | 'recipe'
+export type TrashKind = 'model' | 'recipe' | 'character'
 
-/** One deleted model or recipe of GET /api/lm/trash (a merged bulk delete is flattened). */
+/** One deleted model, recipe or character of GET /api/lm/trash (a merged bulk delete is flattened). */
 export interface TrashItem {
   batch_id: string
   kind: TrashKind
-  /** Library prefix of a model (`loras`, `checkpoints`, ...); null for a recipe. */
+  /** Library prefix of a model (`loras`, `checkpoints`, ...); null for a recipe or character. */
   model_type: LibraryPrefix | null
-  /** Business path the item is restored to (model file or recipe JSON). */
+  /** Business path the item is restored to (model file, recipe or character JSON). */
   original_path: string
   name: string
   file_name: string

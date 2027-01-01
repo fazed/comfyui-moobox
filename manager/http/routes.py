@@ -12,6 +12,7 @@ from aiohttp import web
 from ..core.agent import AgentService
 from ..core.backups import BackupService
 from ..core.bridge import Bridge
+from ..core.characters import CharacterService
 from ..core.detail import DetailService
 from ..core.doctor import DoctorService
 from ..core.download import DownloadService
@@ -38,6 +39,7 @@ from .agent_routes import register_agent
 from .archive_routes import register_archive
 from .backup_routes import register_backups
 from .bridge_routes import register_bridge
+from .character_routes import register_characters
 from .common import failure
 from .guard import guard_write
 from .detail_routes import register_detail
@@ -91,6 +93,7 @@ class Context:
     agent: AgentService
     stacks: StackService
     tags: TagCatalog
+    characters: CharacterService
     background: asyncio.Task | None = None
 
 
@@ -170,6 +173,7 @@ def register(target: web.RouteTableDef, context: Context) -> None:
     register_workflows(routes, context)
     register_wildcards(routes, context)
     register_stacks(routes, context)
+    register_characters(routes, context)
     register_sidecars(routes, context)
     register_backups(routes, context)
     register_doctor(routes, context)

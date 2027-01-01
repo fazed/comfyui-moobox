@@ -102,6 +102,7 @@ export const SETTINGS_TABS: TabDef[] = [
       },
       { id: 'sidecar', title: 'sidecar.card', description: 'sidecar.card.desc', fields: [], panels: ['sidecarStorage'], badge: 'immediate', keywords: 'sidecar metadata json preview storage central alongside migrate move folder' },
       { id: 'recipes', title: 'setCard.recipes', description: 'setCard.recipes.desc', tone: 'danger', fields: ['recipes_path'] },
+      { id: 'characters', title: 'setCard.characters', description: 'setCard.characters.desc', fields: ['characters_path'] },
       { id: 'auto-organize', title: 'setCard.autoOrganize', description: 'setCard.autoOrganize.desc', fields: ['auto_organize_exclusions'] },
     ],
   },

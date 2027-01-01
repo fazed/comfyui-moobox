@@ -32,6 +32,7 @@ const emit = defineEmits<{
   reimport: [recipe: RecipeItem]
   rematch: [recipe: RecipeItem]
   delete: [recipe: RecipeItem]
+  character: [recipe: RecipeItem]
   /** Open the B1 download dialog with this input (missing LoRAs). */
   download: [input: string]
 }>()
@@ -280,6 +281,9 @@ onMounted(() => {
           </button>
           <button type="button" class="lm-btn lm-btn--sm" :disabled="!!busy" :title="t('reimport.hint')" @click="emit('reimport', recipe)">
             <AppIcon name="reload" :size="14" />{{ t('reimport.open') }}
+          </button>
+          <button type="button" class="lm-btn lm-btn--sm" data-testid="recipe-create-character" @click="emit('character', recipe)">
+            <AppIcon name="user" :size="14" />{{ t('characters.create.fromRecipe') }}
           </button>
           <button type="button" class="lm-btn lm-btn--sm lm-btn--danger" @click="emit('delete', recipe)">
             <AppIcon name="trash" :size="14" />{{ t('actions.delete') }}

@@ -523,7 +523,7 @@ function templateScopeBody(scope: TemplateScope): Record<string, string[]> {
   return body
 }
 
-/** Restores a staged delete batch (POST /api/lm/undo-delete; 404 = unknown, expired or occupied). */
+/** Restores a staged delete batch of models, recipes or characters (POST /api/lm/undo-delete; 404 = unknown, expired or occupied). */
 export interface LinkSourceResponse {
   success: boolean
   source_url: string

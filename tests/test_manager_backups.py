@@ -14,12 +14,13 @@ from pathlib import Path
 from unittest import mock
 
 from aiohttp import FormData
+from PIL import Image
 
 from library_support import LibraryTestCase, fixture, matches
 from wait_support import until
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from manager.core import backups  # noqa: E402
+from manager.core import backupfiles, backups  # noqa: E402
 from manager.core.db import SCHEMA_VERSION  # noqa: E402
 from manager.core.download import DownloadService, Live  # noqa: E402
 from manager.devserver import CONTEXT  # noqa: E402
@@ -202,7 +203,7 @@ class ExportTests(BackupCase):
         members = unpack(data)
         self.assertEqual(sorted(members), sorted(expected["zip_members_exact"]))
         manifest = json.loads(members["manifest.json"])
-        self.assertEqual((manifest["app"], manifest["manifest_version"], manifest["snapshot_type"], manifest["schema_version"]), ("moobox-lm", 1, "manual", SCHEMA_VERSION))
+        self.assertEqual((manifest["app"], manifest["manifest_version"], manifest["snapshot_type"], manifest["schema_version"]), ("moobox-lm", 2, "manual", SCHEMA_VERSION))
         for item in manifest["files"]:
             self.assertEqual((item["size"], item["sha256"]), (len(members[item["path"]]), hashlib.sha256(members[item["path"]]).hexdigest()))
         self.assertEqual(json.loads(members["settings.json"])["civitai_api_key"], "TESTKEY-OLD")
@@ -505,7 +506,7 @@ class RestoreTests(BackupCase):
         self.assertEqual((response.status, body["code"]), (400, case("import with a JSON body")["body"]["code"]))
 
     async def test_an_upload_above_the_limit(self):
-        expected = case("import larger than 256 MiB")
+        expected = case("import larger than 2 GiB")
         with mock.patch.object(backup_routes, "MAX_UPLOAD", 4096):
             response, body = await self.restore(os.urandom(8192))
         self.assertEqual((response.status, body["code"]), (expected["status"], expected["body"]["code"]))
@@ -536,7 +537,7 @@ class RestoreTests(BackupCase):
             "manifest is a list": build_zip(members, []),
             "manifest of another program": edited(app="other-app"),
             "manifest without app (a backup of the earlier manager)": build_zip({"settings.json": settings_bytes}, {"manifest_version": 1, "files": [{"path": "settings.json", "kind": "settings"}]}),
-            "manifest_version 2": edited(manifest_version=2),
+            "manifest_version 3": edited(manifest_version=3),
             "schema_version above the current one": edited(schema_version=SCHEMA_VERSION + 1),
             "member with a parent segment": plus("../settings.json", "settings", settings_bytes),
             "absolute member name": plus("C:/x", "theme"),
@@ -574,6 +575,211 @@ class RestoreTests(BackupCase):
         self.assertRegex(MANIFEST["example_file_name"], backups.FILE_NAME)
         self.assertEqual(backups.FILE_NAME.pattern, MANIFEST["file_name_pattern"])
         self.assertEqual(backups.check_manifest({**MANIFEST["manifest"], "schema_version": SCHEMA_VERSION}), MANIFEST["manifest"]["files"])
+
+
+class FileTests(BackupCase):
+    """The recipe and character files in a backup."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.recipes, self.characters = self.tmp / "recipes", self.tmp / "characters"
+        self.recipes.mkdir()
+        self.characters.mkdir()
+        await self.settings(recipes_path=self.recipes.as_posix(), characters_path=self.characters.as_posix())
+        await until(lambda: self.backups.active() is None)
+
+    @staticmethod
+    def write(root, files):
+        for name, data in files.items():
+            Path(root, name).parent.mkdir(parents=True, exist_ok=True)
+            Path(root, name).write_bytes(data)
+
+    @staticmethod
+    def tree(root):
+        return {path.relative_to(root).as_posix(): path.read_bytes() for path in Path(root).rglob("*") if path.is_file()}
+
+    @staticmethod
+    def recipe(recipe_id, **fields):
+        return json.dumps({"id": recipe_id, "title": recipe_id, "loras": [], **fields}).encode()
+
+    @staticmethod
+    def picture(color):
+        buffer = io.BytesIO()
+        Image.new("RGB", (8, 8), color).save(buffer, "PNG")
+        return buffer.getvalue()
+
+    def character(self, digit, *images, **fields):
+        """(files of a character) with one image per color."""
+        found = {}
+        entries = []
+        for data in map(self.picture, images):
+            sha = hashlib.sha256(data).hexdigest()
+            name = f"{digit * 32}_{sha[:16]}.png"
+            found[name] = data
+            entries.append({"id": sha, "file": name, "role": "other", "outfit": "", "nsfw_level": 0, "width": 8, "height": 8, "size": len(data)})
+        record = {"format": 1, "id": digit * 32, "revision": 1, "name": f"Character {digit}", "images": entries, **fields}
+        return {**found, f"{digit * 32}.character.json": json.dumps(record).encode()}
+
+    def fill(self):
+        self.write(self.recipes, {"one.recipe.json": self.recipe("one"), "one.png": self.picture("red"), "portraits/night/two.recipe.json": self.recipe("two", folder="portraits/night"),
+                                  "portraits/night/two.webp": b"any picture", "notes.txt": b"not a recipe", "loose.png": b"no recipe"})
+        self.write(self.characters, {**self.character("1", "red", "blue"), **self.character("2"), "readme.txt": b"x"})
+        return self.tree(self.recipes), self.tree(self.characters)
+
+    def archive(self, files, version=2, **digests):
+        """A backup of `files`, name to (kind, data)."""
+        entries = [{**entry(name, kind, data), **({"sha256": digests[name]} if name in digests else {})} for name, (kind, data) in files.items()]
+        manifest = {"manifest_version": version, "app": "moobox-lm", "schema_version": SCHEMA_VERSION, "files": entries}
+        return build_zip({name: data for name, (_, data) in files.items()}, manifest)
+
+    async def test_round_trip(self):
+        recipes, characters = self.fill()
+        _, body = await self.call("GET", "/api/lm/backup/status")
+        own = {name: data for name, data in {**{f"recipes/{name}": data for name, data in recipes.items()}, **{f"characters/{name}": data for name, data in characters.items()}}.items()
+               if not name.endswith((".txt", "loose.png"))}
+        self.assertEqual(body["contents"], {"recipes": 2, "characters": 2, "bytes": sum(map(len, own.values())), "limit": 1 << 30, "over": False})
+        _, data = await self.export()
+        members = unpack(data)
+        self.assertEqual({name: content for name, content in members.items() if name.startswith(("recipes/", "characters/"))}, own)
+        manifest = json.loads(members["manifest.json"])
+        self.assertEqual((manifest["manifest_version"], manifest["omitted"], {item["kind"] for item in manifest["files"]}), (2, 0, {"settings", "state", "recipe", "character"}))
+        for root in (self.recipes, self.characters):
+            for name in self.tree(root):
+                (root / name).unlink()
+        self.write(self.recipes, {"three.recipe.json": self.recipe("three")})
+        self.write(self.characters, self.character("3", "green"))
+        later = {**self.tree(self.recipes), **self.tree(self.characters)}
+        response, body = await self.restore(data)
+        self.assertEqual((response.status, body["recipes"], body["characters"], body["skipped_files"], body["restored_files"]), (200, 2, 2, 0, len(own) + 2), body)
+        self.assertEqual({f"recipes/{name}": content for name, content in self.tree(self.recipes).items()} | {f"characters/{name}": content for name, content in self.tree(self.characters).items()},
+                         own | {(f"characters/{name}" if name.startswith("3") else f"recipes/{name}"): content for name, content in later.items()})
+        _, body = await self.call("GET", "/api/lm/characters")
+        self.assertEqual([(item["name"], item["images"]) for item in body["characters"]], [("Character 1", 2), ("Character 2", 0), ("Character 3", 1)])
+        _, body = await self.call("GET", "/api/lm/recipes")
+        self.assertEqual(sorted(item["id"] for item in body["items"]), ["one", "three", "two"])
+
+    async def test_a_recipe_in_another_folder_is_replaced_there(self):
+        self.fill()
+        _, data = await self.export()
+        for name in ("two.recipe.json", "two.webp"):
+            (self.recipes / "portraits/night" / name).unlink()
+        self.write(self.recipes, {"moved/two.recipe.json": self.recipe("two", title="Changed", folder="moved"), "moved/two.jpg": b"newer picture"})
+        response, body = await self.restore(data)
+        self.assertEqual((response.status, body["recipes"]), (200, 2), body)
+        tree = self.tree(self.recipes)
+        self.assertEqual(sorted(name for name in tree if "two" in name), ["moved/two.recipe.json", "moved/two.webp"])
+        self.assertEqual((json.loads(tree["moved/two.recipe.json"])["folder"], json.loads(tree["moved/two.recipe.json"])["title"]), ("moved", "two"))
+
+    async def test_a_version_1_backup(self):
+        before = self.fill()
+        data = self.archive({"settings.json": ("settings", b'{"items_per_page": 50}')}, version=1)
+        response, body = await self.restore(data)
+        self.assertEqual((response.status, body["recipes"], body["characters"], body["restored_files"]), (200, 0, 0, 1), body)
+        self.assertEqual((self.tree(self.recipes), self.tree(self.characters)), before)
+        response, body = await self.restore(self.archive({"recipes/a.recipe.json": ("recipe", self.recipe("a"))}, version=1))
+        self.assertEqual((response.status, body["code"]), (400, "invalid_backup"))
+
+    async def test_pictures_over_the_limit_stay_out(self):
+        recipes, characters = self.fill()
+        with mock.patch.object(backups, "MAX_BACKUP", 10):
+            _, body = await self.call("GET", "/api/lm/backup/status")
+            self.assertTrue(body["contents"]["over"])
+            _, data = await self.export()
+        members = unpack(data)
+        self.assertEqual(sorted(name for name in members if name.startswith(("recipes/", "characters/"))),
+                         [f"characters/{'1' * 32}.character.json", f"characters/{'2' * 32}.character.json", "recipes/one.recipe.json", "recipes/portraits/night/two.recipe.json"])
+        self.assertEqual(json.loads(members["manifest.json"])["omitted"], 4)
+        (self.recipes / "one.recipe.json").unlink()
+        response, body = await self.restore(data)
+        self.assertEqual((response.status, body["recipes"], body["characters"]), (200, 2, 2), body)
+        self.assertEqual((self.tree(self.recipes), self.tree(self.characters)), (recipes, characters))
+
+    async def test_a_missing_recipes_folder_is_made_or_skipped(self):
+        self.fill()
+        _, data = await self.export()
+        for path in sorted(self.recipes.rglob("*"), reverse=True):
+            path.rmdir() if path.is_dir() else path.unlink()
+        self.recipes.rmdir()
+        response, body = await self.restore(data)
+        self.assertEqual((response.status, body["recipes"]), (200, 2), body)
+        await self.settings(recipes_path=self.recipes.as_posix() + "/notes", characters_path=self.characters.as_posix())
+        (self.recipes / "notes").write_text("a file, not a folder", encoding="utf-8")
+        files = {"recipes/one.recipe.json": ("recipe", self.recipe("one")), **{f"characters/{name}": ("character", content) for name, content in self.character("4").items()}}
+        response, body = await self.restore(self.archive(files))
+        self.assertEqual((response.status, body["recipes"], body["characters"], body["skipped_files"]), (200, 0, 1, 1), body)
+
+    async def test_hostile_members_change_nothing(self):
+        before = self.fill()
+        outside = self.tree(self.tmp)
+        record, image = self.recipe("a"), self.picture("red")
+        sha = hashlib.sha256(image).hexdigest()
+        own = self.character("5", "red")
+        text = own[f"{'5' * 32}.character.json"]
+        recipes = ["recipes/../a.recipe.json", "recipes/../../a.recipe.json", "/recipes/a.recipe.json", "recipes//a.recipe.json", "recipes/x\\..\\..\\a.recipe.json", "recipes/C:/a.recipe.json",
+                   "recipes/con/a.recipe.json", "recipes/x./a.recipe.json", "recipes/ x/a.recipe.json", "recipes/.hidden/../a.recipe.json", "recipes/a.py", "recipes/a.recipe.json.exe", "a.recipe.json",
+                   "recipes/" + "x" * 300 + "/a.recipe.json", "recipes/" + "x/" * 600 + "a.recipe.json", "characters/a.recipe.json"]
+        cases = [{name: ("recipe", record)} for name in recipes]
+        cases += [{name: ("character", text)} for name in (f"characters/../{'5' * 32}.character.json", f"characters/x/{'5' * 32}.character.json", "characters/a.character.json", f"recipes/{'5' * 32}.character.json")]
+        cases += [{"recipes/a.png": ("recipe", image)}, {"recipes/a.recipe.json": ("recipe", record), "recipes/other/a.png": ("recipe", image)}, {f"characters/{'5' * 32}_{sha[:16]}.png": ("character", image)},
+                  {"recipes/a.recipe.json": ("recipe", record), "recipes/b/A.recipe.json": ("recipe", record)}, {"recipes/a.recipe.json": ("recipe", b"[]")}, {"recipes/a.recipe.json": ("recipe", b"[" * 100_000)},
+                  {f"characters/{'5' * 32}.character.json": ("character", text.replace(b'"5555', b'"6555'))}, {f"characters/{'5' * 32}.character.json": ("character", b"{}")},
+                  {f"characters/{'5' * 32}.character.json": ("character", text), f"characters/{'5' * 32}_{'0' * 16}.png": ("character", image)}, {"recipes/a.recipe.json": ("model", record)}]
+        for files in cases:
+            response, body = await self.restore(self.archive({"settings.json": ("settings", b"{}"), **files}))
+            self.assertEqual((response.status, body["code"]), (400, "invalid_backup"), list(files)[0][:80])
+        response, body = await self.restore(self.archive({"recipes/a.recipe.json": ("recipe", record)}, **{"recipes/a.recipe.json": "0" * 64}))
+        self.assertEqual((response.status, body["code"]), (400, "invalid_backup"))
+        self.assertEqual((self.tree(self.recipes), self.tree(self.characters)), before)
+        self.assertEqual({name for name in self.tree(self.tmp) if "moobox" not in name}, {name for name in outside if "moobox" not in name})
+        self.assertEqual(self.snapshot_names(), [])
+
+    async def test_a_link_in_the_recipes_folder_is_not_followed_outside(self):
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        (self.recipes / "link").symlink_to(outside, target_is_directory=True)
+        files = {"recipes/link/a.recipe.json": ("recipe", self.recipe("a")), "recipes/link/new/b.recipe.json": ("recipe", self.recipe("b")), "recipes/c.recipe.json": ("recipe", self.recipe("c"))}
+        response, body = await self.restore(self.archive(files))
+        self.assertEqual((response.status, body["recipes"], body["skipped_files"]), (200, 1, 2), body)
+        self.assertEqual(list(outside.iterdir()), [])
+
+    async def test_folders_of_another_machine_are_not_taken_over(self):
+        here = self.tmp / "elsewhere"
+        here.mkdir()
+        response, _ = await self.restore(self.archive({"settings.json": ("settings", json.dumps({"recipes_path": "/no/such/recipes", "characters_path": here.as_posix()}).encode()),
+                                                       "recipes/a.recipe.json": ("recipe", self.recipe("a")), **{f"characters/{name}": ("character", data) for name, data in self.character("5").items()}}))
+        self.assertEqual(response.status, 200)
+        current = await self.context.settings.get()
+        self.assertEqual((current["recipes_path"], current["characters_path"]), (self.recipes.as_posix(), here.as_posix()))
+        self.assertEqual((list(self.tree(self.recipes)), list(self.tree(here)), self.tree(self.characters)), (["a.recipe.json"], [f"{'5' * 32}.character.json"], {}))
+
+    async def test_files_that_change_while_the_backup_is_made(self):
+        self.fill()
+        self.write(self.characters, {f"{'1' * 32}_{'0' * 16}.png": b"not what its name says", f"{'6' * 32}.character.json": b"{broken"})
+        collect = backupfiles.collect
+
+        def then_change(*arguments):
+            found = collect(*arguments)
+            (self.recipes / "one.recipe.json").unlink()
+            (self.recipes / "portraits/night/two.webp").write_bytes(b"a longer picture than before")
+            return found
+        with mock.patch.object(backupfiles, "collect", then_change):
+            _, data = await self.export()
+        members = unpack(data)
+        manifest = json.loads(members["manifest.json"])
+        self.assertEqual(manifest["omitted"], 4)
+        self.assertEqual(sorted(name for name in members if name.startswith("recipes/")), ["recipes/portraits/night/two.recipe.json", "recipes/portraits/night/two.webp"])
+        self.assertEqual(members["recipes/portraits/night/two.webp"], b"a longer picture than before")
+        response, body = await self.restore(data)
+        self.assertEqual((response.status, body["recipes"], body["characters"]), (200, 1, 2), body)
+
+    async def test_the_answer_names_what_was_written_before_a_failure(self):
+        files = {"settings.json": ("settings", b'{"items_per_page": 50}'), "recipes/a.recipe.json": ("recipe", self.recipe("a")), **{f"characters/{name}": ("character", data) for name, data in self.character("5").items()}}
+        before = await self.context.settings.stored()
+        with mock.patch.object(backupfiles, "restore_characters", side_effect=OSError("disk full")):
+            response, body = await self.restore(self.archive(files))
+        self.assertEqual((response.status, body["code"]), (500, "storage_error"))
+        self.assertRegex(json.dumps(body), r"disk full.*1 files of the 2 recipe and character files were already restored.*pre-restore")
+        self.assertEqual(await self.context.settings.stored(), before)
 
 
 class Done(Exception):

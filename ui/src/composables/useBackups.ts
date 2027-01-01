@@ -63,7 +63,10 @@ export function useBackups() {
     error.value = null
     try {
       const result = await backupApi.restore(file!)
-      toasts.success(t('backups.restored', { count: result.restored_files ?? 0 }))
+      const lines = [t('backups.restored', { count: result.restored_files ?? 0 })]
+      if (result.recipes || result.characters) lines.push(t('backups.restoredLibrary', { recipes: result.recipes ?? 0, characters: result.characters ?? 0 }))
+      if (result.skipped_files) lines.push(t('backups.restoredSkipped', { count: result.skipped_files }))
+      toasts[result.skipped_files ? 'warning' : 'success'](lines.join('\n'))
       await load()
       return true
     } catch (err) {

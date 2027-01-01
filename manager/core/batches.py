@@ -13,6 +13,7 @@ from .sidecar import DetailError, Layout, companion_dir, prepare
 
 UNDO_SECONDS = 20
 EXPIRED_MEMORY = 600
+KINDS = ("model", "recipe", "character")
 BATCH_ID = re.compile(r"^[0-9a-f]{32}$")
 
 
@@ -44,7 +45,7 @@ def read_manifest(folder: str, roots: list[str]) -> dict | None:
         with open(os.path.join(folder, "manifest.json"), encoding="utf-8") as file:
             data = json.load(file)
         items = data["items"]
-        if data.get("version") != 1 or not BATCH_ID.match(data["batch_id"]) or data.get("kind") not in ("model", "recipe") or not isinstance(items, list):
+        if data.get("version") != 1 or not BATCH_ID.match(data["batch_id"]) or data.get("kind") not in KINDS or not isinstance(items, list):
             return None
         parent = os.path.dirname(os.path.dirname(folder)).replace("\\", "/")
         for item in items:
@@ -214,7 +215,7 @@ class Batches:
 
     @staticmethod
     def place_of(manifest: dict, item: dict, index: int, directory: str, layout: Layout) -> str:
-        """The directory a staged file goes back to: model and recipe files to their folder, a model's owned companions to where the current
+        """The directory a staged file goes back to: model, recipe and character files to their folder, a model's owned companions to where the current
         layout keeps them."""
         return companion_dir(item["original"], layout) if manifest["kind"] == "model" and index > 0 else directory
 

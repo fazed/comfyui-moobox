@@ -159,6 +159,8 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 
 - [ ] Diagnostics page (rail More menu, with Statistics, Assistant and Help): the report loads; Rebuild cache finishes; the support bundle downloads and holds no key, proxy or user folder name.
 - [ ] Settings > Backups: Download now gives a zip; restore it again: settings stay, a pre-restore snapshot appears in the list.
+- [ ] The backup holds the recipes and characters with their pictures. Delete a recipe and a character, restore: both are back with every picture. One made
+      after the backup stays. A backup of an earlier version restores as before. With a large library, look at the size under Settings > Backups first.
 - [ ] Settings > Metadata storage: switch to central on a small test library, run the move, check the mirror folder, move back.
 - [ ] One models folder used by two systems (for example Windows and Linux on one disk), sidecars next to the models: metadata fetched on one
       system shows on the other after a scan, without a new hash run. A fetched sidecar holds file names in `file_path` and `preview_url`, no folder.
@@ -299,6 +301,18 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] **Sort** button (Illustrious Tags and Anima Prompt only, not on Tag Prompt), both views: the field is rewritten in the order the node sends, following `quality_tags`, `unknown_tags` and `artist_tags`; Anima Prompt adds the `@`. Ctrl+Z brings the old text back. A second press changes nothing.
 - [ ] Tags page of MooBox LM, with a workflow open that has a tag node: **Send to ComfyUI** on a row, on the selection bar and in the tag's details adds the tags to the node; sending the same tags again adds nothing. With several prompt and tag nodes the picker asks which one; without any, the message offers Copy.
 - [ ] Autocomplete: type `(@wlo` and accept: the field holds `(@wlop` without a comma. Type `hatsune miku \(voc` and accept: the whole tag is replaced, not doubled.
+
+## 13. Characters
+
+- [ ] `/lm-ui/characters`, **New character** from nothing, from a pasted prompt and from a recipe. With a tag catalog the tags land under face, body, outfit or
+      left out; a tag can be moved before you create. A recipe brings its negative and LoRAs along.
+- [ ] Add images with the button, by dropping them and by pasting. A wide character sheet shows whole. Set a kind, an outfit, a rating and the cover; an image rated
+      above the blur setting is blurred in the list and on the page.
+- [ ] Edit in two tabs: changes of different fields are both kept; for the same field the page asks what to keep.
+- [ ] **Send tags** with the chosen outfit and **Send LoRAs** to an open workflow, in Nodes 2.0 and the classic view.
+- [ ] **Copy from Preset Stack** adds only the LoRAs that are not in the list yet. **Duplicate** copies the images too.
+- [ ] **Delete** then **Undo**; with trash days set, delete, restart and restore from Recently deleted.
+- [ ] Inside ComfyUI (overlay and sidebar panel): the page fits, and dropping an image adds it to the character and does not load a workflow on the canvas.
 
 ## Known limits to expect
 
