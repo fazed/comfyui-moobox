@@ -248,6 +248,8 @@ describe('recipe helpers', () => {
     expect(loraState({ inLibrary: false })).toBe('missing')
     expect(loraState({ inLibrary: false, isDeleted: true })).toBe('deleted')
     expect(loraState({ inLibrary: false, hashInvalid: true })).toBe('deleted')
+    expect(loraState({ inLibrary: false, possiblePath: '/loras/a.safetensors' })).toBe('possible')
+    expect(loraState({ inLibrary: false, possiblePath: '/loras/a.safetensors', isDeleted: true })).toBe('deleted')
     expect(loraState({ inLibrary: true, exclude: true })).toBe('excluded')
   })
 
@@ -262,7 +264,14 @@ describe('recipe helpers', () => {
     expect(views[3].previousName).toBe('old')
     expect(views[1].canReconnect).toBe(true)
     expect(views[0].canReconnect).toBe(true)
-    expect(availability(recipe('a').loras!)).toEqual({ total: 3, library: 1, missing: 1, deleted: 1 })
+    expect(availability(recipe('a').loras!)).toEqual({ total: 3, library: 1, possible: 0, missing: 1, deleted: 1 })
+  })
+
+  it('keeps a LoRA matched by name only apart from the missing ones', () => {
+    const named = recipe('n', { loras: [{ file_name: 'twin', inLibrary: false, possiblePath: '/loras/twin.safetensors' }] })
+    expect(availability(named.loras!)).toEqual({ total: 1, library: 0, possible: 1, missing: 0, deleted: 0 })
+    expect(recipeLoraViews(named)[0].localPath).toBe('/loras/twin.safetensors')
+    expect(missingLoraTargets([named])).toEqual({ targets: [], withoutVersion: 0 })
   })
 
   it('collects missing LoRAs once and turns them into download links', () => {

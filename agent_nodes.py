@@ -23,8 +23,8 @@ from comfy_api.latest import io
 from comfy_execution.validation import validate_node_input
 
 from .loaders import CHECKPOINT_ENTRY, MODEL_FOLDERS, misfits, model_name, model_path, unet_path
-from .logic import group_key, merge_words, model_family, read_state, resolve_lora_name, split_words, stack_entries
-from .nodes import MAX_SEEDS, family_rows, file_fit, file_words, resolve_lora
+from .logic import family_entries, group_key, merge_words, model_family, read_state, resolve_lora_name, split_words, stack_entries
+from .nodes import MAX_SEEDS, file_family, file_fit, file_words, resolve_lora
 from .routes import family_info
 
 logger = logging.getLogger(__name__)
@@ -884,7 +884,8 @@ class WorkflowCheck:
         if self.kind(node_id) not in (LOADER, TRIGGERS):
             return self.own_files(node_id)
         family = self.literal(node_id, "family", "Any")
-        return family_rows(self.stacked_files(node_id), family if isinstance(family, str) else "Any") + self.own_files(node_id)
+        stacked = [{"name": file, "node": source} for file, source in self.stacked_files(node_id)]
+        return [(entry["name"], entry["node"]) for entry in family_entries(stacked, family if isinstance(family, str) else "Any", file_family)] + self.own_files(node_id)
 
     def upstream(self, node_id: str, name: str):
         """The nodes a model or clip comes through, nearest first."""

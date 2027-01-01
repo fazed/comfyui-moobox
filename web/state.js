@@ -240,7 +240,7 @@ export function recipeRows(items) {
         name: lora.file_name || lora.name,
         title: lora.modelName || lora.model_name || lora.file_name || lora.name,
         strength: Number.isFinite(strength) ? strength : 1,
-        status: lora.isDeleted ? "deleted" : lora.inLibrary === false ? "missing" : "ready",
+        status: lora.isDeleted ? "deleted" : lora.inLibrary === false ? lora.possiblePath ? "same name only" : "missing" : "ready",
       };
     }),
   }));

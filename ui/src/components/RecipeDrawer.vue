@@ -32,6 +32,7 @@ const emit = defineEmits<{
   reimport: [recipe: RecipeItem]
   rematch: [recipe: RecipeItem]
   delete: [recipe: RecipeItem]
+  character: [recipe: RecipeItem]
   /** Open the B1 download dialog with this input (missing LoRAs). */
   download: [input: string]
 }>()
@@ -64,9 +65,9 @@ const checkpoint = computed(() => {
   return {
     name,
     version: entry.version || entry.modelVersionName || '',
-    state: loraState({ inLibrary: entry.inLibrary ?? entry.existsLocally, isDeleted: entry.isDeleted, hashInvalid: entry.hashInvalid }),
+    state: loraState({ inLibrary: entry.inLibrary ?? entry.existsLocally, possiblePath: entry.possiblePath, isDeleted: entry.isDeleted, hashInvalid: entry.hashInvalid }),
     previewUrl: entry.preview_url || entry.thumbnailUrl || '',
-    localPath: entry.localPath ?? '',
+    localPath: entry.localPath || entry.possiblePath || '',
     restorable: !!entry.reconnectSnapshot,
   }
 })
@@ -78,16 +79,21 @@ const blurred = computed(() => !!props.blurMature && (recipe.value.preview_nsfw_
 
 const STATE_LABEL: Record<LoraState, MessageKey> = {
   library: 'recipes.state.library',
+  possible: 'recipes.state.possible',
   missing: 'recipes.state.missing',
   deleted: 'recipes.state.deleted',
   excluded: 'recipes.state.excluded',
 }
 const STATE_CLASS: Record<LoraState, string> = {
   library: 'lm-badge lm-badge--success',
+  possible: 'lm-badge',
   missing: 'lm-badge lm-badge--warning',
   deleted: 'lm-badge lm-badge--danger',
   excluded: 'lm-badge',
 }
+/** States whose row links to a library file. */
+const hasFile = (state: LoraState) => state === 'library' || state === 'possible'
+const stateHint = (state: LoraState) => (state === 'possible' ? t('recipes.state.possibleHint') : undefined)
 const rowClass = 'flex items-center gap-3 rounded-md hairline p-2'
 
 async function loadDetail(): Promise<void> {
@@ -189,8 +195,8 @@ onMounted(() => {
           </SheetTitle>
           <div class="flex flex-wrap gap-1">
             <span v-if="recipe.base_model" class="lm-badge lm-badge--accent">{{ recipe.base_model }}</span>
-            <span v-if="status.total" :class="status.missing ? 'lm-badge lm-badge--warning' : status.deleted ? 'lm-badge lm-badge--danger' : 'lm-badge lm-badge--success'">
-              {{ status.missing ? t('recipes.card.missing', { missing: status.missing, total: status.total }) : status.deleted ? t('recipes.card.unavailable', { count: status.deleted, total: status.total }) : t('recipes.detail.allInLibrary') }}
+            <span v-if="status.total" :class="status.missing ? 'lm-badge lm-badge--warning' : status.deleted ? 'lm-badge lm-badge--danger' : status.possible ? 'lm-badge' : 'lm-badge lm-badge--success'">
+              {{ status.missing ? t('recipes.card.missing', { missing: status.missing, total: status.total }) : status.deleted ? t('recipes.card.unavailable', { count: status.deleted, total: status.total }) : status.possible ? t('recipes.card.possible', { count: status.possible, total: status.total }) : t('recipes.detail.allInLibrary') }}
             </span>
             <span v-if="recipe.folder" class="lm-badge"><AppIcon name="folder" :size="12" />{{ recipe.folder }}</span>
           </div>
@@ -276,6 +282,9 @@ onMounted(() => {
           <button type="button" class="lm-btn lm-btn--sm" :disabled="!!busy" :title="t('reimport.hint')" @click="emit('reimport', recipe)">
             <AppIcon name="reload" :size="14" />{{ t('reimport.open') }}
           </button>
+          <button type="button" class="lm-btn lm-btn--sm" data-testid="recipe-create-character" @click="emit('character', recipe)">
+            <AppIcon name="user" :size="14" />{{ t('characters.create.fromRecipe') }}
+          </button>
           <button type="button" class="lm-btn lm-btn--sm lm-btn--danger" @click="emit('delete', recipe)">
             <AppIcon name="trash" :size="14" />{{ t('actions.delete') }}
           </button>
@@ -291,15 +300,15 @@ onMounted(() => {
           </div>
           <p v-if="loadError" class="lm-error-text">{{ loadError }}</p>
 
-          <div v-if="checkpoint" :class="[rowClass, checkpoint.state === 'library' ? 'border-border' : 'border-warning']">
+          <div v-if="checkpoint" :class="[rowClass, hasFile(checkpoint.state) ? 'border-border' : 'border-warning']">
             <LazyMedia class="size-[48px] flex-none overflow-hidden rounded-sm bg-sunken" media-class="size-full object-cover" :src="checkpoint.previewUrl ? withMountPrefix(checkpoint.previewUrl) : ''" :icon-size="18" />
             <div class="flex min-w-0 flex-1 flex-col">
               <span class="text-xs text-muted">{{ t('recipes.detail.checkpoint') }}</span>
               <span class="truncate font-medium" :title="checkpoint.name">{{ checkpoint.name }}</span>
               <span v-if="checkpoint.version" class="truncate text-xs text-muted">{{ checkpoint.version }}</span>
             </div>
-            <span :class="STATE_CLASS[checkpoint.state]">{{ t(STATE_LABEL[checkpoint.state]) }}</span>
-            <router-link v-if="checkpoint.state === 'library' && checkpoint.localPath" class="lm-btn lm-btn--ghost lm-btn--icon lm-btn--sm" :to="libraryLink('checkpoints', checkpoint.localPath)" :aria-label="t('recipes.detail.openModel', { name: checkpoint.name })" :title="t('recipes.detail.openModel', { name: checkpoint.name })">
+            <span :class="STATE_CLASS[checkpoint.state]" :title="stateHint(checkpoint.state)">{{ t(STATE_LABEL[checkpoint.state]) }}</span>
+            <router-link v-if="hasFile(checkpoint.state) && checkpoint.localPath" class="lm-btn lm-btn--ghost lm-btn--icon lm-btn--sm" :to="libraryLink('checkpoints', checkpoint.localPath)" :aria-label="t('recipes.detail.openModel', { name: checkpoint.name })" :title="t('recipes.detail.openModel', { name: checkpoint.name })">
               <AppIcon name="external" :size="14" />
             </router-link>
             <button type="button" class="lm-btn lm-btn--ghost lm-btn--icon lm-btn--sm" :aria-label="t('recipes.reconnect.open', { name: checkpoint.name })" :title="t('recipes.reconnect.open', { name: checkpoint.name })" :aria-expanded="reconnecting === 'checkpoint'" @click="reconnecting = reconnecting === 'checkpoint' ? null : 'checkpoint'">
@@ -315,10 +324,11 @@ onMounted(() => {
             @cancel="reconnecting = null"
           />
 
+          <p v-if="status.possible || checkpoint?.state === 'possible'" class="lm-hint">{{ t('recipes.state.possibleHint') }}</p>
           <p v-if="!loras.length" class="text-sm text-muted">{{ t('recipes.detail.noLoras') }}</p>
           <ul v-else class="flex flex-col gap-2">
             <li v-for="lora in loras" :key="lora.index">
-              <div :class="[rowClass, lora.state === 'library' ? 'border-border' : lora.state === 'missing' ? 'border-warning bg-warning-soft' : lora.state === 'deleted' ? 'border-danger bg-danger-soft' : 'border-border text-muted']">
+              <div :class="[rowClass, hasFile(lora.state) ? 'border-border' : lora.state === 'missing' ? 'border-warning bg-warning-soft' : lora.state === 'deleted' ? 'border-danger bg-danger-soft' : 'border-border text-muted']">
                 <LazyMedia class="size-[48px] flex-none overflow-hidden rounded-sm bg-sunken" media-class="size-full object-cover" :src="lora.previewUrl ? withMountPrefix(lora.previewUrl) : ''" :icon-size="18" />
                 <div class="flex min-w-0 flex-1 flex-col">
                   <span class="line-clamp-2 font-medium wrap-anywhere" :title="lora.name">{{ lora.name }}</span>
@@ -328,9 +338,9 @@ onMounted(() => {
                   <span v-if="lora.previousName" class="truncate text-xs text-muted">{{ t('recipes.reconnect.was', { name: lora.previousName }) }}</span>
                 </div>
                 <span class="flex-none font-mono text-sm tabular-nums" :title="t('recipes.detail.strength')">{{ lora.strength }}</span>
-                <span :class="[STATE_CLASS[lora.state], 'flex-none']">{{ t(STATE_LABEL[lora.state]) }}</span>
+                <span :class="[STATE_CLASS[lora.state], 'flex-none']" :title="stateHint(lora.state)">{{ t(STATE_LABEL[lora.state]) }}</span>
                 <router-link
-                  v-if="lora.state === 'library' && lora.localPath"
+                  v-if="hasFile(lora.state) && lora.localPath"
                   class="lm-btn lm-btn--ghost lm-btn--icon lm-btn--sm flex-none"
                   :to="libraryLink('loras', lora.localPath)"
                   :aria-label="t('recipes.detail.openModel', { name: lora.name })"

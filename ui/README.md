@@ -13,7 +13,7 @@ An unbuilt `ui/dist` answers with a page that says how to build it.
 | Folder | Contents |
 | --- | --- |
 | `src/api/` | Request functions per area (`endpoints.ts`, `recipes.ts`, `directories.ts`, `maintenance.ts`) and the shared types and HTTP error handling. |
-| `src/pages/`, `src/router.ts` | The pages (libraries, recipes, downloads, updates, statistics, assistant, diagnostics, settings, search) and their routes. |
+| `src/pages/`, `src/router.ts` | The pages (libraries, recipes, preset stacks, characters, downloads, updates, statistics, assistant, diagnostics, settings, search) and their routes. |
 | `src/components/` | Cards, rows, the model drawer, dialogs, menus and settings panels. |
 | `src/composables/`, `src/utils/` | State and pure helpers (filters, selection, sends, downloads, settings form, paths). |
 | `src/config/` | Library configuration (what each library offers), navigation, settings schema and tabs, credits. |

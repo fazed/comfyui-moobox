@@ -3,23 +3,26 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import os
 import re
 import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import PureWindowsPath
 from urllib.parse import quote
 
 from PIL import Image
 
-from . import fsops
+from . import fsops, genmeta
 from .library import enabled_libraries, normalise_path, path_key
 from .listing import MAX_PAGE_SIZE, ParamError, Query, SFW_LIMIT, folder_tree, valid_folder
 from .natural import natural_key
 from .service import LibraryError, LibraryService
 from .sidecar import DetailError, atomic_write, dumps
+
+log = logging.getLogger(__name__)
 
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 SUFFIX = ".recipe.json"
@@ -116,7 +119,7 @@ def read_object(path: str) -> dict | None:
     try:
         with open(path, "rb") as file:
             data = json.loads(file.read().decode("utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) else None
 
@@ -134,7 +137,7 @@ class Matcher:
     """Stored-entry match, against the cached models of one library; answers are remembered for the life of the object."""
 
     def __init__(self, connection: sqlite3.Connection, library: str):
-        self.connection, self.library, self.memo = connection, library, {}
+        self.connection, self.library, self.memo, self.stems = connection, library, {}, None
 
     def one(self, where: str, args: list):
         rows = self.connection.execute(f"SELECT file_path, stem, folder, preview_path, preview_mtime_ns, sha256, civ_id, model_name, base_model, civ_model_id FROM models WHERE library = ? AND {where} ORDER BY path_lower LIMIT 2",
@@ -162,6 +165,21 @@ class Matcher:
             found = rows[0] if len(rows) == 1 else None
         self.memo[key] = found
         return found
+
+    def same_name(self, name, sha: str, version) -> str | None:
+        """The path of the one model with the file name of an entry that `find` did not match, unless its hash or version shows it is another file."""
+        if self.stems is None:
+            self.stems = {}
+            for row in self.connection.execute("SELECT s_file, file_path, sha256, autov3, civ_id FROM models WHERE library = ?", (self.library,)):
+                self.stems.setdefault(row["s_file"], []).append(row)
+        rows = self.stems.get(genmeta.stem(name).casefold(), []) if isinstance(name, str) and name.strip() else []
+        if len(rows) != 1:
+            return None
+        row, sha = rows[0], (sha or "").strip().lower()
+        known = row["sha256"] if re.fullmatch(r"[0-9a-f]{64}|[0-9a-f]{10}", sha) else row["autov3"] if re.fullmatch(r"[0-9a-f]{12}", sha) else ""
+        if known or (version and row["civ_id"] and row["civ_id"] != version):
+            return None
+        return row["file_path"]
 
 
 class RecipeService:
@@ -308,7 +326,11 @@ class RecipeService:
             return False
         row = self.build_row(recipe_id, path, folder, record, stat, media, media_stat)
         connection.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
-        connection.execute(f"INSERT INTO recipes ({','.join(row['columns'])}) VALUES ({','.join('?' * len(row['columns']))})", [row["columns"][key] for key in row["columns"]])
+        try:
+            connection.execute(f"INSERT INTO recipes ({','.join(row['columns'])}) VALUES ({','.join('?' * len(row['columns']))})", [row["columns"][key] for key in row["columns"]])
+        except (UnicodeEncodeError, OverflowError):
+            # Text or a number SQLite cannot hold: this file is not shown, the scan of the others goes on.
+            return False
         connection.executemany("INSERT INTO recipe_tags (id, tag) VALUES (?, ?)", [(recipe_id, tag) for tag in row["tags"]])
         return True
 
@@ -366,13 +388,16 @@ class RecipeService:
             loras.append({**entry, "file_name": entry["file_name"] if isinstance(entry.get("file_name"), str) else "", "hash": sha, "strength": strength_of(entry.get("strength")), "modelVersionId": version,
                           "modelName": entry["modelName"] if isinstance(entry.get("modelName"), str) else "", "modelVersionName": entry["modelVersionName"] if isinstance(entry.get("modelVersionName"), str) else "",
                           "isDeleted": entry.get("isDeleted") is True, "hashInvalid": entry.get("hashInvalid") is True, "exclude": entry.get("exclude") is True,
-                          "inLibrary": found is not None, "localPath": found["file_path"] if found else None, "preview_url": preview_link(found["preview_path"], found["preview_mtime_ns"]) if found else ""})
+                          "inLibrary": found is not None, "localPath": found["file_path"] if found else None, "possiblePath": None if found else matchers["loras"].same_name(entry.get("file_name"), sha, version),
+                          "preview_url": preview_link(found["preview_path"], found["preview_mtime_ns"]) if found else ""})
         checkpoint = None
         if stored["checkpoint"] is not None:
             entry = stored["checkpoint"]
             version = entry.get("modelVersionId") if isinstance(entry.get("modelVersionId"), int) and not isinstance(entry.get("modelVersionId"), bool) else 0
-            found = matchers["checkpoints"].find(entry["hash"] if isinstance(entry.get("hash"), str) else "", version)
+            sha = entry["hash"] if isinstance(entry.get("hash"), str) else ""
+            found = matchers["checkpoints"].find(sha, version)
             checkpoint = {**entry, "inLibrary": found is not None, "localPath": found["file_path"] if found else None,
+                          "possiblePath": None if found else matchers["checkpoints"].same_name(entry.get("file_name") or entry.get("name"), sha, version),
                           "preview_url": preview_link(found["preview_path"], found["preview_mtime_ns"]) if found else ""}
         return {"id": row["id"], "title": row["title"], "file_path": row["media_path"], "file_url": preview_link(row["media_path"], row["media_mtime_ns"]), "folder": row["folder"],
                 "base_model": row["base_model"], "tags": stored["tags"], "favorite": bool(row["favorite"]), "loras": loras, "checkpoint": checkpoint, "gen_params": stored["gen_params"],
@@ -790,6 +815,70 @@ class RecipeService:
         finally:
             self.lane.release()
         return {"recipe_id": recipe_id, "message": "", **result}
+
+    async def change_root(self, settings: dict, save: Callable[[], Awaitable[None]]) -> None:
+        """Move every recipe to the recipes folder of `settings`, then `save` them; when either fails the recipes are back where they were."""
+        wanted = settings["recipes_path"]
+        if wanted and not is_absolute(wanted):
+            raise invalid("The recipes folder must be an absolute path.")
+        await self.acquire()
+        try:
+            old, new = await self.root(), self.root_of(settings)
+            moved = await asyncio.to_thread(self.relocate_sync, old, new) if old and new else []
+            try:
+                await save()
+            except BaseException:
+                await asyncio.to_thread(self.put_back, moved)
+                raise
+            self.scanned = False  # the next reader scans the new folder
+        finally:
+            self.lane.release()
+
+    def relocate_sync(self, old: str, new: str) -> list[tuple[str, str]]:
+        """Move the recipe files (JSON and media) below `old` to the same subfolders of `new`, all or nothing. Returns the (source, target) pairs."""
+        real_old, real_new = (fsops.fold(os.path.realpath(path)).rstrip(os.sep) + os.sep for path in (old, new))
+        if real_old == real_new or not os.path.isdir(old):
+            return []
+        pairs, ids = [], set()
+        for directory, folder, names in self.walk(old):
+            for name in names:
+                recipe_id = name[: -len(SUFFIX)]
+                if not name.endswith(SUFFIX) or not ID.match(recipe_id) or not os.path.isfile(f"{directory}/{name}"):
+                    continue
+                ids.add(fsops.fold(recipe_id))
+                target = f"{new}/{folder}" if folder else new
+                media = find_media(directory, recipe_id, names)
+                pairs += [(path, f"{target}/{os.path.basename(path)}") for path in (f"{directory}/{name}", media) if path]
+        if not pairs:
+            return []
+        if real_new.startswith(real_old) or real_old.startswith(real_new):
+            raise invalid("The new recipes folder may not lie inside the current one or contain it.")
+        taken = {target for _, target in pairs if os.path.lexists(target)}
+        if os.path.isdir(new):
+            taken |= {name for _, _, names in self.walk(new) for name in names if name.endswith(SUFFIX) and fsops.fold(name[: -len(SUFFIX)]) in ids}
+        if taken:
+            raise invalid("The new folder already holds recipes with the same id as the current ones. Nothing was moved.", "target_exists", 409)
+        done: list[tuple[str, str]] = []
+        try:
+            for source, target in pairs:
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                fsops.move_file(source, target)
+                done.append((source, target))
+        except (OSError, DetailError) as problem:
+            self.put_back(done)
+            raise invalid(f"The recipes could not be moved, so the folder was not changed: {problem}", "io_error", 500) from None
+        for directory in {os.path.dirname(source) for source, _ in done}:
+            fsops.remove_empty(directory, old)
+        return done
+
+    @staticmethod
+    def put_back(moved: list[tuple[str, str]]) -> None:
+        for source, target in reversed(moved):
+            try:
+                os.makedirs(os.path.dirname(source), exist_ok=True)
+                fsops.move_file(target, source)
+            except (OSError, DetailError) as problem:
+                log.warning("A recipe file could not be moved back from %s to %s: %s", target, source, problem)
 
     async def move_bulk(self, ids, target) -> dict:
         root = await self.need_root()

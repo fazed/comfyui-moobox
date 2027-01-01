@@ -59,6 +59,14 @@ Open MooBox LM with its button in ComfyUI's top bar, or go to your ComfyUI addre
 `http://127.0.0.1:8188/lm-ui/`. The [wiki](https://github.com/fazed/comfyui-moobox/wiki/MooBox-LM-Web-UI) lists every page and its address,
 and explains the [**Tags** page](https://github.com/fazed/comfyui-moobox/wiki/MooBox-LM-Web-UI#tags), which finds a Danbooru tag from a description of what it looks like.
 
+The **Characters** page keeps the characters you use again and again: the tags for face, body and outfits, a description, the LoRAs with
+their strengths, and pictures such as a character sheet. Start empty, paste a prompt, or start from a picture, a recipe or a LoRA, and send
+the tags and LoRAs to your workflow with one click. In ComfyUI, right-click a node with pictures and choose **Add to character…** to keep one
+with a character. **Export** makes a file of one character to share; the prompt and workflow inside its pictures are left out unless you keep them.
+
+**Settings > Backups & maintenance** makes a backup of your settings, notes, recipes and characters, pictures included. Your model files are
+not in it. Keep a backup to yourself: it also holds your API keys.
+
 You do not need a second browser tab: MooBox LM shows inside ComfyUI as an **overlay** on top of the canvas or as a **sidebar panel**
 next to it, and is there as you left it when you open it again. The arrow next to the top bar button picks the overlay, the sidebar
 panel or a browser tab each time; **Settings > MooBox > MooBox LM > The MooBox LM button opens** sets what the button itself does, and
@@ -114,6 +122,8 @@ See [Anima sizes](docs/nodes.md#anima-sizes).
 
 | Node | Node ID | What it does |
 | --- | --- | --- |
+| **Character (MooBox)** | `MooBoxCharacter` | Puts a character from MooBox LM in your prompt, in the outfit you choose, and passes on its LoRAs. The node keeps its own copy in the workflow, so it also runs without the manager. |
+| **Character Image (MooBox)** | `MooBoxCharacterImage` | Gives a picture of a character, such as the character sheet or the face, in the outfit chosen in the Character node. Use it with nodes that take a reference image. |
 | [**Tag Prompt (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Tag-Prompt) | `MooBoxTagPrompt` | Tags with suggestions; the output is tidy and has no duplicates. |
 | [**Tag + Text Prompt (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Tag-Text-Prompt) | `MooBoxTagTextPrompt` | Tags plus a normal sentence, in the order you choose. |
 | [**Illustrious Tags (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Illustrious-Tags) | `MooBoxIllustriousTags` | Puts tags in the order Illustrious models expect. |
@@ -173,7 +183,7 @@ The web app is served from the committed `ui/dist`; if it is missing, MooBox LM 
 
 ```bash
 python -m unittest discover -s tests -p "test_*.py"
-node --experimental-vm-modules --test tests/*.test.mjs
+bun test ./tests/
 ```
 
 For a quick run, `python tests/run_parallel.py` starts one process per test module, several at a
@@ -193,7 +203,7 @@ end in `_load` time themselves against a limit, run alone at the end and get one
 The tests that load the real ComfyUI API look for ComfyUI above the pack, also from a git worktree;
 set `COMFYUI_ROOT` to point elsewhere.
 
-Without Node.js, `bun test ./tests/` runs the same JavaScript tests. The Python tests need an
+The JavaScript tests run with [bun](https://bun.sh). The Python tests need an
 interpreter with `aiohttp`, such as ComfyUI's own (for example `.venv\Scripts\python.exe`).
 
 The tables of pages, nodes and environment variables in this README come from the code. After adding, removing or renaming a

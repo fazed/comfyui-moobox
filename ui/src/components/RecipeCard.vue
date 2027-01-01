@@ -3,7 +3,8 @@
  * Recipe card: the image box (base model, favourite state, the hover action
  * bar with Favorite, "Send to ComfyUI" (Shift = replace) and the action menu,
  * the mature-content "Show" overlay) and two fixed lines below it: the title
- * and the LoRA availability (all in library / N missing / N unavailable).
+ * and the LoRA availability (all in library / N missing / N unavailable /
+ * N by name only).
  * Same interaction model and text-block height rule as ModelCard
  * (the page passes `cardTextHeight(2)` to the grid).
  */
@@ -45,6 +46,7 @@ const statusLabel = computed(() => {
   if (!value.total) return t('recipes.card.noLoras')
   if (value.missing) return t('recipes.card.missing', { missing: value.missing, total: value.total })
   if (value.deleted) return t('recipes.card.unavailable', { count: value.deleted, total: value.total })
+  if (value.possible) return t('recipes.card.possible', { count: value.possible, total: value.total })
   return t('recipes.loras', { count: value.total })
 })
 const statusClass = computed(() => (status.value.missing ? 'text-warning' : status.value.deleted ? 'text-danger' : 'text-muted'))

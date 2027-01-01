@@ -17,6 +17,7 @@ import type { MenuEntry } from '@/components/MenuButton.vue'
 import ModelActionMenu, { type ActionMenuItem } from '@/components/ModelActionMenu.vue'
 import PanelOverlay from '@/components/PanelOverlay.vue'
 import RecipeCard from '@/components/RecipeCard.vue'
+import CharacterCreateDialog from '@/components/CharacterCreateDialog.vue'
 import RecipeDrawer from '@/components/RecipeDrawer.vue'
 import LibraryFilterPanel, { type FilterGroup } from '@/components/LibraryFilterPanel.vue'
 import LibrarySelectionBar from '@/components/LibrarySelectionBar.vue'
@@ -415,12 +416,16 @@ usePageActions(() => [
   ...toolItems.value.map((item) => ({ id: item.id, label: item.label, icon: item.icon ?? 'wrench', run: () => runTool(item.id) })),
 ])
 
+/** The recipe the New character dialog starts from. */
+const characterRecipe = ref<RecipeItem | null>(null)
+
 const MENU_ITEMS = computed<ActionMenuItem[]>(() => [
   { action: 'send', label: t('recipes.send'), icon: 'send' },
   { action: 'copy', label: t('recipes.copySyntax'), icon: 'copy' },
   { action: 'rename', label: t('recipes.rename.open'), icon: 'pencil' },
   { action: 'move', label: t('actions.move'), icon: 'folderMove' },
   { action: 'missing', label: t('recipes.missing.downloadShort'), icon: 'download' },
+  { action: 'character', label: t('characters.create.fromRecipe'), icon: 'user' },
   { action: 'reimport', label: t('reimport.open'), icon: 'reload' },
   { action: 'delete', label: t('actions.delete'), icon: 'trash', danger: true },
 ])
@@ -431,6 +436,7 @@ function runAction(action: string, item: RecipeItem): void {
   else if (action === 'rename') renameTarget.value = item
   else if (action === 'move') moveTargets.value = [item]
   else if (action === 'missing') downloadMissing([item])
+  else if (action === 'character') characterRecipe.value = item
   else if (action === 'reimport') void actions.reimportRecipes([item])
   else if (action === 'delete') void actions.deleteRecipes([item])
 }
@@ -647,6 +653,7 @@ function filterByTag(tag: string): void {
       @reimport="actions.reimportRecipes([$event])"
       @rematch="rematchTarget = { scope: 'single', recipes: [$event] }"
       @delete="actions.deleteRecipes([$event])"
+      @character="characterRecipe = $event"
       @download="downloadInput = $event"
     />
     <ModelActionMenu
@@ -657,6 +664,12 @@ function filterByTag(tag: string): void {
       :label="t('actions.menu', { name: recipeTitle(menu.item) })"
       @select="runAction($event, menu!.item)"
       @close="closeMenu"
+    />
+    <CharacterCreateDialog
+      v-if="characterRecipe"
+      :recipe="characterRecipe"
+      @close="characterRecipe = null"
+      @created="router.push({ path: '/characters', query: { open: $event.id } })"
     />
     <RecipeImportDialog v-if="importOpen" @close="importOpen = false" @saved="onImported" @open="openFromDialog" @download="downloadInput = $event" />
     <RecipeBatchImportDialog v-if="batchOpen" @close="batchOpen = false" @imported="reload(); refreshMeta()" />

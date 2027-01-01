@@ -99,7 +99,9 @@ async function harness(fetchApi, manager = false, fit) {
   };
   common['./animafit.js'] = await load('animafit.js', common);
   const widgets = await load('widgets.js', { ...common, './stackstate.js': stackstate });
-  await load('stack.js', { ...common, './widgets.js': widgets, './modernui.js': { managerAppUrl }, './stackstate.js': stackstate });
+  const modules = { ...common, './widgets.js': widgets, './modernui.js': { managerAppUrl }, './stackstate.js': stackstate };
+  modules['./librarywidget.js'] = await load('librarywidget.js', modules);
+  await load('stack.js', modules);
   const extension = extensions['MooBox.LoraStack'];
   const type = { prototype: {} };
   extension.beforeRegisterNodeDef(type, { name: 'MooBoxLoraStackLoader' });

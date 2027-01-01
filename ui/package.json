@@ -27,11 +27,11 @@
     "vue-tsc": "2.2.12"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "bun scripts/vue-tsc.cjs --noEmit && vite build && node scripts/source-hash.cjs write",
-    "preview": "vite preview",
+    "dev": "bun --bun vite",
+    "build": "bun scripts/vue-tsc.cjs --noEmit && bun --bun vite build && bun scripts/source-hash.cjs write",
+    "preview": "bun --bun vite preview",
     "typecheck": "bun scripts/vue-tsc.cjs --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "test": "bun --bun vitest run",
+    "test:watch": "bun --bun vitest"
   }
 }

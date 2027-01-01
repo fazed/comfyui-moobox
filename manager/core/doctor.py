@@ -421,7 +421,7 @@ class DoctorService:
                     problems.append(f"{root.path} does not exist.")
                 elif not listable(root.path):
                     problems.append(f"{root.path} cannot be listed.")
-        folders = [("The recipes folder", settings["recipes_path"]), ("The example images folder", settings["example_images_path"])]
+        folders = [("The recipes folder", settings["recipes_path"]), ("The characters folder", settings["characters_path"]), ("The example images folder", settings["example_images_path"])]
         folders += [(f"The {library} folder", settings[key]) for library, (_, switch, key) in FILE_LIBRARIES.items() if settings[switch]]
         problems += [f"{label} {value.strip()} does not exist." for label, value in folders if value.strip() and not os.path.isdir(value.strip())]
         if not any(roots[library] for library in ("loras", "checkpoints", "embeddings")):

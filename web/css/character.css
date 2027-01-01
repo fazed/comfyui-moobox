@@ -1,0 +1,24 @@
+/* The cover is a portrait; its top holds the face. */
+.mb-character-cover { flex: 0 0 54px; width: 54px; height: 72px; object-position: top; }
+.mb-character-outfit > .mb-input { flex: 1; }
+/* The tags scroll with the LoRAs, so a long character never makes the node taller. */
+.mb-character-tags { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.mb-character-line { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
+.mb-character-line > .mb-label { margin-right: 6px; }
+.mb-character-tags + .mb-empty { min-height: 0; padding: 8px; }
+.mb-stack-choice:has(> .mb-thumb) { grid-template-columns: 40px minmax(0, 1fr) auto; }
+.mb-stack-choice > .mb-thumb { object-position: top; }
+.mb-stack-choice > .mb-thumb ~ :is(.mb-result-name, .mb-result-folder) { grid-column: 2; }
+.mb-stack-choice > .mb-thumb ~ .mb-badge { grid-column: 3; }
+
+/* The dialog "Add to character…". */
+.mb-add-character .mb-stack-choice[hidden], .mb-add-character .mb-empty[hidden] { display: none; }
+.mb-add-character .mb-stack-choice[aria-selected="true"] { background: color-mix(in srgb, var(--mb-accent) 14%, transparent); border-color: color-mix(in srgb, var(--mb-accent) 50%, transparent); }
+.mb-add-picture { flex: none; width: 100%; height: 220px; object-fit: contain; }
+.mb-add-pictures { flex: none; max-height: 200px; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }
+.mb-add-pictures > [aria-pressed="true"] { border-color: var(--mb-accent); box-shadow: inset 0 0 0 1px var(--mb-accent); }
+.mb-add-field > .mb-label { flex: 0 0 48px; }
+.mb-add-field > .mb-input { flex: 1; }
+.mb-add-character .mb-quick-preview > .mb-btn { color: var(--mb-accent); border-color: var(--mb-accent); }
+.mb-add-character .mb-btn[aria-disabled="true"] { opacity: .3; cursor: default; }
+.mb-add-character .mb-status[data-state="error"] { color: var(--mb-bad); font-size: 12px; }

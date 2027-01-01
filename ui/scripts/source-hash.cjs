@@ -36,6 +36,6 @@ if (mode === 'write') {
     process.exit(1)
   }
 } else {
-  console.error('usage: node scripts/source-hash.cjs write|check')
+  console.error('usage: bun scripts/source-hash.cjs write|check')
   process.exit(2)
 }

@@ -8,6 +8,7 @@ import re
 import struct
 import uuid
 from datetime import datetime
+from functools import cache
 
 import numpy as np
 import folder_paths
@@ -16,11 +17,11 @@ from comfy_api.latest import io
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
-from .image_metadata import (MANIFEST, TEMP_PREFIX, embedding_names, existing_stems, expand_tokens, extract_generation, format_parameters, model_details,
+from .image_metadata import (MANIFEST, TEMP_PREFIX, character_names, embedding_names, existing_stems, expand_tokens, extract_generation, format_parameters, model_details,
                              model_stem, output_folder, parse_lora_tags, plan_names, recipe_metadata as build_recipe, shorten_embeddings, split_prefix, strip_lora_tags,
                              token_values, with_recipe, write_sidecars)
-from .logic import resolve_model_name
-from .nodes import tag_categories
+from .logic import resolve_lora_name, resolve_model_name
+from .nodes import file_family, file_words, resolve_lora, tag_categories
 
 EXTENSIONS = {"png": ".png", "jpeg": ".jpg", "webp": ".webp"}
 SUBSAMPLING = {"4:4:4": 0, "4:2:2": 1, "4:2:0": 2}
@@ -177,8 +178,26 @@ def compress_level_input(**extra):
     return io.Int.Input("compress_level", default=4, min=0, max=9, tooltip="PNG compression level.", **extra)
 
 
+class LoraFiles:
+    """What the graph reader needs from the LoRA files, for one save: the words of a file are read once. A file that is missing or damaged by now must not cost the other metadata."""
+    def __init__(self):
+        self.read = cache(file_words)
+
+    def words(self, name: str) -> list[str]:
+        try:
+            return self.read(resolve_lora(name))
+        except Exception:
+            return []
+
+    def family(self, name: str) -> str:
+        try:
+            return file_family(resolve_lora_name(name, folder_paths.get_filename_list("loras")))
+        except Exception:
+            return "Unknown"
+
+
 def generation(hidden, width: int, height: int, easy_remix: bool, overrides: dict) -> dict:
-    gen = extract_generation(hidden.prompt, str(hidden.unique_id), tag_categories())
+    gen = extract_generation(hidden.prompt, str(hidden.unique_id), tag_categories(), LoraFiles())
     for name, key in (("positive", "prompt"), ("negative", "negative_prompt")):
         if overrides.get(name) is not None:
             gen[key] = overrides[name]
@@ -229,7 +248,8 @@ def save_images(hidden, images, filename_prefix: str, file_format: str, options:
     workflow = extra.get("workflow") if save_workflow_as_json else None
 
     now = datetime.now()
-    parts, name, digits = split_prefix(expand_tokens(filename_prefix, token_values(gen), now), now)
+    values = {**token_values(gen), "character": character_names(hidden.prompt, str(hidden.unique_id))}
+    parts, name, digits = split_prefix(expand_tokens(filename_prefix, values, now), now)
     extension = EXTENSIONS[file_format]
     if save:
         folder = output_folder(folder_paths.get_output_directory(), parts)
@@ -266,7 +286,7 @@ class MooBoxSaveImage(io.ComfyNode):
             is_output_node=True,
             inputs=[
                 io.Image.Input("images"),
-                io.String.Input("filename_prefix", default="ComfyUI", tooltip="File name, may contain subfolders. Tokens: %date%, %date:yyyy-MM-dd%, %time%, %seed%, %width%, %height%, %steps%, %cfg%, %sampler%, %scheduler%, %model%, %model:N%, %pprompt:N%, %nprompt:N%, %batch_num%, %counter%, %counter:N%."),
+                io.String.Input("filename_prefix", default="ComfyUI", tooltip="File name, may contain subfolders. Tokens: %date%, %date:yyyy-MM-dd%, %time%, %seed%, %width%, %height%, %steps%, %cfg%, %sampler%, %scheduler%, %model%, %model:N%, %character%, %character:N%, %pprompt:N%, %nprompt:N%, %batch_num%, %counter%, %counter:N%."),
                 io.Combo.Input("file_format", options=list(EXTENSIONS)),
                 io.Boolean.Input("save", default=True, tooltip="On: save to the output folder. Off: only preview in the temp folder, with the same metadata; the Save button on the node saves the last run later."),
                 io.Boolean.Input("embed_workflow", default=True, tooltip="Embed the ComfyUI prompt and workflow, so dragging a PNG or WebP into ComfyUI restores the graph. ComfyUI does not read it from a JPEG."),
@@ -324,7 +344,7 @@ class MooBoxSaveImageSimple(io.ComfyNode):
             is_output_node=True,
             inputs=[
                 io.Image.Input("images"),
-                io.String.Input("filename_prefix", default="ComfyUI", tooltip="File name, may contain subfolders. Tokens: %date%, %date:yyyy-MM-dd%, %time%, %seed%, %width%, %height%, %steps%, %cfg%, %sampler%, %scheduler%, %model%, %model:N%, %pprompt:N%, %nprompt:N%, %batch_num%, %counter%, %counter:N%."),
+                io.String.Input("filename_prefix", default="ComfyUI", tooltip="File name, may contain subfolders. Tokens: %date%, %date:yyyy-MM-dd%, %time%, %seed%, %width%, %height%, %steps%, %cfg%, %sampler%, %scheduler%, %model%, %model:N%, %character%, %character:N%, %pprompt:N%, %nprompt:N%, %batch_num%, %counter%, %counter:N%."),
                 # Each format shows only its own options; ComfyUI keeps the values of the others while the node is open.
                 io.DynamicCombo.Input("file_format", options=[
                     io.DynamicCombo.Option("png", [compress_level_input()]),

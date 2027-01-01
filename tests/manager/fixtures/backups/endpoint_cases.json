@@ -15,7 +15,14 @@
           "snapshotCount": 0,
           "latestAutoSnapshot": null
         },
-        "snapshots": []
+        "snapshots": [],
+        "contents": {
+          "recipes": 0,
+          "characters": 0,
+          "bytes": 0,
+          "limit": 1073741824,
+          "over": false
+        }
       }
     },
     {
@@ -148,6 +155,9 @@
       "body": {
         "success": true,
         "restored_files": 3,
+        "recipes": 0,
+        "characters": 0,
+        "skipped_files": 0,
         "snapshot_type": "manual",
         "restart_required": false
       },
@@ -197,12 +207,12 @@
       }
     },
     {
-      "name": "import larger than 256 MiB",
+      "name": "import larger than 2 GiB",
       "request": {
         "method": "POST",
         "url": "backup/import",
         "multipart": {
-          "archive": "<257 MiB>"
+          "archive": "<more than 2 GiB>"
         }
       },
       "status": 413,

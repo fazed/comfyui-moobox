@@ -50,6 +50,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: 'nav.stacks', layout: 'content' },
   },
   {
+    path: '/characters',
+    name: 'characters',
+    component: () => import('@/pages/CharactersPage.vue'),
+    meta: { title: 'nav.characters', layout: 'content' },
+  },
+  {
     path: '/tags',
     name: 'tags',
     component: () => import('@/pages/TagsPage.vue'),

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * The tags of the open preset stack: one chip per tag with a remove button, and a small field that adds a tag on Enter
- * or a comma and suggests the tags other stacks use. A repeated tag (whatever the case) is not added twice; the limits
+ * The tags of the open preset stack or character: one chip per tag with a remove button, and a small field that adds a tag on Enter
+ * or a comma and suggests the tags the others use. A repeated tag (whatever the case) is not added twice; the limits
  * are those of the manager. Every change is one `update` with the whole list for the page to save.
  */
 import { computed, nextTick, ref } from 'vue'
@@ -9,7 +9,7 @@ import AppIcon from './AppIcon.vue'
 import { addTag, STACK_MAX_TAG, STACK_MAX_TAGS } from '@/utils/stacks'
 import { t } from '@/i18n'
 
-const props = defineProps<{ tags: string[]; suggestions: string[] }>()
+const props = defineProps<{ tags: string[]; suggestions: string[]; label?: string }>()
 const emit = defineEmits<{ update: [tags: string[]] }>()
 
 const text = ref('')
@@ -36,7 +36,7 @@ async function remove(index: number): Promise<void> {
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center gap-1" role="group" :aria-label="t('stacks.tags')" data-testid="stack-tags">
+  <div class="flex flex-wrap items-center gap-1" role="group" :aria-label="label ?? t('stacks.tags')" data-testid="stack-tags">
     <AppIcon name="tag" :size="14" class="flex-none text-muted" />
     <span v-for="(tag, index) in tags" :key="tag" class="lm-chip gap-0 pr-0 phone:min-h-[2rem]">
       <span class="truncate">{{ tag }}</span>

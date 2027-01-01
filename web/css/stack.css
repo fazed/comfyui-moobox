@@ -3,6 +3,8 @@
 .mb-stack-head > .mb-identity { flex: 1 1 140px; }
 .mb-stack-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .mb-stack-tools { display: flex; align-items: center; gap: 4px; }
+.mb-stack-controls { flex-shrink: 0; }
+.mb-stack-controls:empty { display: none; }
 .mb-stack-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-bottom: 6px; }
 .mb-stack-strength { color: var(--mb-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mb-stack-off { color: var(--mb-muted); background: var(--mb-track); }

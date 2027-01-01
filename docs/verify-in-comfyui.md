@@ -122,6 +122,10 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] Two ComfyUI tabs: the send goes to the tab you used last (focus it first). A subgraph loader is reached too.
 - [ ] A checkpoint, VAE or upscaler **Send to ComfyUI** sets the matching combo widget (`ckpt_name`, `vae_name`, ...), also with the other path separator.
 - [ ] From the browser extension: Send to ComfyUI reaches the same tab. (Owner's extension; not part of this pack.)
+- [ ] A recipe whose LoRA or checkpoint has no hash, with one library file of the same name: its details show **Same name** instead of *Missing*, with a link to that file;
+      **Re-match** with **Relaxed matching** turns it into *In library*. The recipe preview in the LoRA quick add shows *same name only*.
+- [ ] Settings, **Recipes folder**: after a change and the confirmation every recipe is in the new folder with its image and subfolder, and the Recipes page shows the same list. A folder
+      inside the current one is refused and nothing moves.
 - [ ] A recipe: **Send workflow** opens the embedded workflow as a **new tab** and does not replace the one you were working in.
 - [ ] Workflows library: **Open in ComfyUI** opens a saved workflow in a new tab; edit it in ComfyUI, then **Update from ComfyUI** in the library: the file on
       disk changes, the card shows the new node count. Reload the workflow in ComfyUI: it is still linked (no stray data in the saved file).
@@ -158,6 +162,8 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 
 - [ ] Diagnostics page (rail More menu, with Statistics, Assistant and Help): the report loads; Rebuild cache finishes; the support bundle downloads and holds no key, proxy or user folder name.
 - [ ] Settings > Backups: Download now gives a zip; restore it again: settings stay, a pre-restore snapshot appears in the list.
+- [ ] The backup holds the recipes and characters with their pictures. Delete a recipe and a character, restore: both are back with every picture. One made
+      after the backup stays. A backup of an earlier version restores as before. With a large library, look at the size under Settings > Backups first.
 - [ ] Settings > Metadata storage: switch to central on a small test library, run the move, check the mirror folder, move back.
 - [ ] One models folder used by two systems (for example Windows and Linux on one disk), sidecars next to the models: metadata fetched on one
       system shows on the other after a scan, without a new hash run. A fetched sidecar holds file names in `file_path` and `preview_url`, no folder.
@@ -298,6 +304,31 @@ messages made up in the console. Not yet checked: a real delete, scan or metadat
 - [ ] **Sort** button (Illustrious Tags and Anima Prompt only, not on Tag Prompt), both views: the field is rewritten in the order the node sends, following `quality_tags`, `unknown_tags` and `artist_tags`; Anima Prompt adds the `@`. Ctrl+Z brings the old text back. A second press changes nothing.
 - [ ] Tags page of MooBox LM, with a workflow open that has a tag node: **Send to ComfyUI** on a row, on the selection bar and in the tag's details adds the tags to the node; sending the same tags again adds nothing. With several prompt and tag nodes the picker asks which one; without any, the message offers Copy.
 - [ ] Autocomplete: type `(@wlo` and accept: the field holds `(@wlop` without a comma. Type `hatsune miku \(voc` and accept: the whole tag is replaced, not doubled.
+
+## 13. Characters
+
+- [ ] `/lm-ui/characters`, **New character** from nothing, from a pasted prompt and from a recipe. With a tag catalog the tags land under face, body, outfit or
+      left out; a tag can be moved before you create. A recipe brings its negative and LoRAs along.
+- [ ] Add images with the button, by dropping them and by pasting. A wide character sheet shows whole. Set a kind, an outfit, a rating and the cover; an image rated
+      above the blur setting is blurred in the list and on the page.
+- [ ] Edit in two tabs: changes of different fields are both kept; for the same field the page asks what to keep.
+- [ ] **Send tags** with the chosen outfit and **Send LoRAs** to an open workflow, in Nodes 2.0 and the classic view.
+- [ ] **Copy from Preset Stack** adds only the LoRAs that are not in the list yet. **Duplicate** copies the images too.
+- [ ] **Delete** then **Undo**; with trash days set, delete, restart and restore from Recently deleted.
+- [ ] Inside ComfyUI (overlay and sidebar panel): the page fits, and dropping an image adds it to the character and does not load a workflow on the canvas.
+- [ ] **Character** node, in Nodes 2.0 and the classic view: Choose lists the covers, pick one, change the outfit, run with `character` connected to
+      Anima Prompt or Illustrious Tags and to Prompt Encode. The tags stand once in the prompt, the negative tags are in the negative.
+- [ ] Ctrl+Z after an outfit change brings back the outfit and keeps an earlier move of the node. A copy of the node changes on its own.
+- [ ] Edit the character in MooBox LM and reload the workflow: **changed in library** shows and the run is the same until **Refresh**.
+- [ ] `LORA_STACK` into a LoRA loader applies the LoRAs of the character and gives their trigger words.
+- [ ] With `MOOBOX_MANAGER=0` the node says that the saved copy is used, the outfit can be changed and the workflow runs.
+- [ ] **Character Image** with each role, in two outfits, also with `MOOBOX_MANAGER=0`; a role without a picture stops the run with a message that says what to do.
+- [ ] `%character%/%date%` as file name in Save Image puts the picture in a folder with the name of the character, and without a character in the output folder itself.
+- [ ] Right-click a node with pictures of the last run, **Add to character…**: also with several pictures, for ComfyUI's own Save Image, and inside a subgraph. The picture
+      is in the character with its role and outfit; adding it again says that it is already there.
+- [ ] **New character** from an image with a prompt, from one without, and from the details of a LoRA. The picture is added to the new character.
+- [ ] The details of a LoRA list the characters that use it.
+- [ ] **Export** a character and **Import** the file: everything is back under a new name, and the pictures hold no prompt or workflow unless you kept them.
 
 ## Known limits to expect
 

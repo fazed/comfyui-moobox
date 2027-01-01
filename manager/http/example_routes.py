@@ -35,8 +35,8 @@ def too_large(message: str) -> DetailError:
     return DetailError("too_large", message, 413)
 
 
-async def read_upload(request: web.Request, temp_path, temps: list[str]) -> tuple[dict, list[tuple[str, str]]]:
-    """Stream the parts of the import: text fields are read, file parts go to temp files while counted."""
+async def read_upload(request: web.Request, temp_path, temps: list[str], names: tuple[str, ...] = ("model_hash", "model_path")) -> tuple[dict, list[tuple[str, str]]]:
+    """Stream the parts of the import: the text fields in `names` are read, file parts go to temp files while counted."""
     fields: dict[str, str] = {}
     uploads: list[tuple[str, str]] = []
     total = 0
@@ -46,7 +46,7 @@ async def read_upload(request: web.Request, temp_path, temps: list[str]) -> tupl
         if part is None:
             break
         if part.filename is None:
-            if part.name in ("model_hash", "model_path"):
+            if part.name in names:
                 fields[part.name] = (await part.read_chunk(TEXT_PART)).decode("utf-8", "replace")
             continue
         if part.name != "files":

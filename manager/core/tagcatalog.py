@@ -553,6 +553,23 @@ class TagCatalog:
             return {"slots": slots, "total": min(sum(counts.values()), limit or 1 << 31), "limit": limit}
         return await asyncio.to_thread(work)
 
+    async def places(self, names: list[str]) -> dict[str, tuple[str, str | None]] | None:
+        """Category and slot of the tags that are in the catalog, by name; None without a catalog."""
+        def work() -> dict | None:
+            try:
+                connection = self.open()
+            except DetailError:
+                return None
+            try:
+                found = {}
+                for start in range(0, len(names), 500):
+                    page = names[start:start + 500]
+                    found.update((name, (category, slot)) for name, category, slot in connection.execute(f"SELECT name, category, slot FROM tags WHERE name IN ({','.join('?' * len(page))})", page))
+                return found
+            finally:
+                connection.close()
+        return await asyncio.to_thread(work)
+
     async def detail(self, name) -> dict:
         if not isinstance(name, str) or not name:
             raise invalid("name is required.")

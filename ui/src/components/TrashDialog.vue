@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * "Recently deleted" (GET /api/lm/trash): the deleted models and recipes that
- * are still kept, newest first, with Restore, Delete forever and Empty trash.
+ * "Recently deleted" (GET /api/lm/trash): the deleted models, recipes and characters
+ * that are still kept, newest first, with Restore, Delete forever and Empty trash.
  * Mounted by the rail (useTrashDialog). A restore re-reads the current page in
  * place (silent refresh: list, folder tree and counts) so restored models
  * reappear. Delete forever works per batch: rows deleted in the same bulk
@@ -230,11 +230,12 @@ async function emptyTrash(): Promise<void> {
           <div class="min-w-0 flex-1">
             <p class="flex flex-wrap items-center gap-2">
               <span class="min-w-0 truncate text-sm font-bold">{{ label(row) }}</span>
-              <span class="lm-badge">{{ t(row.kind === 'recipe' ? 'trash.kind.recipe' : 'trash.kind.model') }}</span>
+              <span class="lm-badge">{{ t(`trash.kind.${row.kind}`) }}</span>
             </p>
-            <p class="lm-mono text-xs text-muted wrap-anywhere">{{ row.file_name }}</p>
+            <!-- The file of a character is named after its id and lies in one folder: neither says anything here. -->
+            <p v-if="row.kind !== 'character'" class="lm-mono text-xs text-muted wrap-anywhere">{{ row.file_name }}</p>
             <p class="text-xs text-muted">
-              {{ [row.base_model, row.folder || t('trash.rootFolder'), formatBytes(row.size), deletedAgoText(row.deleted_at, now), expiresInText(row.expires_at, now)].filter(Boolean).join(' · ') }}
+              {{ [row.base_model, row.folder || (row.kind === 'character' ? '' : t('trash.rootFolder')), formatBytes(row.size), deletedAgoText(row.deleted_at, now), expiresInText(row.expires_at, now)].filter(Boolean).join(' · ') }}
             </p>
             <p v-if="!row.restorable" :id="`trash-why-${index}`" class="text-xs text-warning">{{ t('trash.notRestorable') }}</p>
           </div>

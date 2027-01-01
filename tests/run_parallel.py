@@ -42,7 +42,8 @@ SHARED = {
 SHARED_FOLDERS = ("tests/manager/", "ui/scripts/")
 # Pack files outside manager/ that are not shared, and the test modules that load them.
 ROOT_MODULES = {"agent_nodes.py": ["test_agent_nodes"], "compare.py": ["test_nodes", "test_readme_sync", "test_agent_nodes"],
-                "save_image.py": ["test_save_image", "test_readme_sync", "test_agent_nodes"], "image_metadata.py": ["test_save_image", "test_routes"],
+                "save_image.py": ["test_save_image", "test_character_image", "test_readme_sync", "test_agent_nodes"],
+                "image_metadata.py": ["test_save_image", "test_routes", "test_character_node", "test_character_image"],
                 "jobs.py": ["test_jobs"], "routes.py": ["test_routes"], "schedulers.py": ["test_schedulers"],
                 "anima_connector.py": ["test_anima_expanded"], "anima_expanded.py": ["test_anima_expanded", "test_loaders"], "scripts/update_readme.py": ["test_readme_sync"]}
 # Files outside tests/ that Python tests read, and the test or support module that reads them.

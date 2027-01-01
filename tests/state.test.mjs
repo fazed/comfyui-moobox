@@ -61,6 +61,7 @@ test('recipes keep their LoRAs with strength and status and add only the ones in
       { file_name: 'ink', modelName: 'Ink Style', strength: 0.6, inLibrary: true },
       { file_name: 'gone', strength: '0.4', isDeleted: true },
       { file_name: 'remote', weight: 0.8, inLibrary: false },
+      { file_name: 'twin', strength: 1, inLibrary: false, possiblePath: '/loras/twin.safetensors' },
       { file_name: 'skipped', exclude: true },
       { name: 'legacy' },
     ] },
@@ -71,9 +72,10 @@ test('recipes keep their LoRAs with strength and status and add only the ones in
     { name: 'ink', title: 'Ink Style', strength: 0.6, status: 'ready' },
     { name: 'gone', title: 'gone', strength: 0.4, status: 'deleted' },
     { name: 'remote', title: 'remote', strength: 0.8, status: 'missing' },
+    { name: 'twin', title: 'twin', strength: 1, status: 'same name only' },
     { name: 'legacy', title: 'legacy', strength: 1, status: 'ready' },
   ]);
-  assert.deepEqual([recipe.id, recipe.title, recipe.preview, recipe.level, recipeMeta(recipe)], ['7', 'Ink portrait', '/api/lm/recipes/7.webp', 8, '4 LoRAs · SDXL 1.0']);
+  assert.deepEqual([recipe.id, recipe.title, recipe.preview, recipe.level, recipeMeta(recipe)], ['7', 'Ink portrait', '/api/lm/recipes/7.webp', 8, '5 LoRAs · SDXL 1.0']);
   assert.deepEqual(recipeEntries(recipe), [
     { name: 'ink', strength: 0.6, clipStrength: 0.6, linked: true, active: true, words: [] },
     { name: 'legacy', strength: 1, clipStrength: 1, linked: true, active: true, words: [] },

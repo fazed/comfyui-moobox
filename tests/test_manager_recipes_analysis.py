@@ -310,6 +310,30 @@ class Save(RecipeCase):
         self.assertEqual([entry["inLibrary"] for entry in detail["loras"]], [True, True, False])
         self.assertTrue(detail["checkpoint"]["inLibrary"])
 
+    async def test_an_import_before_the_hashes_are_computed_keeps_the_hashes_of_the_image(self):
+        self.sync.transport = Scripted({"civitai": [], "offline": True})
+
+        def work(change):
+            connection = self.recipes.library.database.connect()
+            try:
+                result = change(connection)
+                connection.commit()
+                return result
+            finally:
+                connection.close()
+        known = work(lambda c: [tuple(row) for row in c.execute("SELECT sha256, hash_status, autov3, civ_id, id FROM models")])
+        work(lambda c: c.execute("UPDATE models SET sha256 = '', hash_status = 'pending', autov3 = '', civ_id = NULL"))
+        response, analysis = await self.call("POST", "/api/lm/recipes/analyze-local-image", json={"path": str(IMAGES / "a1111_text.png").replace("\\", "/")})
+        self.assertEqual(response.status, 200, analysis)
+        self.assertEqual([entry["inLibrary"] for entry in analysis["loras"]], [True, True, False])  # found by file name
+        response, saved = await self.call("POST", "/api/lm/recipes/save", data=self.form([{"image_base64": {"file": "a1111_text.png"}}, {"name_text": "Early"}, {"tags": []}, {"metadata": analysis}]))
+        self.assertEqual(response.status, 200, saved)
+        work(lambda c: c.executemany("UPDATE models SET sha256 = ?, hash_status = ?, autov3 = ?, civ_id = ? WHERE id = ?", known))
+        response, detail = await self.get(f"recipe/{saved['recipe_id']}")
+        self.assertEqual([(entry["hash"], entry["inLibrary"]) for entry in detail["loras"]], [("a1a1a1a1a1a1", True), ("", False), ("0123456789ab", False)])  # the image names no hash for the second
+        self.assertEqual([entry["possiblePath"] for entry in detail["loras"]], [None, f"{self.L}/styles/detail_tweaker.safetensors", None])
+        self.assertTrue(detail["checkpoint"]["inLibrary"])
+
     async def test_no_root_save(self):
         await self.call("POST", "/api/lm/settings", json={"recipes_path": ""})
 

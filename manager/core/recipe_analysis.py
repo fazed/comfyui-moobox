@@ -17,6 +17,7 @@ from PIL import Image, ImageOps
 
 from . import genmeta, netfetch
 from .detail import DetailService
+from .genmeta import SOURCE_ORDER
 from .library import normalise_path, path_key
 from .previews import PREVIEW_WIDTH, WEBP_QUALITY, sniff
 from .provider import INTERACTIVE, ProviderError
@@ -30,7 +31,6 @@ MAX_LOOKUPS = 20
 SLOTS = 4
 NO_METADATA = "No metadata found in this image"
 UNSUPPORTED = "Use a JPEG, PNG or WebP image."
-SOURCE_ORDER = ("recipe", "a1111", "civitai", "comfyui")
 DIAGNOSTIC_NAMES = {"a1111": "parameters", "comfyui": "prompt"}
 BASE64_LIMIT = 28_000_000
 CIVITAI_PAGE = re.compile(r"^/images/(\d+)(?:[/?#].*)?$")
@@ -314,7 +314,7 @@ class RecipeAnalysis:
         name = ref["name"]
         entry = {"name": (row["model_name"] if row else None) or model.get("name") or genmeta.stem(name) if (row or model or name) else "", "version": (row["version_name"] if row and row["version_name"] else None) or civ.get("name") or ref["version_name"] or "",
                  "file_name": row["stem"] if row else genmeta.stem(name) if name else (genmeta.stem((files[0].get("name") or "")) if files else ""),
-                 "hash": (row["sha256"] if row else civ_sha or ref["hash"]) or "", "weight": ref["strength"] if ref["strength"] is not None else 1.0,
+                 "hash": (row["sha256"] if row else civ_sha) or ref["hash"] or "", "weight": ref["strength"] if ref["strength"] is not None else 1.0,
                  "id": (row["civ_id"] if row and row["civ_id"] else None) or civ.get("id") or ref["version_id"] or None, "modelId": (row["civ_model_id"] if row and row["civ_model_id"] else None) or civ.get("modelId"),
                  "existsLocally": row is not None, "inLibrary": row is not None, "localPath": row["file_path"] if row else None,
                  "thumbnailUrl": self.preview_of(row) if row else image, "baseModel": (row["base_model"] if row and row["base_model"] else civ.get("baseModel")) or "",

@@ -12,6 +12,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useLocalStorage, useTimeoutFn } from '@vueuse/core'
 import { useRouter } from 'vue-router'
 import AppIcon from './AppIcon.vue'
+import CharacterCreateDialog from './CharacterCreateDialog.vue'
 import ExampleImagesDialog from './ExampleImagesDialog.vue'
 import ExampleLightbox from './ExampleLightbox.vue'
 import GenerationDetails from './GenerationDetails.vue'
@@ -21,9 +22,11 @@ import { civitaiModelItems, enrichMenuItem, NO_FILE_ACTIONS } from '@/utils/menu
 import { wildcardWarning } from '@/utils/wildcards'
 import WildcardEditor from './WildcardEditor.vue'
 import WildcardKeysPanel from './WildcardKeysPanel.vue'
+import ModelCharacters from './ModelCharacters.vue'
 import StateBlock from './StateBlock.vue'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
+import type { Character } from '@/api/characters'
 import { downloadsApi, updatesApi, type ModelApi } from '@/api/endpoints'
 import { recipesApi } from '@/api/recipes'
 import type { ModelItem, ModelMetadata, ModelUpdateRecord, ModelVersionInfo, RecipeItem, VersionLocalFile } from '@/api/types'
@@ -170,6 +173,7 @@ const sending = ref(false)
 const SEND_MODES = ['append', 'replace'] as const
 const sendMode = ref<SendMode>('append')
 const closeButton = ref<HTMLButtonElement | null>(null)
+const moreButton = ref<HTMLButtonElement | null>(null)
 const scroller = ref<HTMLElement | null>(null)
 const notesField = ref<HTMLTextAreaElement | null>(null)
 const prevButton = ref<HTMLButtonElement | null>(null)
@@ -180,6 +184,9 @@ let lastNavigateAt = -Infinity
 const ANNOUNCE_WINDOW_MS = 5000
 // "More actions" menu (the same model actions as the card menu, plus the external links).
 const menu = ref<{ x: number; y: number; opener: HTMLElement } | null>(null)
+
+const creatingCharacter = ref(false)
+const characters = ref<InstanceType<typeof ModelCharacters> | null>(null)
 
 const metadata = ref<ModelMetadata | null>(null)
 const metaLoading = ref(false)
@@ -236,6 +243,7 @@ function classificationChip(id: number): { label: string; strong: boolean } | nu
 const menuItems = computed<ActionMenuItem[]>(() => {
   const links: ActionMenuItem[] = []
   if (civitaiUrl.value) links.push({ action: 'civitai', label: t('detail.civitai'), icon: 'external', href: civitaiUrl.value })
+  if (isLora.value) links.push({ action: 'character', label: t('characters.create.fromLora'), icon: 'user', disabled: props.item.available === false })
   return [...links, ...civitaiModelItems(props.item), ...(props.workflow || props.wildcard ? [] : [enrichMenuItem(props.item)]), ...MODEL_ITEMS.filter((entry) => !(props.workflow || props.wildcard) || !NO_FILE_ACTIONS.has(entry.action)).map((entry, index) => ({ ...entry, label: t(entry.label), divider: index === 0 }))]
 })
 const tipEntries = computed(() => usageTipEntries(props.item.usage_tips))
@@ -469,7 +477,7 @@ watch(
  */
 async function refresh(): Promise<void> {
   if (metaLoading.value && !metadata.value) return
-  await Promise.all([loadMetadata(true), versionsLoaded.value && !versionsLoading.value ? loadVersions(true) : undefined])
+  await Promise.all([loadMetadata(true), versionsLoaded.value && !versionsLoading.value ? loadVersions(true) : undefined, characters.value?.reload()])
 }
 
 /** After a version file was deleted or restored elsewhere: re-read the versions (quietly when shown). */
@@ -805,6 +813,17 @@ function closeMenu(reason: 'escape' | 'outside' | 'select'): void {
   if (reason === 'escape') opener?.focus()
 }
 
+function onMenuSelect(action: string): void {
+  if (action === 'character') creatingCharacter.value = true
+  else emit('action', action as ModelAction)
+}
+
+async function closeCharacterDialog(): Promise<void> {
+  creatingCharacter.value = false
+  await nextTick()
+  moreButton.value?.focus()
+}
+
 function openLightbox(index: number, event: Event): void {
   lightboxOpener = event.currentTarget as HTMLElement | null
   lightboxIndex.value = index
@@ -904,6 +923,17 @@ async function filterTag(tag: string): Promise<void> {
 
 async function openRecipe(id: string): Promise<void> {
   if (await confirmLeave()) void router.push({ path: '/recipes', query: { open: id } })
+}
+
+async function openCharacter(id: string): Promise<boolean> {
+  const leave = await confirmLeave()
+  if (leave) void router.push({ path: '/characters', query: { open: id } })
+  return leave
+}
+
+async function onCharacterCreated(character: Character): Promise<void> {
+  creatingCharacter.value = false
+  if (!(await openCharacter(character.id))) void characters.value?.reload()
 }
 
 // --- Sheet events -------------------------------------------------------------------
@@ -1151,6 +1181,7 @@ loadTabData(tab.value)
                 <AppIcon name="star" :filled="!!item.favorite" />
               </button>
               <button
+                ref="moreButton"
                 type="button"
                 class="lm-btn lm-btn--ghost lm-btn--icon text-muted hover:text-fg"
                 :class="touchIcon"
@@ -1553,6 +1584,8 @@ loadTabData(tab.value)
               </form>
             </section>
 
+            <ModelCharacters v-if="isLora && item.available !== false" ref="characters" :file-path="item.file_path" @open="openCharacter" />
+
             <section>
               <h3 :class="blockTitleClass">
                 <label for="drawer-notes">{{ t('detail.notes') }}</label>
@@ -1878,9 +1911,11 @@ loadTabData(tab.value)
     :y="menu.y"
     :label="t('actions.menu', { name: displayName })"
     :items="menuItems"
-    @select="emit('action', $event as ModelAction)"
+    @select="onMenuSelect"
     @close="closeMenu"
   />
+
+  <CharacterCreateDialog v-if="creatingCharacter" :lora="item" @close="closeCharacterDialog" @created="onCharacterCreated" />
 
   <ExampleImagesDialog v-if="examplesOpen" :name="displayName" :ex="examples" @close="examplesOpen = false" />
 

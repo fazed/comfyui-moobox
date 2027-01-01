@@ -205,7 +205,8 @@ overview and the table of inputs and outputs.
   KSamplerAdvanced, SamplerCustom, SamplerCustomAdvanced, an enabled Img2Img Pass or Upscale Refine with `refine` on; the highest denoise wins, so hires and
   detailer passes do not replace it), the prompt texts, clip skip, the LoRA loaders (core, MooBox,
   other common loader and stacker nodes, rgthree Power Lora Loader, `<lora:name:weight>` tags in the prompt) and the
-  checkpoint or diffusion model. Fields it cannot work out are left out; connect the optional
+  checkpoint or diffusion model. LoRAs of a Load LoRA Stack or Character node count through the loader that gets their `LORA_STACK`, with
+  the trigger words and the **family** choice of that run. Fields it cannot work out are left out; connect the optional
   `positive`, `negative`, `loras` or `checkpoint` inputs to set those yourself. Seed, steps, CFG,
   sampler and scheduler always come from the sampler in the graph. It writes:
   - A1111 `parameters` with `Hashes` and `Civitai resources` (`save_with_metadata`, `add_loras_to_prompt`, `additional_data`);
@@ -216,7 +217,8 @@ overview and the table of inputs and outputs.
   Hashes come from a `<model>.sha256` file, the `<model>.metadata.json` sidecar, or are computed
   once and kept in `user/moobox/model_hashes.json`; Civitai ids only from the local
   `.metadata.json` or `.civitai.info`. Nothing is downloaded and model folders are never written.
-  `filename_prefix` takes subfolders and the tokens listed in its tooltip; `counter` off with
+  `filename_prefix` takes subfolders and the tokens listed in its tooltip (`%character%` is the name of the Character node behind the image, so
+  `%character%/%date%` sorts pictures by character; without a character that folder is left out); `counter` off with
   `overwrite` off adds `_0001` instead of replacing a file. Switch `save` off to preview in the
   temp folder with the same metadata; the **Save** button then saves the images of the last run,
   named and with the sidecars (`caption_txt`, `save_workflow_as_json`) as a normal save of that run.
@@ -249,6 +251,34 @@ it or at line edges; tags, order and line breaks are untouched); switch this off
 setting *Tidy extra spaces*. The Tag Prompt field already formats itself.
 The tag list is loaded the first time you type in such a field, not on page load.
 
+- **Character (MooBox)**: puts a character of MooBox LM in the workflow. **Choose** lists the characters with their cover and
+  copies the picked one into the node: its tags, outfits, description, negative tags and LoRAs, never the images themselves. The node runs from that
+  copy, so an old workflow gives the same result after you edited the character, and it also works with `MOOBOX_MANAGER=0`.
+  **Outfit** changes the outfit at any time, also without the manager; *No outfit* leaves it out. **changed in library**,
+  **not in library** and **missing** mean the same as on Load LoRA Stack. **Refresh from MooBox LM** takes over the changes and keeps your
+  outfit; when that outfit is gone the default one is chosen and the node says so. **Edit** opens the character in MooBox LM.
+  A cover rated above your blur setting is blurred.
+  Outputs: `character` (all texts in one wire, for the nodes below), `LORA_STACK`, `tags` (face, body and outfit), `face_tags` (face and
+  hair only, for a face detailer), `description` and `negative`. The text outputs are for other nodes. The node loads no LoRA itself: connect
+  `LORA_STACK` to the `lora_stack` input of a LoRA loader, which also gives the trigger words. A connected `lora_stack` comes first and is passed on.
+  Connect `character` to the prompt node **and** to Prompt Encode: the prompt node adds the tags and the description, Prompt Encode adds only the
+  negative tags, so nothing is added twice.
+  | Node with a `character` input | What it takes |
+  | --- | --- |
+  | Illustrious Tags | the tags, sorted with the rest |
+  | Anima Prompt | the tags, and the description in front of `natural_text` |
+  | Tag + Text Prompt | the tags, and the description in front of `natural_text` |
+  | Prompt Encode | the negative tags that `negative_text` does not hold yet, after it, with `negative_mode` *text* |
+
+  The tags of the character go before those of the node. A tag that is already there is left out further on, also when it is
+  written with underscores or another weight: with `(long hair:1.2)` in the character, `long_hair` in the node is dropped. With `sort` on, the
+  result is then sorted as usual. The `tags` output of Anima Prompt holds the character too.
+- **Character Image (MooBox)**: gives a picture of the character as `IMAGE`, for a reference, IP-Adapter, ControlNet or edit node. Connect `character`
+  and choose the **role**: sheet, face, full body or other. It takes the first picture of that role in the outfit chosen in the Character
+  node, else the first one of that role without an outfit. Without such a picture the run stops and says which one is missing. The picture comes from the
+  library on this computer, also with `MOOBOX_MANAGER=0`; it is not in the workflow, so someone else who opens the workflow needs the character too.
+- **Add to character…** in the right-click menu of a node that shows pictures (Save Image, Preview Image and the like, of MooBox and of ComfyUI)
+  puts a picture of the last run in the character you pick, with a role and an outfit. The original file is added, with the prompt and workflow in it.
 - **Tag Prompt (MooBox)**: type in the input field at the top, pick a suggestion
   (or press Enter for your own text) and the tag is added. The text field below stays
   freely editable and formats itself when you leave it: comma + space, no double spaces,

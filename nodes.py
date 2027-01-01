@@ -6,6 +6,7 @@ import os
 import random
 import struct
 
+import numpy as np
 import torch
 
 import comfy.model_base
@@ -17,10 +18,13 @@ import folder_paths
 from comfy.cldm.control_types import UNION_CONTROLNET_TYPES
 import nodes
 from comfy_api.latest import io
+from PIL import Image, ImageOps
 
 from .loaders import anima_expanded
-from .logic import ANIMA_SIZES, ILLUSTRIOUS_RESOLUTIONS, SD_FAMILY, anima_lora_blocks, anima_lora_fit, anima_lora_size, anima_to_illustrious, chain_stack, filter_words, format_tags, header_words, join_prompt, lora_family, lora_stack_entries, lora_tag, merge_words, order_anima, order_illustrious, read_categories, krea2_shift, read_state, remap_anima_lora, resolve_lora_name, sidecar_words, split_sigmas, stack_rows, stack_words
+from .logic import ANIMA_SIZES, ILLUSTRIOUS_RESOLUTIONS, anima_lora_blocks, anima_lora_fit, anima_lora_size, anima_to_illustrious, chain_stack, chosen_words, family_entries, family_match, filter_words, format_tags, header_words, join_prompt, krea2_shift, loader_words, lora_family, lora_stack_entries, lora_tag, order_anima, order_illustrious, read_categories, read_state, remap_anima_lora, resolve_lora_name, sidecar_words, split_sigmas, stack_rows
 from .manager import active_wildcards, sidecar_of, wildcards_revision
+from .manager.core.characterfiles import ROLES, image_file
+from .manager.core.charactertext import added_negative, chosen_image, chosen_text, joined_tags, saved_character, sentences
 from .manager.core.expand import expand
 
 TAGS_FILE = os.path.join(folder_paths.get_user_directory(), "moobox", "tags.csv")
@@ -97,16 +101,8 @@ def file_fit(name: str, model_blocks: int | None, auto_remap: bool = True) -> di
 
 
 def in_family(name: str, family: str) -> bool:
-    """Whether the family filter of a loader lists this file. SDXL has always listed the older Stable Diffusion LoRAs too, and saved workflows rely on it."""
-    found = file_family(name)
-    return found == family or (family == "SDXL" and found == SD_FAMILY)
-
-
-def family_rows(lora_stack, family: str):
-    """The rows of an incoming LORA_STACK a loader of this family applies: with a family chosen, those of that family and files of no known family."""
-    if family == "Any":
-        return lora_stack
-    return [row for row in lora_stack or [] if in_family(row[0], family) or file_family(row[0]) == "Unknown"]
+    """Whether the family filter of a loader lists this file."""
+    return family_match(file_family(name), family)
 
 
 def loader_entries(loras: str) -> list[dict]:
@@ -151,6 +147,12 @@ def missing_loras(entries: list[dict]) -> str | bool:
             except ValueError as error:
                 problems.append(str(error))
     return "; ".join(problems) or True
+
+
+def found_entries(entries: list[dict]) -> list[dict]:
+    """The active entries under the names of the files found for them, for LORA_STACK."""
+    files = folder_paths.get_filename_list("loras")
+    return [{**entry, "name": resolve_lora_name(entry["name"], files)} for entry in entries if entry.get("active", True)]
 
 
 def anima_blocks(model) -> int | None:
@@ -226,9 +228,9 @@ class MooBoxLoraLoader(io.ComfyNode):
 
     @classmethod
     def execute(cls, model, loras, clip=None, family="Any", lora_stack=None, auto_remap=True):
-        stacked = lora_stack_entries(family_rows(lora_stack, family))
+        stacked = family_entries(lora_stack_entries(lora_stack), family, file_family)
         model, clip, loaded, words, report = load_loras(model, clip, stacked + loader_entries(loras), auto_remap)
-        message = merge_words([stack_words(entry, found) if index < len(stacked) else found for index, (entry, found) in enumerate(words)])
+        message = loader_words(words[:len(stacked)], words[len(stacked):])
         return io.NodeOutput(model, clip, message, loaded, ui={"trigger_words": [message], "anima": [report]})
 
 
@@ -258,13 +260,12 @@ class MooBoxLoraTriggers(io.ComfyNode):
 
     @classmethod
     def execute(cls, model, loras, clip=None, family="Any", default_active=False, lora_stack=None, auto_remap=True):
-        stacked = lora_stack_entries(family_rows(lora_stack, family))
+        stacked = family_entries(lora_stack_entries(lora_stack), family, file_family)
         model, clip, loaded, words, report = load_loras(model, clip, stacked + loader_entries(loras), auto_remap)
-        # LoRAs of the incoming stack use the stack's selection, where groups it does not know start on.
-        parts = [filter_words(merge_words([found]), entry.get("selection") or {"groups": []}, default_active or index < len(stacked)) for index, (entry, found) in enumerate(words)]
+        message = chosen_words(words[:len(stacked)], words[len(stacked):], default_active)
         # The editor stores words read from the file on entries that came without any, so their pills show up.
         read = [[entry["name"], found] for entry, found in words[len(stacked):] if found and not entry.get("words")]
-        return io.NodeOutput(model, clip, ", ".join(part for part in parts if part), loaded, ui={"file_words": read, "anima": [report]})
+        return io.NodeOutput(model, clip, message, loaded, ui={"file_words": read, "anima": [report]})
 
 
 EMPTY_STACK = '{"id":"","name":"","revision":0,"loras":[]}'
@@ -295,10 +296,9 @@ class MooBoxLoraStackLoader(io.ComfyNode):
 
     @classmethod
     def execute(cls, stack, model=None, clip=None, lora_stack=None, auto_remap=True):
-        files = folder_paths.get_filename_list("loras")
-        entries = [{**entry, "name": resolve_lora_name(entry["name"], files)} for entry in snapshot_entries(stack) if entry.get("active", True)]
+        entries = found_entries(snapshot_entries(stack))
         model, clip, loaded, words, report = load_loras(model, clip, entries, auto_remap)
-        return io.NodeOutput(model, clip, chain_stack(lora_stack, stack_rows(entries)), merge_words([stack_words(entry, found) for entry, found in words]), loaded, ui={"anima": [report]})
+        return io.NodeOutput(model, clip, chain_stack(lora_stack, stack_rows(entries)), loader_words(words, []), loaded, ui={"anima": [report]})
 
 
 class MooBoxTriggerWords(io.ComfyNode):
@@ -321,6 +321,78 @@ class MooBoxTriggerWords(io.ComfyNode):
         state = read_state(selection)
         source = state.get("source", "") if trigger_words is None else trigger_words
         return io.NodeOutput(filter_words(source, state, default_active), ui={"source": [source]})
+
+
+EMPTY_CHARACTER = '{"id":"","name":"","revision":0,"outfit":"","cover":null,"face":"","body":"","description":"","negative":"","outfits":[],"loras":[],"images":[]}'
+
+
+class MooBoxCharacter(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        lora_stack = io.Custom("LORA_STACK")
+        return io.Schema(
+            node_id="MooBoxCharacter",
+            display_name="Character (MooBox)",
+            category="MooBox/Prompt",
+            description="Gives the tags, description, negative tags and LoRAs of a character of MooBox LM in the chosen outfit, from the copy saved in the workflow.",
+            inputs=[
+                io.String.Input("character_data", default=EMPTY_CHARACTER, socketless=True, extra_dict={"widgetType": "MOOBOX_CHARACTER_DATA"}),
+                lora_stack.Input("lora_stack", optional=True, tooltip="LoRAs of earlier stack nodes; passed on first in LORA_STACK."),
+            ],
+            outputs=[
+                io.Custom("MOOBOX_CHARACTER").Output("character", tooltip="The texts of the character in one wire, for the MooBox prompt nodes and Prompt Encode."),
+                lora_stack.Output("LORA_STACK", tooltip="The LoRAs of the character, for the lora_stack input of a LoRA loader. This node loads nothing itself."),
+                io.String.Output("tags", tooltip="Face, body and outfit."),
+                io.String.Output("face_tags", tooltip="Face and hair only, for a face detailer."),
+                io.String.Output("description", tooltip="The sentences about the character and the outfit."),
+                io.String.Output("negative", tooltip="The negative tags."),
+            ],
+        )
+
+    @classmethod
+    def validate_inputs(cls, character_data):
+        return missing_loras(saved_character(character_data)["loras"])
+
+    @classmethod
+    def execute(cls, character_data, lora_stack=None):
+        saved = saved_character(character_data)
+        character = chosen_text(saved)
+        return io.NodeOutput(character, chain_stack(lora_stack, stack_rows(found_entries(saved["loras"]))), character["tags"], character["face_tags"], character["description"], character["negative"])
+
+
+class MooBoxCharacterImage(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="MooBoxCharacterImage",
+            display_name="Character Image (MooBox)",
+            category="MooBox/Prompt",
+            description="Loads a reference image of a character from MooBox LM, in the outfit chosen in the Character node.",
+            inputs=[
+                io.Custom("MOOBOX_CHARACTER").Input("character", tooltip="A character of the Character node."),
+                io.Combo.Input("role", options=[role.replace("_", " ") for role in ROLES], default=ROLES[0],
+                               tooltip="Which image to load: the first one with this role in the chosen outfit, else the first one with this role that has no outfit."),
+            ],
+            outputs=[io.Image.Output("image")],
+        )
+
+    @classmethod
+    def execute(cls, character, role):
+        name = character["name"] or "The character"
+        found = chosen_image(character, role.replace(" ", "_"))
+        if found is None:
+            outfit = f" for the outfit {character['outfit_name'] or character['outfit']}, nor one without an outfit" if character["outfit"] else ""
+            raise ValueError(f"{name} has no image with the role '{role}'{outfit}. Add one on the Characters page of MooBox LM and press Refresh in the Character node.")
+        path = image_file(os.path.join(folder_paths.get_user_directory(), "moobox"), character["id"], found["id"])
+        if path is None:
+            raise ValueError(f"The image of {name} with the role '{role}' is not in the library of this system.")
+        with Image.open(path) as image:
+            pixels = np.array(ImageOps.exif_transpose(image).convert("RGB"))
+        return io.NodeOutput(torch.from_numpy(pixels.astype(np.float32) / 255.0)[None])
+
+
+CHARACTER_TAGS_TOOLTIP = "A character of the Character node. Its tags go before those of this node, and a tag that repeats an earlier one is left out, whatever its weight."
+CHARACTER_TEXT_TOOLTIP = CHARACTER_TAGS_TOOLTIP + " Its description goes before natural_text."
 
 
 class MooBoxTagPrompt(io.ComfyNode):
@@ -350,12 +422,15 @@ class MooBoxTagTextPrompt(io.ComfyNode):
                 io.String.Input("tags", default="", extra_dict={"widgetType": "MOOBOX_TAGS"}),
                 io.String.Input("natural_text", default="", multiline=True, extra_dict={"widgetType": "MOOBOX_TEXT"}),
                 io.Combo.Input("order", options=["tags first", "text first"]),
+                io.Custom("MOOBOX_CHARACTER").Input("character", optional=True, tooltip=CHARACTER_TEXT_TOOLTIP),
             ],
             outputs=[io.String.Output("prompt"), io.String.Output("tags"), io.String.Output("natural_language")],
         )
 
     @classmethod
-    def execute(cls, tags, natural_text, order):
+    def execute(cls, tags, natural_text, order, character=None):
+        if character:
+            tags, natural_text = joined_tags(character["tags"], tags), sentences(character["description"], natural_text)
         parts = (format_tags(tags), natural_text.strip())
         return io.NodeOutput(join_prompt(*(parts if order == "tags first" else parts[::-1])), *parts)
 
@@ -438,13 +513,15 @@ class MooBoxIllustriousTags(io.ComfyNode):
                 io.Combo.Input("unknown_tags", options=["end", "after series"], optional=True, tooltip="Where tags missing from the tag list go, such as LoRA trigger words: after the meta tags, or before the artist, where a model weighs them more."),
                 io.Combo.Input("artist_tags", options=["before general", "after general"], optional=True, tooltip="NoobAI was trained with the artist before the general tags, Illustrious with the artist after them."),
                 io.Boolean.Input("sort", default=True, optional=True, tooltip="Off: the tags keep the order you wrote them in; doubles are still removed."),
+                io.Custom("MOOBOX_CHARACTER").Input("character", optional=True, tooltip=CHARACTER_TAGS_TOOLTIP),
             ],
             outputs=[io.String.Output("tags")],
         )
 
     @classmethod
-    def execute(cls, tags, quality_tags, trigger_words=None, unknown_tags="end", artist_tags="before general", sort=True):
-        text = join_prompt(tags, trigger_words or "")
+    def execute(cls, tags, quality_tags, trigger_words=None, unknown_tags="end", artist_tags="before general", sort=True, character=None):
+        words = trigger_words or ""
+        text = joined_tags(character["tags"], tags, words) if character else join_prompt(tags, words)
         if not sort:
             return io.NodeOutput(format_tags(text))
         return io.NodeOutput(order_illustrious(text, tag_categories(), quality_tags == "front", unknown_tags == "after series", artist_tags == "after general"))
@@ -463,14 +540,19 @@ class MooBoxAnimaPrompt(io.ComfyNode):
                 io.String.Input("trigger_words", optional=True, force_input=True),
                 io.Combo.Input("unknown_tags", options=["end", "after series"], optional=True, advanced=True, tooltip="Where tags missing from the tag list go, such as LoRA trigger words: last, or before the artist, where a model weighs them more."),
                 io.Boolean.Input("sort", default=True, optional=True, advanced=True, tooltip="The order of the Anima model card: quality, score, meta, year and rating, then count, character, series, artist, general. Off: the tags keep the order you wrote them in. Artists of the tag list are written as @name either way; Anima barely follows an artist without the @."),
+                io.Custom("MOOBOX_CHARACTER").Input("character", optional=True, tooltip=CHARACTER_TEXT_TOOLTIP),
             ],
             outputs=[io.String.Output("prompt"), io.String.Output("tags", tooltip="The tags of this node as they are in the prompt, without trigger_words and natural_text.")],
         )
 
     @classmethod
-    def execute(cls, natural_text="", tags="", trigger_words=None, unknown_tags="end", sort=True):
+    def execute(cls, natural_text="", tags="", trigger_words=None, unknown_tags="end", sort=True, character=None):
         categories = tag_categories()
-        ordered = order_anima(join_prompt(tags, trigger_words or ""), categories, unknown_tags == "after series", sort)
+        words = trigger_words or ""
+        text = join_prompt(tags, words)
+        if character:
+            text, tags, natural_text = joined_tags(character["tags"], tags, words), joined_tags(character["tags"], tags), sentences(character["description"], natural_text)
+        ordered = order_anima(text, categories, unknown_tags == "after series", sort)
         return io.NodeOutput(join_prompt(ordered, natural_text), order_anima(tags, categories, unknown_tags == "after series", sort))
 
 
@@ -522,12 +604,13 @@ class MooBoxPromptEncode(io.ComfyNode):
                 io.String.Input("trigger_words", optional=True, force_input=True),
                 io.Combo.Input("negative_mode", options=["text", "zero out"], tooltip="text: encode negative_text, for SDXL, Anima and MOSS. zero out: zero the positive conditioning, for models without a negative prompt such as Krea 2."),
                 io.String.Input("negative_text", default="", multiline=True, extra_dict={"widgetType": "MOOBOX_TEXT"}, tooltip="Only used when negative_mode is text."),
+                io.Custom("MOOBOX_CHARACTER").Input("character", optional=True, tooltip="A character of the Character node. Only its negative tags are used, when negative_mode is text: those that negative_text does not hold yet go after it. Connect the character to the prompt node too for its tags and description."),
             ],
             outputs=[io.Conditioning.Output("positive"), io.Conditioning.Output("negative"), io.String.Output("prompt")],
         )
 
     @classmethod
-    def execute(cls, clip, text, negative_mode, negative_text, trigger_words=None):
+    def execute(cls, clip, text, negative_mode, negative_text, trigger_words=None, character=None):
         prompt = join_prompt(text, trigger_words or "")
         expanded = anima_expanded is not None and anima_expanded.is_expanded_clip(clip)
         positive = anima_expanded.encode_expanded(clip, prompt) if expanded else nodes.CLIPTextEncode().encode(clip, prompt)[0]
@@ -535,7 +618,7 @@ class MooBoxPromptEncode(io.ComfyNode):
             # ConditioningZeroOut keeps what it does not know, so the Qwen3.5 part has to go first.
             negative = nodes.ConditioningZeroOut().zero_out(anima_expanded.native_conditioning(positive) if expanded else positive)[0]
         else:
-            negative = nodes.CLIPTextEncode().encode(clip, negative_text)[0]
+            negative = nodes.CLIPTextEncode().encode(clip, added_negative(negative_text, character["negative"]) if character else negative_text)[0]
         if expanded and _free_encoders:
             anima_expanded.release(clip)
         return io.NodeOutput(positive, negative, prompt)

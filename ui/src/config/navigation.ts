@@ -30,11 +30,12 @@ export function enabledFeatureTabs(settings: SettingsMap | null): NavTab[] {
 }
 
 /**
- * Pages under the libraries in the rail (Preset Stacks right after Recipes, then the Tag Explorer, Updates and Downloads carry live badges).
+ * Pages under the libraries in the rail (Preset Stacks right after Recipes, then Characters, the Tag Explorer, Updates and Downloads carry live badges).
  * On phones they sit in the More sheet.
  */
 export const RAIL_PAGES: NavTab[] = [
   { to: '/stacks', label: 'nav.stacks', icon: 'stack' },
+  { to: '/characters', label: 'nav.characters', icon: 'user' },
   { to: '/tags', label: 'nav.tags', icon: 'tag' },
   { to: '/updates', label: 'topbar.updates', icon: 'update' },
   { to: '/downloads', label: 'nav.downloads', icon: 'download' },

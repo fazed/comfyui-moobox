@@ -582,6 +582,29 @@ def lora_stack_entries(lora_stack) -> list[dict]:
     return [{"name": name, "strength": strength, "clipStrength": clip_strength, "selection": selection} for name, strength, clip_strength, selection in lora_stack or []]
 
 
+def family_match(found: str, family: str) -> bool:
+    """Whether a loader of `family` takes a file of the family `found`. SDXL has always taken the older Stable Diffusion LoRAs too, and saved workflows rely on it."""
+    return found == family or (family == "SDXL" and found == SD_FAMILY)
+
+
+def family_entries(entries: list[dict], family: str, file_family) -> list[dict]:
+    """The entries of an incoming LORA_STACK a loader of this family applies: with a family chosen, those of that family and files of no known family."""
+    return entries if family == "Any" else [entry for entry in entries if family_match(found := file_family(entry["name"]), family) or found == "Unknown"]
+
+
+# The trigger_words outputs. Each entry comes with the words found for it; those of an incoming LORA_STACK go first and follow the word choices of the stack.
+def loader_words(stacked: list[tuple[dict, list[str]]], own: list[tuple[dict, list[str]]]) -> str:
+    """All words of the loader's own list."""
+    return merge_words([stack_words(entry, words) for entry, words in stacked] + [words for _, words in own])
+
+
+def chosen_words(stacked: list[tuple[dict, list[str]]], own: list[tuple[dict, list[str]]], default_active: bool) -> str:
+    """The words switched on for each entry of the loader's own list. Groups without a choice start on in the stack and as `default_active` in the list."""
+    parts = [filter_words(merge_words([words]), entry.get("selection") or {"groups": []}, active)
+             for entries, active in ((stacked, True), (own, default_active)) for entry, words in entries]
+    return ", ".join(part for part in parts if part)
+
+
 def format_strength(value: float) -> str:
     return f"{value:g}"
 

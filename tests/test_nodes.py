@@ -649,8 +649,8 @@ class LoraFamilyTests(unittest.TestCase):
         files = [name + ".safetensors" for name in ("anima", "sdxl", "sd", "krea", "odd")]
         listed = lambda family: [name[:-12] for name in files if pack.in_family(name, family)]
         self.assertEqual([listed(family) for family in pack.FAMILIES[1:]], [["sdxl", "sd"], ["anima"], ["krea"], [], ["odd"]])
-        rows = pack.family_rows([(name, 1.0, 1.0, None) for name in files], "SDXL")
-        self.assertEqual([row[0] for row in rows], ["sdxl.safetensors", "sd.safetensors", "odd.safetensors"])
+        rows = pack.family_entries([{"name": name} for name in files], "SDXL", pack.file_family)
+        self.assertEqual([row["name"] for row in rows], ["sdxl.safetensors", "sd.safetensors", "odd.safetensors"])
 
     def test_any_classifies_no_file(self):
         pack.MooBoxLoraLoader.execute(MODEL, "[]", lora_stack=[("anima.safetensors", 1.0, 1.0, None)])

@@ -185,6 +185,7 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
       toggle('enable_wildcards', 'set.enable_wildcards', { effect: 'rebuilds-roots', default: false }),
       { key: 'wildcard_path', type: 'path', label: 'set.wildcard_path', default: '', ...on('enable_wildcards'), effect: 'rebuilds-roots' },
       { key: 'recipes_path', type: 'path', label: 'set.recipes_path', hint: 'set.recipes_path.hint', effect: 'moves-files', confirm: 'set.recipes_path.confirm', default: '' },
+      { key: 'characters_path', type: 'path', label: 'set.characters_path', hint: 'set.characters_path.hint', default: '' },
       { key: 'trash_retention_days', type: 'number', label: 'set.trash_retention_days', hint: 'set.trash_retention_days.hint', integer: true, min: 0, max: 3650, default: 0 },
       { key: 'extra_folder_paths.loras', type: 'list', label: 'set.extra_folder_paths.loras', hint: 'set.extra_folder_paths.hint', effect: 'rebuilds-roots', default: [], editor: 'paths' },
       { key: 'extra_folder_paths.checkpoints', type: 'list', label: 'set.extra_folder_paths.checkpoints', effect: 'rebuilds-roots', default: [], editor: 'paths', validate: (_v, draft) => noOverlap(draft) },

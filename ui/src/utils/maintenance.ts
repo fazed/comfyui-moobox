@@ -163,6 +163,15 @@ export interface BackupSnapshot {
   auto: boolean
 }
 
+/** The recipes and characters with their images that go into a backup; over the limit part of the images is left out. */
+export interface BackupContents {
+  recipes: number
+  characters: number
+  bytes: number
+  limit: number
+  over: boolean
+}
+
 export interface BackupStatus {
   backupDir: string
   enabled: boolean
@@ -170,6 +179,7 @@ export interface BackupStatus {
   snapshotCount: number
   latestAuto: BackupSnapshot | null
   snapshots: BackupSnapshot[]
+  contents: BackupContents | null
 }
 
 function snapshot(raw: unknown): BackupSnapshot | null {
@@ -181,6 +191,7 @@ function snapshot(raw: unknown): BackupSnapshot | null {
 export function normaliseBackupStatus(raw: unknown): BackupStatus {
   const payload = rec(raw)
   const status = rec(payload.status)
+  const contents = rec(payload.contents)
   const snapshots = (Array.isArray(payload.snapshots) ? payload.snapshots : []).map(snapshot).filter((s): s is BackupSnapshot => !!s)
   snapshots.sort((a, b) => b.mtime - a.mtime)
   return {
@@ -190,16 +201,20 @@ export function normaliseBackupStatus(raw: unknown): BackupStatus {
     snapshotCount: Number(status.snapshotCount ?? snapshots.length) || 0,
     latestAuto: snapshot(status.latestAutoSnapshot),
     snapshots,
+    contents: payload.contents ? { recipes: Number(contents.recipes) || 0, characters: Number(contents.characters) || 0, bytes: Number(contents.bytes) || 0, limit: Number(contents.limit) || 0, over: !!contents.over } : null,
   }
 }
 
 /** `attachment; filename="x.zip"` -> `x.zip` (no path parts). */
 export function filenameFromDisposition(header: string | null | undefined, fallback: string): string {
-  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header ?? '')
-  const name = match ? decodeURIComponent(match[1]).split(/[\/]/).pop() ?? '' : ''
+  // `filename*` holds the real name; `filename` beside it is the same in ASCII only.
+  const encoded = /filename\*=UTF-8''([^";]+)/i.exec(header ?? '')
+  const full = encoded ? decodeURIComponent(encoded[1]) : /filename="?([^";]+)"?/i.exec(header ?? '')?.[1]
+  const name = full?.split(/[\/]/).pop() ?? ''
   return name.trim() || fallback
 }
 
+/** What a restore replaces; recipes and characters are only added or replaced one by one. */
 export const RESTORED_FILES = [
   'settings.json (all settings, including API keys)',
   'download history and the record of downloaded versions',

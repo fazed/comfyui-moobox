@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 
 from . import fsops
-from .batches import UNDO_SECONDS, Batches, read_manifest, write_manifest
+from .batches import KINDS, UNDO_SECONDS, Batches, read_manifest, write_manifest
 from .db import save_model
 from .detail import DetailService
 from .fsops import STAGING, companions, error, exists_fold, fold, listing, owned_paths, remove_empty, validate_name, validate_path, valid_segment
@@ -76,7 +76,8 @@ class FileOps:
         self.organize_hook: Callable[[], None] | None = None
         self.slot_busy = False
         self.recipes = None
-        self.protected: str | None = None
+        self.characters = None
+        self.protected: list[tuple[str, str]] = []
 
     # ------------------------------------------------------------------ shared
 
@@ -90,14 +91,18 @@ class FileOps:
         return [root.path for group in self.library.roots(settings).values() for root in group]
 
     def batch_roots(self, settings: dict) -> list[str]:
-        """The roots a staged batch may name: the model roots and the recipes root."""
-        roots = self.all_root_paths(settings)
-        recipes = self.recipes.root_of(settings) if self.recipes else None
-        return [*roots, recipes] if recipes and recipes not in roots else roots
+        """The roots a staged batch may name: the model roots, the recipes root and the characters folder."""
+        return list(dict.fromkeys([*self.all_root_paths(settings), *(path for path, _ in self.managed(settings))]))
 
-    def refuse_recipes(self, path: str) -> None:
-        if self.protected and (fold(path) == fold(self.protected) or fold(path).startswith(fold(self.protected).rstrip("/") + "/")):
-            raise error("protected", "The recipes folder is managed by the recipes pages.")
+    def managed(self, settings: dict) -> list[tuple[str, str]]:
+        """(folder, what it holds) of the folders with records of our own."""
+        found = [(service.root_of(settings), name) for service, name in ((self.recipes, "recipes"), (self.characters, "characters")) if service]
+        return [(path, name) for path, name in found if path]
+
+    def refuse_managed(self, path: str) -> None:
+        for folder, name in self.protected:
+            if fold(path) == fold(folder) or fold(path).startswith(fold(folder).rstrip("/") + "/"):
+                raise error("protected", f"The {name} folder is managed by the {name} pages.")
 
     @contextlib.asynccontextmanager
     async def lane(self, *libraries: str):
@@ -119,7 +124,7 @@ class FileOps:
 
     async def writable(self) -> dict:
         settings = await self.settings()
-        self.protected = self.recipes.root_of(settings) if self.recipes else None
+        self.protected = self.managed(settings)
         return settings
 
     async def purge_expired(self, settings: dict | None = None) -> None:
@@ -297,15 +302,17 @@ class FileOps:
             raise error("invalid_parameter", "batch_id must be 32 lower-case hex characters.")
         settings = await self.writable()
         libraries = [name for name, group in self.library.roots(settings).items() if group]
-        async with self.lane(*libraries):
+        kind = (self.batches.index.get(batch_id) or {}).get("kind", "model")
+        async with self.lane(*libraries), self.characters.lock if kind == "character" else contextlib.nullcontext():
             roots = self.batch_roots(settings)
-            kind = (self.batches.index.get(batch_id) or {}).get("kind", "model")
             layout = self.library.layout(settings)
 
             def work():
                 restored, files = self.batches.undo(batch_id, roots, layout)
                 if kind == "recipe":
                     self.recipes.reread(restored, self.recipes.root_of(settings))
+                    return restored
+                if kind == "character":
                     return restored
                 for library, group in self.library.roots(settings).items():
                     mine = [path for path in restored if any(fold(path).startswith(fold(root.path).rstrip("/") + "/") for root in group)]
@@ -438,7 +445,7 @@ class FileOps:
     def target_dir(self, roots: list, target, use_default: bool) -> tuple[str, object]:
         paths = [root.path for root in roots]
         path, root_path = validate_path(target, paths, strict=False)
-        self.refuse_recipes(path)
+        self.refuse_managed(path)
         root = next(item for item in roots if item.path == root_path)
         if use_default and fold(path) != fold(root.path):
             raise error("invalid_path", "With default paths the target must be a library folder.")
@@ -657,7 +664,7 @@ class FileOps:
 
     def validate_folder(self, value, roots: list, *, allow_root: bool = False) -> tuple[str, object]:
         path, root_path = validate_path(value, [r.path for r in roots], strict=not allow_root)
-        self.refuse_recipes(path)
+        self.refuse_managed(path)
         return path, next(r for r in roots if r.path == root_path)
 
     async def create_folder(self, library: str, body: dict) -> dict:
@@ -919,7 +926,7 @@ class FileOps:
 
     async def trash(self, query) -> dict:
         kind, library = query.get("kind"), query.get("model_type")
-        if kind not in (None, "", "model", "recipe") or library not in (None, "", "loras", "checkpoints", "embeddings", "other"):
+        if kind not in (None, "", *KINDS) or library not in (None, "", "loras", "checkpoints", "embeddings", "other"):
             raise error("invalid_parameter", "kind or model_type is not valid.")
         return await asyncio.to_thread(self._trash_sync, await self.settings(), kind or None, library or None)
 
@@ -987,7 +994,7 @@ class FileOps:
         for result in results:
             if result["restored"] and result["path"].endswith(".recipe.json"):
                 self.recipes.reread([result["path"]], self.recipes.root_of(settings))
-            elif result["restored"]:
+            elif result["restored"] and not result["path"].endswith(".character.json"):
                 for library, group in self.library.roots(settings).items():
                     if any(fold(result["path"]).startswith(fold(root.path).rstrip("/") + "/") for root in group):
                         self.reread_sync(library, group, layout, [], [result["path"]])
@@ -998,7 +1005,7 @@ class FileOps:
         if not isinstance(items, list) or not items or not all(isinstance(item, dict) and isinstance(item.get("batch_id"), str) and (item.get("paths") is None or isinstance(item.get("paths"), list)) for item in items):
             raise error("invalid_parameter", "items must be a non-empty list of {batch_id, paths?}.")
         settings = await self.writable()
-        async with self.lane(*[name for name, group in self.library.roots(settings).items() if group]):
+        async with self.lane(*[name for name, group in self.library.roots(settings).items() if group]), self.characters.lock:
             results = await asyncio.to_thread(self._restore_sync, settings, items)
         await self.log(settings, "restore", None, [self.log_item(result["path"] or result["batch_id"], None, "ok" if result["restored"] else "failed", result["error"]) for result in results])
         return results, all(result["error"] == "not_found" for result in results)
