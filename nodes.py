@@ -27,6 +27,7 @@ from .manager.core.characterfiles import ROLES, image_file
 from .manager.core.charactertext import added_negative, chosen_image, chosen_text, joined_tags, saved_character, sentences
 from .manager.core.expand import expand
 from .manager.core.loraheader import text_encoder_part
+from .manager.core.studiofiles import picture_file
 
 TAGS_FILE = os.path.join(folder_paths.get_user_directory(), "moobox", "tags.csv")
 _categories = (None, {})
@@ -389,9 +390,37 @@ class MooBoxCharacterImage(io.ComfyNode):
         path = image_file(os.path.join(folder_paths.get_user_directory(), "moobox"), character["id"], found["id"])
         if path is None:
             raise ValueError(f"The image of {name} with the role '{role}' is not in the library of this system.")
-        with Image.open(path) as image:
-            pixels = np.array(ImageOps.exif_transpose(image).convert("RGB"))
-        return io.NodeOutput(torch.from_numpy(pixels.astype(np.float32) / 255.0)[None])
+        return io.NodeOutput(image_tensor(path))
+
+
+def image_tensor(path: str):
+    """An image file as the IMAGE of one picture, turned as its EXIF says."""
+    with Image.open(path) as image:
+        pixels = np.array(ImageOps.exif_transpose(image).convert("RGB"))
+    return torch.from_numpy(pixels.astype(np.float32) / 255.0)[None]
+
+
+class MooBoxStudioImage(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="MooBoxStudioImage",
+            display_name="Studio Image (MooBox)",
+            category="MooBox/Prompt",
+            description="Loads a picture of a design of the Studio of MooBox LM. The Studio fills it in for the workflows it runs; a workflow opened from the Studio keeps working while the design is there.",
+            inputs=[
+                io.String.Input("design", default="", tooltip="The id of the design, as the Studio filled it in."),
+                io.String.Input("picture", default="", tooltip="The id of the picture in that design."),
+            ],
+            outputs=[io.Image.Output("image")],
+        )
+
+    @classmethod
+    def execute(cls, design, picture):
+        path = picture_file(os.path.join(folder_paths.get_user_directory(), "moobox"), design, picture)
+        if path is None:
+            raise ValueError("This picture is not in a design of the Studio on this system. Draw it again from the Studio of MooBox LM.")
+        return io.NodeOutput(image_tensor(path))
 
 
 CHARACTER_TAGS_TOOLTIP = "A character of the Character node. Its tags go before those of this node, and a tag that repeats an earlier one is left out, whatever its weight."

@@ -12,12 +12,14 @@ import * as stackstate from '../web/stackstate.js';
 import * as state from '../web/state.js';
 import { all, createDocument, find } from './dom_support.mjs';
 
-const EMPTY = { id: '', name: '', revision: 0, outfit: '', cover: null, face: '', body: '', description: '', negative: '', outfits: [], loras: [], images: [] };
+const NO_WORDS = { build_tags: '', build_text: '', base_tags: '', base_text: '' };
+const WORDS = { build_tags: 'wide hips', build_text: 'The body has wide hips.', base_tags: 'nude', base_text: 'The character is nude.' };
+const EMPTY = { id: '', name: '', revision: 0, outfit: '', cover: null, face: '', body: '', description: '', negative: '', ...NO_WORDS, outfits: [], loras: [], images: [] };
 const ID = 'a'.repeat(32), OTHER = 'b'.repeat(32), FRONT = 'c'.repeat(64), SIDE = 'd'.repeat(64);
 const RAIN = { id: '11111111', name: 'Raincoat', tags: 'yellow raincoat, boots', description: 'She wears a raincoat.' };
 const GALA = { id: '22222222', name: 'Gala', tags: 'evening gown', description: '' };
 const SNAPSHOT = {
-  id: ID, name: 'Mira', revision: 2, outfit: RAIN.id, cover: { id: FRONT, nsfw_level: 1 }, face: 'red hair, green eyes', body: 'tall', description: 'A tall woman.', negative: 'hat',
+  id: ID, name: 'Mira', revision: 2, outfit: RAIN.id, cover: { id: FRONT, nsfw_level: 1 }, face: 'red hair, green eyes', body: 'tall', description: 'A tall woman.', negative: 'hat', ...NO_WORDS,
   outfits: [RAIN, GALA],
   loras: [{ name: 'people/mira.safetensors', strength: 0.8, clipStrength: 0.5, active: true }, { name: 'gone.safetensors', strength: 1, clipStrength: 1, active: false }],
   images: [{ id: FRONT, role: 'face', outfit: '', nsfw_level: 1 }],
@@ -106,13 +108,31 @@ test('a saved value is read with every key of the contract, and anything else gi
 test('a snapshot holds only the keys of the contract: no notes, labels or image data', () => {
   const { snapshot, note } = characterstate.takeCharacter(character(), EMPTY);
   assert.deepEqual(snapshot, {
-    id: ID, name: 'Mira', revision: 3, outfit: GALA.id, cover: { id: SIDE, nsfw_level: 8 }, face: 'red hair', body: 'tall', description: 'A tall woman.', negative: 'hat', outfits: [RAIN, GALA],
+    id: ID, name: 'Mira', revision: 3, outfit: GALA.id, cover: { id: SIDE, nsfw_level: 8 }, face: 'red hair', body: 'tall', description: 'A tall woman.', negative: 'hat', ...NO_WORDS, outfits: [RAIN, GALA],
     loras: [{ name: 'moved/mira.safetensors', strength: 0.7, clipStrength: 0.7, active: true, selection: character().loras[0].selection }, { name: 'gone.safetensors', strength: 1, clipStrength: 1, active: false }],
     images: [{ id: FRONT, role: 'face', outfit: '', nsfw_level: 1 }, { id: SIDE, role: 'sheet', outfit: RAIN.id, nsfw_level: 8 }],
   });
   assert.equal(note, '');
   assert.ok(!JSON.stringify(snapshot).includes('private'));
   assert.equal(characterstate.takeCharacter(character({ cover: '' }), EMPTY).snapshot.cover, null);
+});
+
+test('the words of the build and the base go into the copy as MooBox LM made them, not the measures', () => {
+  const { snapshot } = characterstate.takeCharacter(character({ words: WORDS, proportions: { figure: 'female', measures: { hips: 'wide' } }, palette: { hair: '#aa0000' }, base: 'nude' }), EMPTY);
+  assert.deepEqual([snapshot.build_tags, snapshot.build_text, snapshot.base_tags, snapshot.base_text], Object.values(WORDS));
+  assert.ok(!('proportions' in snapshot) && !('palette' in snapshot) && !('base' in snapshot));
+  assert.deepEqual(characterstate.readCharacter(JSON.stringify(snapshot)), snapshot);
+  assert.deepEqual(characterstate.readCharacter({ ...SNAPSHOT, build_tags: 3, base_tags: ['nude'] }), SNAPSHOT);
+});
+
+test('without an outfit the node shows and sends the base, with an outfit it does not', () => {
+  const state = { ...SNAPSHOT, ...WORDS, outfit: '' };
+  assert.deepEqual(characterstate.tagParts(state).map(({ label, tags }) => `${label}: ${tags}`), ['Face: red hair, green eyes', 'Body: tall', 'Build: wide hips', 'Base: nude']);
+  assert.deepEqual(characterstate.promptTexts(state), ['red hair, green eyes', 'tall', 'wide hips', 'nude', 'A tall woman.', 'The body has wide hips.', 'The character is nude.', 'hat']);
+  const worn = { ...state, outfit: RAIN.id };
+  assert.deepEqual(characterstate.tagParts(worn).map(({ label }) => label), ['Face', 'Body', 'Build', 'Outfit']);
+  assert.ok(!characterstate.promptTexts(worn).some((text) => text.includes('nude')));
+  assert.deepEqual([characterstate.bareLabel(state), characterstate.bareLabel(SNAPSHOT)], ['No outfit (nude)', 'No outfit']);
 });
 
 test('the same character keeps its outfit, another one starts at its default', () => {

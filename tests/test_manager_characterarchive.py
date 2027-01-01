@@ -91,7 +91,7 @@ class Export(ArchiveCase):
         record = json.loads(members["character.json"])
         self.assertEqual((record["format"], record["version"], set(record)), ("moobox-character", 1, {"format", "version", "character"}))
         inside = record["character"]
-        self.assertEqual(set(inside), {"name", "tags", "notes", "face", "body", "description", "negative", "outfits", "default_outfit", "loras", "images", "cover"})
+        self.assertEqual(set(inside), {"name", "tags", "notes", "face", "body", "description", "negative", "proportions", "palette", "base", "outfits", "default_outfit", "loras", "images", "cover"})
         self.assertEqual({key: inside[key] for key in ("name", "tags", "notes", "face", "body", "description", "negative", "outfits", "default_outfit")},
                          {key: character[key] for key in ("name", "tags", "notes", "face", "body", "description", "negative", "outfits", "default_outfit")})
         self.assertEqual([entry["name"] for entry in inside["loras"]], ["detail_tweaker.safetensors", "detail_tweaker (2).safetensors"])
@@ -168,8 +168,8 @@ class Import(ArchiveCase):
         self.assertEqual((character["revision"], character["pinned"], character["created"], character["face"], character["cover"]), (1, False, self.now, "silver hair", ""))
         self.assertEqual([(entry["name"], entry["missing"]) for entry in character["loras"]], [("film_grain.safetensors", False)])
         stored = self.stored(character["id"])
-        self.assertEqual(set(stored), {"format", "id", "revision", "name", "created", "modified", "pinned", "tags", "notes", "face", "body", "description", "negative", "outfits", "default_outfit",
-                                       "loras", "images", "cover"})
+        self.assertEqual(set(stored), {"format", "id", "revision", "name", "created", "modified", "pinned", "tags", "notes", "face", "body", "description", "negative", "proportions", "palette", "base", "design", "outfits",
+                                       "default_outfit", "loras", "images", "cover"})
         self.assertEqual(set(stored["loras"][0]), {"sha256", "name", "strength", "clip_strength", "active"})
         self.assertEqual((await self.send(pack(document(name="AYLA"))))["character"]["name"], "AYLA (copy)")
 

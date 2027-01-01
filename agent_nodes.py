@@ -27,7 +27,7 @@ from comfy_execution.validation import validate_node_input
 from .loaders import CHECKPOINT_ENTRY, MODEL_FOLDERS, misfits, model_name, model_path, unet_path
 from .logic import family_entries, group_key, merge_words, model_family, read_state, resolve_lora_name, split_words, stack_entries
 from .manager.core.characterfiles import ROLES, image_file
-from .manager.core.charactertext import added_negative, chosen_image, chosen_text, saved_character
+from .manager.core.charactertext import WORDS as BUILD_WORDS, added_negative, chosen_image, chosen_text, saved_character
 from .nodes import MAX_SEEDS, file_family, file_fit, file_words, resolve_lora
 from .routes import family_info
 
@@ -157,7 +157,8 @@ TEXTS = {
         "Puts a character of the library in a prompt: its tags, description, negative tags and LoRAs in one outfit.",
         "When the user names one of their characters, or wants the same person in several pictures.",
         inputs={"character_data": "make_character_value writes this value.", "lora_stack": "Only to pass on LoRAs of an earlier stack or character."},
-        json={"character_data": ("An object. id, name and revision of the character; outfit, the id of the outfit that is worn, empty for none; face, body, description and negative, texts; outfits, objects with "
+        json={"character_data": ("An object. id, name and revision of the character; outfit, the id of the outfit that is worn, empty for none; face, body, description and negative, texts; build_tags "
+                                 "and build_text, the words of its proportions, and base_tags and base_text, those of a nude base, which go in without an outfit only; outfits, objects with "
                                  "id, name, tags and description; loras, a list like that of LoRA Loader without words, with an optional selection as in Load LoRA Stack; images, objects with id, role (sheet, "
                                  "face, full_body or other), outfit (an id, or empty) and nsfw_level; cover, null or the id and nsfw_level of an image.",
                                  {"id": "0123456789abcdef0123456789abcdef", "name": "Mira Vale", "revision": 1, "outfit": "11111111", "cover": None, "face": "red hair, green eyes", "body": "tall",
@@ -175,6 +176,9 @@ TEXTS = {
         inputs={"character": "Of a Character node (output 0).", "role": "make_character_value lists in image_roles which ones the character has."},
         notes=("The run stops when the character has no image with this role for the outfit that is worn and none without an outfit.",
                "The image comes from the library of this computer; it is not in the workflow.")),
+    "MooBoxStudioImage": Text(
+        "Loads a picture of a design of the Studio of MooBox LM.", "Only in a workflow that the Studio made; for a picture of a character use Character Image.",
+        notes=("The Studio fills in design and picture; no tool gives these ids.", "The run stops when the design or the picture is no longer on this computer.")),
     "MooBoxTagPrompt": Text(
         "Tidies a list of tags: spaces, empty and double tags.", "When the user wants the tag field of the editor; else write the tags in Prompt Encode.",
         inputs={"tags": "Tags with commas."}),
@@ -648,7 +652,7 @@ def character_problem(value) -> str | None:
     """What is wrong with the shape of a saved character; the node would count such a part as empty."""
     if not isinstance(value, dict):
         return "must be an object that holds a character. make_character_value writes it."
-    wrong = [key for key in ("id", "name", "outfit", "face", "body", "description", "negative") if not isinstance(value.get(key, ""), str)]
+    wrong = [key for key in ("id", "name", "outfit", "face", "body", "description", "negative", *BUILD_WORDS) if not isinstance(value.get(key, ""), str)]
     if wrong:
         return f"needs a text as {', '.join(wrong)}."
     for key, texts in (("outfits", ("name", "tags", "description")), ("images", ("role", "outfit"))):

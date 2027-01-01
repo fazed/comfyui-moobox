@@ -30,14 +30,15 @@ from .packstore import bump
 from .recipes import RecipeService, is_absolute
 from .settings import SettingsError, SettingsStore, defaults, validate_patch
 from .sidecar import DetailError, atomic_write
+from .studio import StudioService
 from .ui_files import THEME_FILE
 from .version import VERSION
 
 log = logging.getLogger(__name__)
 
 APP = "moobox-lm"
-# 2 added the recipe and character files.
-MANIFEST_VERSION = 2
+# 2 added the recipe and character files, 3 the designs and styles of the Studio.
+MANIFEST_VERSION = 3
 STATE_TABLES = ("hashes", "usage", "usage_days", "usage_runs", "dl_history", "dl_versions", "ignored_models", "ignored_versions", "update_flags",
                 "oplog", "recipe_opened", "wc_activation", "lora_stacks", "kv", "tag_notes")
 # The sidecar files stay where the current mode put them, and a revoked MCP token stays revoked.
@@ -108,6 +109,13 @@ class Backup:
     themes: list[tuple[str, str]] = field(default_factory=list)
     recipes: list[Member] = field(default_factory=list)
     characters: list[Member] = field(default_factory=list)
+    designs: list[Member] = field(default_factory=list)
+    styles: list[Member] = field(default_factory=list)
+
+    @property
+    def files(self) -> int:
+        """The number of recipe, character and Studio files."""
+        return len(self.recipes) + len(self.characters) + len(self.designs) + len(self.styles)
 
 
 def check_manifest(manifest: Any) -> list[dict]:
@@ -122,7 +130,7 @@ def check_manifest(manifest: Any) -> list[dict]:
         raise refuse("The backup was made by a newer version of MooBox LM.", "backup_too_new")
     if version < 1:
         raise refuse(f"manifest_version {version} is not supported.")
-    counts = {"settings": 0, "state": 0, "theme": 0, **({"recipe": 0, "character": 0} if version > 1 else {})}
+    counts = {"settings": 0, "state": 0, "theme": 0, **({"recipe": 0, "character": 0} if version > 1 else {}), **({"design": 0, "style": 0} if version > 2 else {})}
     for entry in files:
         if not (isinstance(entry, dict) and isinstance(entry.get("path"), str) and isinstance(entry.get("kind"), str) and is_int(entry.get("size"))
                 and entry["size"] >= 0 and isinstance(entry.get("sha256"), str) and SHA256.match(entry["sha256"])):
@@ -217,7 +225,7 @@ def read_backup(path: str, staging: str) -> Backup:
                 member = Member(entry["path"], entry["kind"], target, entry["size"])
                 if member.is_record and (member.size > backupfiles.MAX_RECORD or not backupfiles.valid_record(member, Path(target).read_bytes())):
                     raise refuse(f"{member.path} is not a valid {member.kind} file.")
-                (backup.recipes if member.kind == "recipe" else backup.characters).append(member)
+                getattr(backup, f"{member.kind}s").append(member)
     if settings:
         try:
             backup.settings = json.loads(Path(settings).read_bytes())
@@ -263,7 +271,7 @@ def work_in_progress(library, recipes, downloads, sync, examples, fileops, batch
 
 
 class BackupService:
-    def __init__(self, folder: str, settings: SettingsStore, fileops, detail, themes_dir: str, recipes: RecipeService, characters: CharacterService):
+    def __init__(self, folder: str, settings: SettingsStore, fileops, detail, themes_dir: str, recipes: RecipeService, characters: CharacterService, studio: StudioService):
         self.backup_dir = f"{folder}/backups".replace("\\", "/")
         self.settings = settings
         self.fileops = fileops
@@ -271,6 +279,7 @@ class BackupService:
         self.themes_dir = themes_dir
         self.recipes = recipes
         self.characters = characters
+        self.studio = studio
         self.database = fileops.library.database.path
         self.active: Callable[[], str | None] = lambda: None
         self.after_restore: Callable[[], None] = lambda: None
@@ -306,13 +315,16 @@ class BackupService:
                            "snapshotCount": len(snapshots), "latestAutoSnapshot": latest}, "snapshots": snapshots, "contents": contents}
 
     def files(self, settings: dict) -> tuple[list[Member], list[Member], int]:
-        return backupfiles.collect(self.recipes.root_of(settings), self.characters.root_of(settings), self.recipes.walk)
+        """The records and the pictures of the recipes, the characters and the Studio, and the number of files that cannot go in."""
+        records, media, unusable = backupfiles.collect(self.recipes.root_of(settings), self.characters.root_of(settings), self.recipes.walk)
+        studio = backupfiles.collect_studio(self.studio.folder, self.studio.styles)
+        return records + studio[0], media + studio[1], unusable
 
     def contents(self, settings: dict) -> dict:
-        """What the recipe and character files add to a backup, and whether their pictures go over the limit."""
+        """What the recipe, character and Studio files add to a backup, and whether their pictures go over the limit."""
         records, media, _ = self.files(settings)
         size = sum(member.size for member in [*records, *media])
-        return {"recipes": sum(member.kind == "recipe" for member in records), "characters": sum(member.kind == "character" for member in records),
+        return {**{f"{kind}s": sum(member.kind == kind for member in records) for kind in ("recipe", "character", "design", "style")},
                 "bytes": size, "limit": MAX_BACKUP, "over": size > MAX_BACKUP}
 
     @contextlib.contextmanager
@@ -363,7 +375,7 @@ class BackupService:
         return path
 
     def add_files(self, archive: zipfile.ZipFile, files: list[dict]) -> int:
-        """Put the recipes and characters in the archive and in `files`; answers the number of files left out. Each file is read once, so its entry describes
+        """Put the recipes, the characters and the designs and styles of the Studio in the archive and in `files`; answers the number of files left out. Each file is read once, so its entry describes
         what went in although it may change meanwhile. A file that cannot be read or has no place under the limit is left out, and a picture without its record too."""
         records, media, omitted = self.files(self.settings.current())
         os.makedirs(self.detail.tmp_dir, exist_ok=True)
@@ -388,18 +400,21 @@ class BackupService:
             used += entry["size"]
             listed += len(json.dumps(entry)) + 2
         if omitted:
-            log.warning("MooBox LM left %d recipe and character files out of the backup: they could not be read, have a name that cannot be restored, or the backup "
+            log.warning("MooBox LM left %d recipe, character and Studio files out of the backup: they could not be read, have a name that cannot be restored, or the backup "
                         "would be larger than %d MiB.", omitted, MAX_BACKUP >> 20)
         return omitted
 
     @staticmethod
     def owner(member: Member) -> str:
         name = member.path.rpartition("/")[2]
-        return name[:32] if member.kind == "character" else backupfiles.recipe_id(name).casefold()
+        if member.kind == "design":
+            return member.path.split("/")[1]
+        return name[:32] if member.kind in ("character", "style") else backupfiles.recipe_id(name).casefold()
 
     @staticmethod
     def read_file(member: Member, spool, room: int) -> dict | None:
-        """Copy a file to `spool` and answer its manifest entry; None when it cannot be read, does not fit in `room` or is one a restore would refuse."""
+        """Copy a file to `spool` and answer its manifest entry; None when it cannot be read, does not fit in `room` or is one a restore would refuse.
+        The record of a design goes in without its unused drafts."""
         digest, size = hashlib.sha256(), 0
         if member.size > room:
             return None
@@ -414,6 +429,15 @@ class BackupService:
         except OSError:
             return None
         spool.seek(0)
+        if member.kind == "design" and member.is_record:
+            content = backupfiles.packed(spool.read(), member.path.split("/")[1])
+            if content is None:
+                return None
+            digest, size = hashlib.sha256(content), len(content)
+            spool.seek(0)
+            spool.truncate()
+            spool.write(content)
+            spool.seek(0)
         if member.is_record and not backupfiles.valid_record(member, spool.read()) or not backupfiles.own_image(member.path, digest.hexdigest()):
             return None
         spool.seek(0)
@@ -529,7 +553,8 @@ class BackupService:
 
     @contextlib.asynccontextmanager
     async def edits(self, backup: Backup):
-        """The locks that the edits of recipes and characters take: the recipe lane, the lock of every recipe in the backup and the lock of the characters."""
+        """The locks that the edits of recipes, characters and the Studio take: the recipe lane, the lock of every recipe in the backup, the lock of the characters
+        and the lock of the Studio."""
         ids = sorted({backupfiles.recipe_id(member.path.rpartition("/")[2]) for member in backup.recipes if member.is_record})
         await self.recipes.acquire()
         held = []
@@ -538,7 +563,7 @@ class BackupService:
                 lock = self.recipes.lock(recipe_id)
                 await lock.acquire()
                 held.append(lock)
-            async with self.characters.lock:
+            async with self.characters.lock, self.studio.lock:
                 yield
         finally:
             for lock in held:
@@ -554,12 +579,14 @@ class BackupService:
         target = {**defaults(), **(current if merged is None else merged)}
         files = Restored()
         try:
-            # The themes, recipes and characters only add or replace files, so they go first: a failure after them leaves the settings and the database as they were.
+            # The themes, recipes, characters, designs and styles only add or replace files, so they go first: a failure after them leaves the settings and the database as they were.
             for name, path in backup.themes:
                 await asyncio.to_thread(self.write_theme, name, path)
                 applied += 1
             await asyncio.to_thread(backupfiles.restore_recipes, backup.recipes, self.recipes.root_of(target), self.recipes.walk, files)
             await asyncio.to_thread(backupfiles.restore_characters, backup.characters, self.characters.root_of(target), files)
+            await asyncio.to_thread(backupfiles.restore_designs, backup.designs, self.studio.folder, files)
+            await asyncio.to_thread(backupfiles.restore_styles, backup.styles, self.studio.styles, files)
             applied += files.files
             if merged is not None:
                 await self.settings.replace(merged)
@@ -576,17 +603,17 @@ class BackupService:
             raise DetailError("storage_error", f"The backup could not be restored: {error}. {self.written(backup, files)}{undo}", 500) from None
         self.after_restore()
         totals = {"total": applied + files.skipped, "ok": applied, "failed": 0, "skipped": files.skipped, "settings": backup.settings is not None, "state": backup.state is not None,
-                  "themes": len(backup.themes), "recipes": files.recipes, "characters": files.characters, "safety_snapshot": os.path.basename(safety)}
+                  "themes": len(backup.themes), "recipes": files.recipes, "characters": files.characters, "designs": files.designs, "styles": files.styles, "safety_snapshot": os.path.basename(safety)}
         await self.fileops.log(await self.settings.get(), "restore_backup", None, [], None, totals)
         return {"restored_files": applied, "snapshot_type": backup.manifest.get("snapshot_type"), "safety_snapshot": os.path.basename(safety), "restart_required": False,
-                "recipes": files.recipes, "characters": files.characters, "skipped_files": files.skipped}
+                "recipes": files.recipes, "characters": files.characters, "designs": files.designs, "styles": files.styles, "skipped_files": files.skipped}
 
     @staticmethod
     def written(backup: Backup, files: Restored) -> str:
         """What a restore that failed had put in place already; the settings and the database are as they were."""
         if not files.files:
             return ""
-        return f"{files.files} files of the {len(backup.recipes) + len(backup.characters)} recipe and character files were already restored; the settings and the database were not changed. "
+        return f"{files.files} files of the {backup.files} recipe, character and Studio files were already restored; the settings and the database were not changed. "
 
     def apply_state(self, path: str) -> None:
         """Step 4 in one transaction: each state table of the backup replaces the live rows, over the columns both have; kv keys are merged."""

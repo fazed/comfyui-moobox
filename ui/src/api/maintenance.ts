@@ -120,11 +120,11 @@ export const backupApi = {
   status: () => request<Record<string, unknown>>('backup/status'),
   /** Download of a fresh snapshot; nothing is kept on the server. */
   export: () => requestBlob('backup/export'),
-  /** Replaces the settings, the state of the database and the custom themes, and adds or replaces recipes and characters, after storing a pre-restore snapshot. */
+  /** Replaces the settings, the state of the database and the custom themes, and adds or replaces recipes, characters and the designs and styles of the Studio, after storing a pre-restore snapshot. */
   restore: (file: File) => {
     const form = new FormData()
     form.append('archive', file, file.name)
-    return request<{ success: boolean; restored_files: number; recipes?: number; characters?: number; skipped_files?: number; snapshot_type?: string; safety_snapshot?: string }>('backup/import', { method: 'POST', body: form })
+    return request<{ success: boolean; restored_files: number; recipes?: number; characters?: number; designs?: number; styles?: number; skipped_files?: number; snapshot_type?: string; safety_snapshot?: string }>('backup/import', { method: 'POST', body: form })
   },
   openFolder: () => request<OpenFolderResult>('backup/open-location', { method: 'POST', body: {} }),
 }

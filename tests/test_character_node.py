@@ -48,6 +48,15 @@ class CharacterNodeTests(unittest.TestCase):
         for outfit in ("", "removed", None, ["0a"]):
             self.assertEqual(run({**RECORD, "outfit": outfit})[2:5], ("long hair, (blue eyes:1.2), tail", "long hair, (blue eyes:1.2)", "A tall mage."))
 
+    def test_the_words_of_the_build_and_a_nude_base_come_from_the_copy(self):
+        words = {"build_tags": "wide hips, Tail", "build_text": "The body has wide hips.", "base_tags": "nude", "base_text": "The character is nude."}
+        character, _, tags, face_tags, description, _ = run({**RECORD, **words, "outfit": ""})
+        self.assertEqual((tags, face_tags, description), ("long hair, (blue eyes:1.2), tail, wide hips, nude", "long hair, (blue eyes:1.2)", "A tall mage. The body has wide hips. The character is nude."))
+        self.assertEqual((character["tags"], character["description"]), (tags, description))
+        # The base is what shows without an outfit; an outfit takes its place.
+        self.assertEqual(run({**RECORD, **words})[2:5:2], ("long hair, (blue eyes:1.2), tail, wide hips, robe", "A tall mage. The body has wide hips. She wears a robe."))
+        self.assertEqual(run({**RECORD, "build_tags": ["x"], "base_tags": None, "outfit": ""})[2], "long hair, (blue eyes:1.2), tail")
+
     def test_the_stack_goes_after_the_incoming_one_with_its_word_choices(self):
         own = ("sub/mage.safetensors", 0.7, 0.5, SELECTION)
         self.assertEqual(run()[1], [own])

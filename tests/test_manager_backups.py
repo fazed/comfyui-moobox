@@ -203,7 +203,7 @@ class ExportTests(BackupCase):
         members = unpack(data)
         self.assertEqual(sorted(members), sorted(expected["zip_members_exact"]))
         manifest = json.loads(members["manifest.json"])
-        self.assertEqual((manifest["app"], manifest["manifest_version"], manifest["snapshot_type"], manifest["schema_version"]), ("moobox-lm", 2, "manual", SCHEMA_VERSION))
+        self.assertEqual((manifest["app"], manifest["manifest_version"], manifest["snapshot_type"], manifest["schema_version"]), ("moobox-lm", 3, "manual", SCHEMA_VERSION))
         for item in manifest["files"]:
             self.assertEqual((item["size"], item["sha256"]), (len(members[item["path"]]), hashlib.sha256(members[item["path"]]).hexdigest()))
         self.assertEqual(json.loads(members["settings.json"])["civitai_api_key"], "TESTKEY-OLD")
@@ -537,7 +537,7 @@ class RestoreTests(BackupCase):
             "manifest is a list": build_zip(members, []),
             "manifest of another program": edited(app="other-app"),
             "manifest without app (a backup of the earlier manager)": build_zip({"settings.json": settings_bytes}, {"manifest_version": 1, "files": [{"path": "settings.json", "kind": "settings"}]}),
-            "manifest_version 3": edited(manifest_version=3),
+            "manifest_version 4": edited(manifest_version=4),
             "schema_version above the current one": edited(schema_version=SCHEMA_VERSION + 1),
             "member with a parent segment": plus("../settings.json", "settings", settings_bytes),
             "absolute member name": plus("C:/x", "theme"),
@@ -637,12 +637,12 @@ class FileTests(BackupCase):
         _, body = await self.call("GET", "/api/lm/backup/status")
         own = {name: data for name, data in {**{f"recipes/{name}": data for name, data in recipes.items()}, **{f"characters/{name}": data for name, data in characters.items()}}.items()
                if not name.endswith((".txt", "loose.png"))}
-        self.assertEqual(body["contents"], {"recipes": 2, "characters": 2, "bytes": sum(map(len, own.values())), "limit": 1 << 30, "over": False})
+        self.assertEqual(body["contents"], {"recipes": 2, "characters": 2, "designs": 0, "styles": 0, "bytes": sum(map(len, own.values())), "limit": 1 << 30, "over": False})
         _, data = await self.export()
         members = unpack(data)
         self.assertEqual({name: content for name, content in members.items() if name.startswith(("recipes/", "characters/"))}, own)
         manifest = json.loads(members["manifest.json"])
-        self.assertEqual((manifest["manifest_version"], manifest["omitted"], {item["kind"] for item in manifest["files"]}), (2, 0, {"settings", "state", "recipe", "character"}))
+        self.assertEqual((manifest["manifest_version"], manifest["omitted"], {item["kind"] for item in manifest["files"]}), (3, 0, {"settings", "state", "recipe", "character"}))
         for root in (self.recipes, self.characters):
             for name in self.tree(root):
                 (root / name).unlink()
@@ -781,8 +781,195 @@ class FileTests(BackupCase):
         with mock.patch.object(backupfiles, "restore_characters", side_effect=OSError("disk full")):
             response, body = await self.restore(self.archive(files))
         self.assertEqual((response.status, body["code"]), (500, "storage_error"))
-        self.assertRegex(json.dumps(body), r"disk full.*1 files of the 2 recipe and character files were already restored.*pre-restore")
+        self.assertRegex(json.dumps(body), r"disk full.*1 files of the 2 recipe, character and Studio files were already restored.*pre-restore")
         self.assertEqual(await self.context.settings.stored(), before)
+
+
+class StudioTests(BackupCase):
+    """The designs and styles of the Studio in a backup."""
+    DESIGN, OTHER, STYLE = "d" * 32, "e" * 32, "5" * 32
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.studio = Path(self.folder, "studio")
+
+    write, tree, picture = staticmethod(FileTests.write), staticmethod(FileTests.tree), staticmethod(FileTests.picture)
+
+    def archive(self, files, version=3):
+        return FileTests.archive(self, files, version)
+
+    def design(self, design_id=DESIGN, pictures=(("draft", "red"), ("draft", "blue"), ("view", "green"), ("sheet", "yellow")), picked="red", **fields):
+        """(files of a design below the Studio folder, its pictures by color) with one picture per (kind, color)."""
+        files, entries = {}, {}
+        for kind, color in pictures:
+            data = self.picture(color)
+            sha = hashlib.sha256(data).hexdigest()
+            files[f"designs/{design_id}/{sha[:16]}.png"] = data
+            entries[color] = {"id": sha, "file": f"{sha[:16]}.png", "kind": kind, "width": 8, "height": 8, "size": len(data), "created": 1.0, "note": {}}
+        record = {"format": 1, "id": design_id, "revision": 1, "name": f"Design {design_id[0]}", "created": 1.0, "modified": 2.0, "character": "", "picked": entries[picked]["id"] if picked else "",
+                  "state": {"look": {"hair": "silver hair"}}, "pictures": list(entries.values()), **fields}
+        return {**files, f"designs/{design_id}/design.json": json.dumps(record).encode()}, entries
+
+    def style(self, style_id=STYLE, name="Ink"):
+        record = {"format": 1, "id": style_id, "name": name, "created": 1.0, "modified": 2.0, "family": "sdxl", "models": {"model": "ink.safetensors"}}
+        return {f"styles/{style_id}.json": json.dumps(record).encode()}
+
+    def members(self, files):
+        """`files` as the members of an archive."""
+        return {name: ("style" if name.startswith("styles/") else "design", data) for name, data in files.items()}
+
+    async def test_round_trip(self):
+        files, pictures = self.design()
+        self.write(self.studio, {**files, **self.style(), "designs/notes.txt": b"not a design", "styles/readme.txt": b"not a style"})
+        unused = f"designs/{self.DESIGN}/{pictures['blue']['file']}"
+        record_name = f"designs/{self.DESIGN}/design.json"
+        _, body = await self.call("GET", "/api/lm/backup/status")
+        self.assertEqual((body["contents"]["designs"], body["contents"]["styles"], body["contents"]["recipes"], body["contents"]["characters"]), (1, 1, 0, 0))
+        _, data = await self.export()
+        members = unpack(data)
+        manifest = json.loads(members["manifest.json"])
+        kept = {name: content for name, content in members.items() if name.startswith(("designs/", "styles/"))}
+        self.assertEqual(body["contents"]["bytes"], sum(map(len, kept.values())))
+        self.assertEqual((manifest["manifest_version"], manifest["omitted"], {item["kind"] for item in manifest["files"]}), (3, 0, {"settings", "state", "design", "style"}))
+        self.assertEqual(sorted(kept), sorted(name for name in [*files, *self.style()] if name != unused))
+        self.assertEqual({name: content for name, content in kept.items() if name != record_name}, {name: content for name, content in {**files, **self.style()}.items() if name not in (unused, record_name)})
+        record = json.loads(kept[record_name])
+        self.assertEqual(([picture["kind"] for picture in record["pictures"]], record["picked"], record["name"], record["state"]),
+                         (["draft", "view", "sheet"], pictures["red"]["id"], f"Design {self.DESIGN[0]}", {"look": {"hair": "silver hair"}}))
+        # On an empty system.
+        for path in sorted(self.studio.rglob("*"), reverse=True):
+            path.rmdir() if path.is_dir() else path.unlink()
+        self.studio.rmdir()
+        response, body = await self.restore(data)
+        self.assertEqual((response.status, body["designs"], body["styles"], body["recipes"], body["characters"], body["skipped_files"], body["restored_files"]), (200, 1, 1, 0, 0, 0, len(kept) + 2), body)
+        self.assertEqual(self.tree(self.studio), kept)
+        _, body = await self.call("GET", "/api/lm/studio/designs")
+        self.assertEqual([(item["id"], item["pictures"], item["picked"], item["unused"]) for item in body["designs"]], [(self.DESIGN, 3, pictures["red"]["id"], 0)])
+        response, _ = await self.call("GET", f"/api/lm/studio/designs/{self.DESIGN}/pictures/{pictures['green']['id']}")
+        self.assertEqual(response.status, 200)
+        _, body = await self.call("GET", "/api/lm/studio/styles")
+        self.assertEqual([(item["id"], item["name"]) for item in body["styles"]], [(self.STYLE, "Ink")])
+        # Over a design that was changed since, beside a design and a style that the backup does not hold.
+        changed, later = self.design(pictures=(("draft", "red"), ("other", "white")), name="Changed")
+        other = {**self.design(self.OTHER, pictures=(("draft", "black"),), picked="")[0], **self.style("6" * 32, "Oil")}
+        self.write(self.studio, {**changed, **other})
+        extra = f"designs/{self.DESIGN}/{later['white']['file']}"
+        response, body = await self.restore(data)
+        self.assertEqual((response.status, body["designs"], body["styles"]), (200, 1, 1), body)
+        self.assertEqual(self.tree(self.studio), {**kept, extra: changed[extra], **other})
+        oplog = json.loads(self.sql("SELECT summary FROM oplog WHERE op = 'restore_backup' ORDER BY id DESC LIMIT 1")[0][0])
+        self.assertEqual((oplog["designs"], oplog["styles"]), (1, 1))
+
+    async def test_an_older_backup_leaves_the_studio_alone(self):
+        self.write(self.studio, {**self.design()[0], **self.style()})
+        before = self.tree(self.studio)
+        response, body = await self.restore(FileTests.archive(self, {"settings.json": ("settings", b'{"items_per_page": 50}'), "recipes/a.recipe.json": ("recipe", FileTests.recipe("a"))}, version=2))
+        self.assertEqual((response.status, body["recipes"], body["designs"], body["styles"], body["restored_files"]), (200, 1, 0, 0, 2), body)
+        self.assertEqual(self.tree(self.studio), before)
+        for version in (1, 2):
+            response, body = await self.restore(self.archive(self.members(self.style()), version=version))
+            self.assertEqual((response.status, body["code"]), (400, "invalid_backup"))
+
+    async def test_a_picture_that_is_not_in_the_backup_is_not_named(self):
+        files, pictures = self.design()
+        self.write(self.studio, files)
+        (self.studio / f"designs/{self.DESIGN}/{pictures['red']['file']}").unlink()
+        _, data = await self.export()
+        record_name = f"designs/{self.DESIGN}/design.json"
+        self.assertEqual(len(json.loads(unpack(data)[record_name])["pictures"]), 3)
+        for name in self.tree(self.studio):
+            (self.studio / name).unlink()
+        response, body = await self.restore(data)
+        self.assertEqual((response.status, body["designs"], body["restored_files"]), (200, 1, 5), body)
+        record = json.loads(self.tree(self.studio)[record_name])
+        self.assertEqual(([picture["kind"] for picture in record["pictures"]], record["picked"]), (["view", "sheet"], ""))
+        # Over the limit no picture goes in, and the record of the restore names none.
+        with mock.patch.object(backups, "MAX_BACKUP", 10):
+            _, body = await self.call("GET", "/api/lm/backup/status")
+            self.assertTrue(body["contents"]["over"])
+            _, data = await self.export()
+        members = unpack(data)
+        self.assertEqual(([name for name in members if name.startswith("designs/")], json.loads(members["manifest.json"])["omitted"]), ([record_name], 2))
+        for name in self.tree(self.studio):
+            (self.studio / name).unlink()
+        response, body = await self.restore(data)
+        self.assertEqual((response.status, body["designs"]), (200, 1), body)
+        self.assertEqual(json.loads(self.tree(self.studio)[record_name])["pictures"], [])
+
+    async def test_what_the_studio_cannot_read_and_links_stay_out(self):
+        files, pictures = self.design()
+        outside = self.tmp / "outside"
+        self.write(outside, {"design.json": self.design(self.OTHER)[0][f"designs/{self.OTHER}/design.json"], "7" * 32 + ".json": b"{}"})
+        self.write(self.studio, {**files, **self.style(), f"designs/{'7' * 32}/design.json": b"{broken", f"designs/{'7' * 32}/{'0' * 16}.png": b"x", f"styles/{'8' * 32}.json": b"{broken"})
+        (self.studio / "designs" / self.OTHER).symlink_to(outside, target_is_directory=True)
+        (self.studio / "styles" / ("9" * 32 + ".json")).symlink_to(self.studio / "styles" / (self.STYLE + ".json"))
+        linked = self.studio / f"designs/{self.DESIGN}/{pictures['green']['file']}"
+        linked.unlink()
+        linked.symlink_to(self.studio / f"designs/{self.DESIGN}/{pictures['yellow']['file']}")
+        _, data = await self.export()
+        members = unpack(data)
+        self.assertEqual(sorted(name for name in members if name.startswith(("designs/", "styles/"))),
+                         sorted([f"designs/{self.DESIGN}/design.json", f"designs/{self.DESIGN}/{pictures['red']['file']}", f"designs/{self.DESIGN}/{pictures['yellow']['file']}", f"styles/{self.STYLE}.json"]))
+        self.assertEqual(json.loads(members["manifest.json"])["omitted"], 2)
+        response, body = await self.restore(data)
+        self.assertEqual((response.status, body["designs"], body["styles"]), (200, 1, 1), body)
+
+    async def test_hostile_members_change_nothing(self):
+        own, pictures = self.design()
+        self.write(self.studio, {**self.design(self.OTHER)[0], **self.style("6" * 32, "Oil")})
+        before, outside = self.tree(self.studio), self.tree(self.tmp)
+        record_name, image = f"designs/{self.DESIGN}/design.json", self.picture("red")
+        text, file = own[record_name], pictures["red"]["file"]
+        style = self.style()[f"styles/{self.STYLE}.json"]
+        designs = [f"designs/../{self.DESIGN}/design.json", f"designs/{self.DESIGN}/../design.json", f"/designs/{self.DESIGN}/design.json", f"designs//{self.DESIGN}/design.json", f"designs/{self.DESIGN}/x/design.json",
+                   f"designs/{self.DESIGN}\\design.json", "designs/design.json", f"designs/{self.DESIGN[:31]}/design.json", f"designs/{self.DESIGN.upper()}/design.json", f"designs/{self.DESIGN}/Design.json",
+                   f"designs/{self.DESIGN}/design.json.exe", f"designs/{self.DESIGN}/other.json", f"designs/{self.DESIGN}/design.json\n", f"styles/{self.DESIGN}/design.json", f"studio/designs/{self.DESIGN}/design.json",
+                   f"characters/{self.DESIGN}/design.json", f"designs/C:/{self.DESIGN}/design.json"]
+        cases = [{name: ("design", text)} for name in designs]
+        cases += [{name: ("style", style)} for name in (f"styles/../{self.STYLE}.json", f"styles/x/{self.STYLE}.json", f"styles/{self.STYLE}.JSON", f"styles/{self.STYLE[:31]}.json", "styles/ink.json",
+                                                        f"styles/{self.STYLE}.json.exe", f"{self.STYLE}.json", f"designs/{self.STYLE}.json", f"/styles/{self.STYLE}.json")]
+        cases += [{f"designs/{self.DESIGN}/{file}": ("design", image)},
+                  {record_name: ("design", text), f"designs/{self.OTHER}/{file}": ("design", image)},
+                  {record_name: ("design", text), f"designs/{self.DESIGN}/{'0' * 16}.png": ("design", image)},
+                  {record_name: ("design", text), f"designs/{self.DESIGN}/{file[:-4]}.gif": ("design", image)},
+                  {record_name: ("design", text), f"designs/{self.DESIGN}/{file[:15]}.png": ("design", image)},
+                  {record_name: ("design", text), f"designs/{self.DESIGN}/../{file}": ("design", image)},
+                  {record_name: ("design", text.replace(b'"dddd', b'"eddd'))}, {record_name: ("design", b"{}")}, {record_name: ("design", b"[" * 100_000)}, {record_name: ("design", text.replace(b'"format": 1', b'"format": 2'))},
+                  {record_name: ("design", text.replace(b'"kind": "view"', b'"kind": "poster"'))}, {record_name: ("style", text)}, {record_name: ("character", text)}, {record_name: ("model", text)},
+                  {f"styles/{self.STYLE}.json": ("style", b"{}")}, {f"styles/{self.STYLE}.json": ("style", b"[]")}, {f"styles/{self.STYLE}.json": ("style", style.replace(b'"sdxl"', b'"other"'))},
+                  {f"styles/{self.STYLE}.json": ("style", style.replace(b'"Ink"', b'""'))}, {f"styles/{self.STYLE}.json": ("design", style)},
+                  {f"styles/{index:032x}.json": ("style", style) for index in range(201)}]
+        for files in cases:
+            response, body = await self.restore(self.archive({"settings.json": ("settings", b"{}"), **files}))
+            self.assertEqual((response.status, body["code"]), (400, "invalid_backup"), list(files)[-1][:80])
+        self.assertEqual(self.tree(self.studio), before)
+        self.assertEqual({name for name in self.tree(self.tmp) if "moobox" not in name}, {name for name in outside if "moobox" not in name})
+        self.assertEqual(self.snapshot_names(), [])
+
+    async def test_a_link_in_the_designs_folder_is_not_followed(self):
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        (self.studio / "designs").mkdir(parents=True)
+        (self.studio / "designs" / self.DESIGN).symlink_to(outside, target_is_directory=True)
+        files = {**self.design()[0], **self.design(self.OTHER)[0], **self.style()}
+        files = {name: data for name, data in files.items() if "design.json" in name or name.startswith("styles/")}
+        for design_id in (self.DESIGN, self.OTHER):
+            record = json.loads(files[f"designs/{design_id}/design.json"])
+            files[f"designs/{design_id}/design.json"] = json.dumps({**record, "pictures": [], "picked": ""}).encode()
+        response, body = await self.restore(self.archive(self.members(files)))
+        self.assertEqual((response.status, body["designs"], body["styles"], body["skipped_files"], body["restored_files"]), (200, 1, 1, 1, 2), body)
+        self.assertEqual(list(outside.iterdir()), [])
+        self.assertEqual(sorted(self.tree(self.studio)), sorted([f"designs/{self.OTHER}/design.json", f"styles/{self.STYLE}.json"]))
+
+    async def test_the_restore_waits_for_the_studio(self):
+        data = self.archive(self.members(self.style()))
+        async with self.context.studio.lock:
+            task = asyncio.create_task(self.restore(data))
+            await asyncio.sleep(0.2)
+            self.assertFalse(task.done())
+            self.assertFalse((self.studio / "styles").exists())
+        response, body = await task
+        self.assertEqual((response.status, body["styles"]), (200, 1), body)
 
 
 class Done(Exception):

@@ -153,7 +153,7 @@ describe('Characters page', () => {
   it('stays on the page with unsaved text unless the user gives it up, also when another character is chosen', async () => {
     const backend = installCharacters()
     backend.others = [{ ...summaryOf(character()), id: OTHER, name: 'Anna' }]
-    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/characters', component: CharactersPage }, { path: '/tags', component: { template: '<p>tags</p>' } }] })
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/characters', component: CharactersPage }, { path: '/characters/studio/:id?', name: 'studio', component: { template: '<p>studio</p>' } }, { path: '/tags', component: { template: '<p>tags</p>' } }] })
     await router.push(`/characters?open=${ID}`)
     wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [router] }, attachTo: document.body })
     await flushPromises()
@@ -665,13 +665,14 @@ describe('characters elsewhere in the app', () => {
     expect(ALL_FIELDS.find((field) => field.key === 'characters_path')!.effect).toBeUndefined()
   })
 
-  it('shows what recipes and characters add to a backup, warns over the limit, and names the counts of a restore', async () => {
-    const contents = { recipes: 12, characters: 3, bytes: 3 * 1024 ** 3, limit: 2 * 1024 ** 3, over: true }
-    backend.intercept = (call) => (call.path === 'backup/status' ? json({ success: true, status: {}, snapshots: [], contents }) : call.path === 'backup/import' ? json({ success: true, restored_files: 4, recipes: 12, characters: 3, skipped_files: 2 }) : undefined)
+  it('shows what recipes, characters and the Studio add to a backup, warns over the limit, and names the counts of a restore', async () => {
+    const contents = { recipes: 12, characters: 3, designs: 5, styles: 2, bytes: 3 * 1024 ** 3, limit: 2 * 1024 ** 3, over: true }
+    backend.intercept = (call) => (call.path === 'backup/status' ? json({ success: true, status: {}, snapshots: [], contents }) : call.path === 'backup/import' ? json({ success: true, restored_files: 4, recipes: 12, characters: 3, designs: 5, styles: 2, skipped_files: 2 }) : undefined)
     await show(BackupsPanel)
-    expect(get('backups-contents').text()).toContain('12 recipes, 3 characters')
+    expect(get('backups-contents').text()).toContain('12 recipes, 3 characters, 5 designs, 2 styles')
     expect(get('backups-over').text()).toContain('left out')
     expect(get('backups-inside').text()).toContain('recipes and characters with their images')
+    expect(get('backups-inside').text()).toContain('designs and styles of the Studio with their pictures, without the drafts that were not picked')
     await body().findAll('button').find((button) => button.text() === 'Restore from a backup…')!.trigger('click')
     await flushPromises()
     expect(get('restore-added').text()).toContain('Nothing is removed')
@@ -683,7 +684,7 @@ describe('characters elsewhere in the app', () => {
     await flushPromises()
     const toast = useToasts().toasts.value.at(-1)!
     expect(toast.kind).toBe('warning')
-    expect(toast.message).toContain('12 recipes, 3 characters')
+    expect(toast.message).toContain('12 recipes, 3 characters, 5 designs, 2 styles')
     expect(toast.message).toContain('2 files were skipped')
   })
 })

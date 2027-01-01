@@ -35,6 +35,7 @@ from .core.settings import SettingsStore
 from .core.sidecar import PACK_DIR, VIDEO_SUFFIXES, companion_dirs, preview_names, sidecar_source
 from .core.sidecar_migration import SidecarService
 from .core.stacks import StackService
+from .core.studio import StudioService
 from .core.wildcards import WildcardService
 from .core.workflows import WorkflowService
 from .http.routes import Context, register
@@ -67,7 +68,8 @@ def make_context(user_dir: str, folders: Callable[[str], list[str]], standalone:
     themes = os.path.join(folder, "themes")
     tags = TagCatalog(folder, library, downloads)
     characters = CharacterService(library, fileops, recipes, tags)
-    backups = BackupService(folder, settings, fileops, detail, themes, recipes, characters)
+    studio = StudioService(folder, characters, lambda: fileops.clock())
+    backups = BackupService(folder, settings, fileops, detail, themes, recipes, characters, studio)
     backups.active = lambda: work_in_progress(library, recipes, downloads, sync, example_downloads, fileops, secondary, sidecars)
     backups.after_restore = downloads.poke
     doctor = DoctorService(library, detail, fileops, sync, downloads, recipes, logring.install(logging.getLogger(__name__)))
@@ -77,7 +79,7 @@ def make_context(user_dir: str, folders: Callable[[str], list[str]], standalone:
     bridge = Bridge(bridge_transport)
     return Context(settings, themes, os.path.join(PACK_DIR, "ui", "dist"), library, detail, fileops, sync, downloads, recipes, analysis, updates, usage, examples, example_downloads, secondary, bridge=bridge,
                    workflows=WorkflowService(library, fileops, sync, downloads), wildcards=WildcardService(library, fileops, detail.temp_path),
-                   sidecars=sidecars, backups=backups, doctor=doctor, agent=agent, stacks=stacks, tags=tags, characters=characters,
+                   sidecars=sidecars, backups=backups, doctor=doctor, agent=agent, stacks=stacks, tags=tags, characters=characters, studio=studio,
                    mcp=McpServer(McpCanvasTools(bridge, stacks, characters, *tool_services)))
 
 

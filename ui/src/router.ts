@@ -56,6 +56,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: 'nav.characters', layout: 'content' },
   },
   {
+    path: '/characters/studio/:id?',
+    name: 'studio',
+    component: () => import('@/pages/StudioPage.vue'),
+    meta: { title: 'studio.title', layout: 'content' },
+  },
+  {
     path: '/tags',
     name: 'tags',
     component: () => import('@/pages/TagsPage.vue'),

@@ -12,18 +12,34 @@
     "body": "tall, ",
     "description": "A tall woman named “Mira”.",
     "negative": "hat, \\(x\\)",
+    "proportions": {
+      "figure": "female",
+      "measures": {
+        "shoulders": "broad",
+        "muscle": "toned"
+      }
+    },
+    "palette": {
+      "hair": "#b03a2e"
+    },
+    "base": "nude",
+    "design": "",
     "outfits": [
       {
         "id": "11111111",
         "name": "Raincoat",
         "tags": "yellow_raincoat, boots",
-        "description": "She wears a raincoat."
+        "description": "She wears a raincoat.",
+        "palette": {
+          "coat": "#f2c200"
+        }
       },
       {
         "id": "22222222",
         "name": "Gala",
         "tags": "evening gown",
-        "description": ""
+        "description": "",
+        "palette": {}
       }
     ],
     "default_outfit": "22222222",
@@ -82,7 +98,13 @@
         "size": 9
       }
     ],
-    "cover": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    "cover": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "words": {
+      "build_tags": "broad shoulders, toned",
+      "build_text": "The body has broad shoulders and a toned body.",
+      "base_tags": "nude",
+      "base_text": "The character is nude."
+    }
   },
   "value": {
     "id": "abababababababababababababababab",
@@ -97,6 +119,10 @@
     "body": "tall, ",
     "description": "A tall woman named “Mira”.",
     "negative": "hat, \\(x\\)",
+    "build_tags": "broad shoulders, toned",
+    "build_text": "The body has broad shoulders and a toned body.",
+    "base_tags": "nude",
+    "base_text": "The character is nude.",
     "outfits": [
       {
         "id": "11111111",

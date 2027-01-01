@@ -118,6 +118,15 @@ const select = 'lm-select min-h-control-sm px-2 py-0 text-xs phone:min-h-touch'
           >
             <AppIcon v-if="image.id === character.cover" name="check" :size="12" />{{ t('characters.images.cover') }}
           </button>
+          <RouterLink
+            class="lm-btn lm-btn--ghost lm-btn--icon lm-btn--sm flex-none phone:min-h-touch phone:min-w-touch"
+            :to="{ name: 'studio', query: { character: character.id, image: image.id, ...(image.outfit ? { outfit: image.outfit } : {}) } }"
+            :aria-label="t('studio.fromImageIndex', { index: index + 1 })"
+            :title="t('studio.fromImage')"
+            :data-testid="`character-image-${index}-studio`"
+          >
+            <AppIcon name="wand" :size="14" />
+          </RouterLink>
           <button
             :id="`character-image-${index}-delete`"
             type="button"

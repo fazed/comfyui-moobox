@@ -1,0 +1,1 @@
+import{aj as r,X as s}from"./index-Cwd-eH2T.js";const a=r({});let t=null;function l(){t=null}function o(){function i(){return t??(t=s.priorityTags().then(n=>{a.value=n}).catch(()=>{t=null})),t}return{tags:a,load:i}}export{l as i,o as u};

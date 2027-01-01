@@ -19,6 +19,8 @@
         "contents": {
           "recipes": 0,
           "characters": 0,
+          "designs": 0,
+          "styles": 0,
           "bytes": 0,
           "limit": 1073741824,
           "over": false
@@ -157,6 +159,8 @@
         "restored_files": 3,
         "recipes": 0,
         "characters": 0,
+        "designs": 0,
+        "styles": 0,
         "skipped_files": 0,
         "snapshot_type": "manual",
         "restart_required": false
