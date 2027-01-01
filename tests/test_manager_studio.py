@@ -2,8 +2,11 @@
 model, with the nude picture that is refused for a character whose texts name someone who is no adult."""
 import json
 import re
+import sys
+import types
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 from aiohttp import FormData
 
@@ -140,6 +143,16 @@ class Workflows(unittest.TestCase):
         # The size of a view is that of its kind, whatever is sent.
         self.assertEqual(studioflow.prompt_of({**styled(EDIT, width=512, height=512), "look": LOOK, "task": {"kind": "view", "view": "face"}, "batch": 4})["prompt"]["latent"]["inputs"], {"width": 1024, "height": 1024, "batch_size": 1})
 
+    def test_the_weight_of_a_tag_is_for_a_draft_only(self):
+        look = {**LOOK, "face": r"(blue eyes:1.2), (long hair, [freckles]:0.9), holo \(spice and wolf\), ((smile))", "base": ""}
+        draft = studioflow.prompt_of({**DRAFT, "look": look})["text"]
+        # The text of a character writes a group out per tag, each with its weight.
+        self.assertIn(r"(blue eyes:1.2), (long hair:0.9), ([freckles]:0.9), holo \(spice and wolf\), ((smile)), tan", draft)
+        # An instruction is a sentence: there the brackets and the weight are noise. The brackets of a name stay.
+        for text in (edit("view", look, view="back")["text"], edit("try", look, scene="a beach")["text"], edit("dress", look, wear="a hat")["text"]):
+            self.assertIn(r"Details of the character: blue eyes, long hair, freckles, holo \(spice and wolf\), smile, tan, narrow waist", text)
+        self.assertIn("red coat, boots. A mage", edit("view", {**look, "outfit": {**LOOK["outfit"], "tags": "(red coat, boots:1.3)"}}, view="back")["text"])
+
     def test_a_quick_sheet(self):
         answer = studioflow.prompt_of({**DRAFT, "task": {"kind": "draft", "sheet": True}, "look": LOOK})
         self.assertTrue(answer["text"].endswith("red coat, boots, solo, character sheet, reference sheet, turnaround, multiple views, front view, from side, from behind, full body, standing, "
@@ -226,6 +239,12 @@ class Workflows(unittest.TestCase):
         # Only a family whose models come in two kinds says which kind its numbers fit.
         self.assertEqual([family["id"] for family in found["families"] if "note" in family], ["krea2"])
         self.assertIn("RAW", found["families"][2]["note"])
+        # Without ComfyUI the built-in lists stand in; they hold what the families are drawn with.
+        self.assertEqual((found["samplers"], found["schedulers"]), (studioflow.SAMPLERS, studioflow.SCHEDULERS))
+        for family in found["families"]:
+            self.assertTrue(family["settings"]["sampler"] in found["samplers"] and family["settings"]["scheduler"] in found["schedulers"], family["id"])
+        named = studioflow.catalog({"samplers": ["own"], "schedulers": ["added"]})
+        self.assertEqual((named["samplers"], named["schedulers"]), (["own"], ["added"]))
         json.dumps(found)
 
 
@@ -381,6 +400,45 @@ class Designs(CharacterCase):
         self.assertEqual((await self.post("studio/open", {**EDIT, "look": LOOK, "task": {"kind": "view", "view": "back"}, "name": "Mage - back"}, 400))["code"], "standalone")
         response, body = await self.get("studio/engines")
         self.assertEqual([family["id"] for family in body["families"]], ["sdxl", "anima", "krea2", "qwen_edit"])
+        self.assertEqual(body["samplers"], studioflow.SAMPLERS)
+        # Inside ComfyUI the lists are its own, asked for at every request.
+        names = {"samplers": ["euler"], "schedulers": ["normal"]}
+        self.context.sampling = lambda: names
+        self.assertEqual((await self.get("studio/engines"))[1]["schedulers"], ["normal"])
+        names["schedulers"].append("added_later")
+        self.assertEqual((await self.get("studio/engines"))[1]["schedulers"], ["normal", "added_later"])
+
+
+class Sampling(unittest.TestCase):
+    def test_comfyui_names_its_samplers_when_asked(self):
+        samplers = types.ModuleType("comfy.samplers")
+        samplers.KSampler, samplers.SCHEDULER_NAMES = types.SimpleNamespace(SAMPLERS=["euler"]), ["normal"]
+        comfy = types.ModuleType("comfy")
+        comfy.samplers = samplers
+        server = types.ModuleType("server")
+        server.PromptServer = Mock()
+        import manager
+        before = vars(manager).get("comfy")
+        with patch.dict(sys.modules, {"folder_paths": types.ModuleType("folder_paths"), "server": server, "comfy": comfy, "comfy.samplers": samplers}):
+            sys.modules.pop("manager.comfy", None)
+            from manager import comfy as own
+            try:
+                samplers.SCHEDULER_NAMES.append("added_later")
+                self.assertEqual(own.sampling(), {"samplers": ["euler"], "schedulers": ["normal", "added_later"]})
+                with patch.object(own, "install") as install:
+                    own.install_in_comfy()
+                self.assertIs(install.call_args.args[-1], own.sampling)
+            finally:
+                del manager.comfy
+                if before:
+                    manager.comfy = before
+
+    def test_install_hands_it_to_the_routes(self):
+        import manager
+        ask = Mock()
+        with patch("manager.register") as register, patch("manager._installed", None):
+            self.assertTrue(manager.install(Mock(), lambda: "/user", lambda name: [], sampling=ask))
+        self.assertIs(register.call_args.args[1].sampling, ask)
 
 
 if __name__ == "__main__":

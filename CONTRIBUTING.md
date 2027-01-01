@@ -40,7 +40,7 @@ bun test ./tests/
 - `python tests/run_parallel.py --smoke` runs a short set of fast modules.
 - `python tests/run_parallel.py --changed` runs the tests for the files changed since `master` (or `--changed <branch>`), including uncommitted and untracked files, and prints why it picked them. Add `--dry-run` to see the plan only.
 
-Run the full set before a merge. For the web app, run `bun run vitest run` and `bun run typecheck` in `ui/`.
+Run the full set before a merge. For the web app, run `bun run test` and `bun run typecheck` in `ui/`.
 
 `tests/test_public_clean.py` scans the tracked text files for local user paths and for names that must not appear outside the credits; it is part of `--smoke` and runs for every `--changed` set.
 
@@ -82,9 +82,11 @@ interpreter that has `aiohttp`, such as ComfyUI's own `.venv`.
 ## Lessons from the Studio
 
 - Open the socket before you queue. ComfyUI sends `execution_start` and `progress` only to the client id that queued the job, and only to a socket that is open at that moment. Symptom: the first tile read "Waiting in the queue" while its picture was being drawn. `send` in `ui/src/composables/useStudio.ts` listens first and queues second, and `sync` marks a job that ComfyUI reports as running. The fake queue of `ui/tests/studioBackend.ts` records how many sockets were open when a job came in (`listening`).
+- A list in a popover has no height yet in the tick after it opened. Symptom: Up in a closed file picker chose the last row, which stayed out of sight. Cause: the list scrolled to it before the popover was placed. Scroll when the list gets its size (`useResizeObserver` in `StudioCombobox.vue`) and set `scrollTop` of the list itself: `scrollIntoView` can move the dialog behind it. jsdom has no layout, so check it in the browser.
 - A segment of `.lm-seg` shares the width of its strip equally, so a long label is cut ("urnaround") or wraps when the strip is sized by its content. Where the strip stands in a row of its own content, give each label `flex-none` and the text `whitespace-nowrap`. Unit tests do not see it: measure `scrollWidth > clientWidth` of every segment in the browser.
 - jsdom has its own `Blob`. A `Response.blob()` of the runtime is not one, and a `FormData` of jsdom refuses it: a fake `fetch` answers a picture with a jsdom `Blob`. `File.text()` is missing there; read with a `FileReader`, which needs `setImmediate`, so fake timers name what they fake (`toFake: ['setTimeout', 'clearTimeout', 'Date']`).
 - A colour word can stand after other words of a tag: `short red hair` names the hair as `red hair` does (`colourOf` in `ui/src/utils/characterColours.ts`). Test a helper that reads tags with tags as people write them, not only with the shortest form.
+- The `key` of a chip must not hold a value the user changes on that chip. With the whole tag as key, a new weight makes a new element: the popover closes and the focus drops to the page. Key on the place and the text without its weight, and test it: change the weight twice from the keyboard and check `document.activeElement`.
 
 ## Layers in the web app
 

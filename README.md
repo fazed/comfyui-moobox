@@ -68,7 +68,9 @@ A character can also hold its **proportions** (a neutral figure with a slider pe
 outfit, nude or a plain grey layer. Their words go into the prompt with the tags.
 
 **Design a character** on that page opens the **Studio**. It has three steps. **Look**: describe the character with tags, proportions and colours, or
-start from a character, a prompt, a picture or a recipe. **Drafts**: ComfyUI draws four at a time in the style you chose; pick the one you like.
+start from a character, a prompt, a picture or a recipe. Click a tag to give it a weight, put accessories and trigger words in **Other tags**, and add
+the LoRAs of the character itself: they load on top of those of the style. The name at the top is the name of the design and of the character it becomes. **Drafts**: ComfyUI draws four at a time in the style you chose; pick the one you like.
+A style names the model, LoRAs, sampler and scheduler; type in those fields to search your files and the samplers of your ComfyUI. A chosen file shows its preview, with a link that opens it in the library in a new tab.
 **Sheet**: an edit model draws the picked character from the front, the side and the back and with a few expressions, and the Studio puts the
 views together as a character sheet. Draw a view again and say what is wrong, change a colour, dress the base in another outfit, and try the sheet
 in a scene. **Save character** keeps the sheet with the character, where the Character Image node gives it to any workflow; **Draw a sheet** on a

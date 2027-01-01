@@ -21,11 +21,10 @@ vi.mock('@/utils/sheet', async (original) => ({
 const DESIGN = 'design1'
 const VIEWS = ['front', 'threequarter', 'side', 'back', 'face', 'smile', 'laugh', 'angry', 'sad', 'surprised']
 const label = (view: string) => `${view[0].toUpperCase()}${view.slice(1)} view`
-const ENGINES: StudioEngines = { families: [], views: VIEWS.map((id) => ({ id, label: label(id), size: 'body' })), sizes: {}, limits: { loras: 4, references: 3 } }
+const ENGINES: StudioEngines = { families: [], views: VIEWS.map((id) => ({ id, label: label(id), size: 'body' })), sizes: {}, limits: { loras: 4, references: 3 }, samplers: [], schedulers: [] }
 
 const look = (more: Partial<StudioLook> = {}): StudioLook => ({
   ...blankLook(),
-  name: 'Mira',
   face: 'silver hair, blue eyes',
   body: 'adult woman, tall',
   outfit: { name: 'Travel coat', tags: 'brown coat, red scarf, black boots', description: '', palette: {} },

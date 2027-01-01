@@ -248,7 +248,7 @@ watch(designId, () => (savedTo.value = ''))
       v-if="naming"
       :title="t('studio.sheet.save.nameTitle')"
       :label="t('studio.sheet.save.name')"
-      :initial="look.name"
+      :initial="studio.name.value"
       :confirm-label="t(sheetOf(state, naming)?.kind === 'dress' ? 'studio.sheet.save.outfit' : 'studio.sheet.save.character')"
       :validate="nameError"
       :submit="(name) => saveAs(naming!, name)"

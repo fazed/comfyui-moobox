@@ -8,13 +8,14 @@ import { flushPromises } from '@vue/test-utils'
 import { comfyError, comfyEvent, outputImages } from '@/api/comfy'
 import { setFetch } from '@/api/http'
 import { resetCharacterBuild } from '@/composables/useCharacterBuild'
+import { useToasts } from '@/composables/useFeedback'
 import { STUDIO_SAVE_DELAY_MS, useStudio, type StudioStore } from '@/composables/useStudio'
 import { shadeOf, withColourWord, wordFor } from '@/utils/characterColours'
 import {
-  blankLook, blankState, characterFields, drawingFor, lookOfCharacter, missingViews, pictureKind, QUICK, savedPictures, sheetOf, SOURCE, sourceOf, studioState, unusedPictures, withDress, withJob,
+  blankLook, blankState, characterFields, drawingFor, drawnLoras, lookOfCharacter, lookText, missingViews, newEntries, pictureKind, QUICK, savedPictures, sheetOf, SOURCE, sourceOf, studioState, unusedPictures, withDress, withJob,
   withLook, withResult, withView, type StudioJob, type StudioLook, type StudioState,
 } from '@/utils/studio'
-import { character, OUTFIT } from './characterBackend'
+import { character, lora, OUTFIT } from './characterBackend'
 import { DESIGN, FakeSocket, installStudio, picture, sha, style, textOf, type StudioBackend } from './studioBackend'
 
 vi.mock('@/utils/sheet', async (original) => ({
@@ -27,7 +28,8 @@ vi.mock('@/utils/sheet', async (original) => ({
   canvasBlob: async (canvas: { sheet: string }) => new Blob([canvas.sheet], { type: 'image/png' }),
 }))
 
-const LOOK: StudioLook = { ...blankLook(), name: 'Mira', face: 'red hair, green eyes', body: 'tall', outfit: { name: 'Coat', tags: 'red coat, boots', description: '', palette: {} } }
+const LOOK: StudioLook = { ...blankLook(), face: 'red hair, green eyes', body: 'tall', outfit: { name: 'Coat', tags: 'red coat, boots', description: '', palette: {} } }
+const OWN = [{ name: 'people\\mira.safetensors', strength: 0.7 }]
 const job = (id: string, slot: string, overrides: Partial<StudioJob> = {}): StudioJob => ({ id, kind: 'view', sheet: 'outfit', slot, seed: 1, text: '', created: 1, failed: '', extra: {}, ...overrides })
 const state = (overrides: Partial<StudioState> = {}): StudioState => ({ ...blankState(LOOK, 'sheet'), ...overrides })
 
@@ -51,11 +53,35 @@ describe('a design', () => {
 
   it('takes the look of a character in one outfit, and gives it back as the fields of a new one', () => {
     const from = character({ base: 'nude', proportions: { figure: 'female', measures: { waist: 'narrow' } } })
-    expect(lookOfCharacter(from, OUTFIT)).toMatchObject({ name: 'Mira', face: 'red hair', base: 'nude', outfit: { name: 'Armor', tags: 'silver armor' }, proportions: { figure: 'female' } })
+    expect(lookOfCharacter(from, OUTFIT)).toMatchObject({ face: 'red hair', extra: '', base: 'nude', outfit: { name: 'Armor', tags: 'silver armor' }, proportions: { figure: 'female' } })
     expect(lookOfCharacter(from, '').outfit).toBeNull()
     expect(lookOfCharacter(character(), '').base).toBe('tshirt_leggings')
     expect(characterFields(LOOK, 'Mira')).toMatchObject({ name: 'Mira', face: 'red hair, green eyes', outfits: [{ name: 'Coat', tags: 'red coat, boots' }] })
     expect(characterFields({ ...LOOK, outfit: null }, 'Mira').outfits).toEqual([])
+  })
+
+  it('opens an older look without other tags and LoRAs, and drops the name it had', () => {
+    const { look } = studioState({ look: { name: 'Old name', face: 'red hair' } })
+    expect(look).toEqual({ ...blankLook(), face: 'red hair' })
+    const odd = studioState({ look: { extra: 4, loras: [{ name: 'a', strength: 'x' }, { strength: 1 }, null, { name: 'b', strength: 0.5, more: 1 }] } }).look
+    expect([odd.extra, odd.loras]).toEqual(['', [{ name: 'a', strength: 1 }, { name: 'b', strength: 0.5 }]])
+    expect(studioState({ look: { loras: 'a' } }).look.loras).toEqual([])
+  })
+
+  it('puts the other tags behind those of the body', () => {
+    const look = { ...LOOK, body: 'tall, ', extra: '(red bag:1.2)' }
+    expect([lookText(look).body, characterFields(look, 'Mira').body]).toEqual(['tall, (red bag:1.2)', 'tall, (red bag:1.2)'])
+    expect([lookText({ ...look, body: '' }).body, lookText({ ...look, extra: ' ' }).body]).toEqual(['(red bag:1.2)', 'tall'])
+  })
+
+  it('loads the LoRAs of the character after those of the style, each once', () => {
+    const own = [{ name: 'B\\ink.safetensors', strength: 1 }, { name: '', strength: 1 }, { name: 'mira.safetensors', strength: 0.7 }, { name: 'mira.safetensors', strength: 0.2 }]
+    expect(drawnLoras([{ name: 'b/ink.safetensors', strength: 0.5 }], own)).toEqual([{ name: 'b/ink.safetensors', strength: 0.5 }, { name: 'mira.safetensors', strength: 0.7 }])
+  })
+
+  it('gives a character only the LoRAs it does not have, also when one was moved', () => {
+    const own = [{ name: 'people\\mira.safetensors', strength: 0.7 }, { name: 'NEW/coat.safetensors', strength: 1 }, { name: 'a.safetensors', strength: 1 }]
+    expect(newEntries(own, [lora('a.safetensors'), lora('old/coat.safetensors', { current_name: 'new/coat.safetensors' })])).toEqual([{ sha256: '', name: 'people/mira.safetensors', strength: 0.7, clip_strength: 0.7, active: true }])
   })
 
   it('draws the views of the outfit from the picked picture', () => {
@@ -360,22 +386,36 @@ describe('the store', () => {
   })
 
   it('draws four drafts in one job and keeps the look with each', async () => {
-    await start({ picked: '', pictures: [], state: state({ step: 'drafts' }) })
+    await start({ picked: '', pictures: [], state: state({ step: 'drafts', look: { ...LOOK, extra: 'red bag', loras: OWN } }) })
     await studio.drawDrafts()
     expect(backend.posts('studio/prompt')[0]).toMatchObject({ style: { family: 'sdxl' }, task: { kind: 'draft' }, batch: 4, references: [] })
     FakeSocket.open[0].say('executed', { prompt_id: 'job1', output: { images: [1, 2, 3, 4].map((index) => ({ filename: `${index}.png`, subfolder: '', type: 'temp' })) } })
     await flushPromises()
     await settle()
-    expect(backend.stored.pictures.map((entry) => [entry.kind, (entry.note.look as StudioLook).name])).toEqual(Array(4).fill(['draft', 'Mira']))
+    expect(backend.stored.pictures.map((entry) => [entry.kind, (entry.note.look as StudioLook).face])).toEqual(Array(4).fill(['draft', 'red hair, green eyes']))
     expect(stored().jobs).toEqual([])
     const first = backend.stored.pictures[0]
     studio.pick(first.id)
     await settle()
     expect([backend.stored.picked, stored().step]).toEqual([first.id, 'sheet'])
-    // The look of a draft can be taken again; the name stays.
-    studio.setLook({ ...LOOK, name: 'Other', face: 'blue hair' })
+    // The look of a draft can be taken again, with its other tags and LoRAs; the name stays.
+    studio.setLook({ ...LOOK, face: 'blue hair', extra: '', loras: [] })
     studio.useLook(first)
-    expect(studio.state.value.look).toMatchObject({ name: 'Other', face: 'red hair, green eyes' })
+    expect(studio.state.value.look).toMatchObject({ face: 'red hair, green eyes', extra: 'red bag', loras: OWN })
+    expect(studio.name.value).toBe('Mira')
+  })
+
+  it('loads the LoRAs of the character for drafts and the quick sheet, not for the edit model', async () => {
+    await start({ state: state({ look: { ...LOOK, loras: [{ name: 'ink.safetensors', strength: 1 }, ...OWN, { name: '', strength: 1 }] } }) }, (server) => {
+      server.styles = [{ ...style('s1', 'sdxl'), loras: [{ name: 'ink.safetensors', strength: 0.5 }] }, style('e1', 'qwen_edit')]
+    })
+    await studio.drawDrafts()
+    await studio.quickSheet('outfit')
+    await studio.draw('outfit', 'side')
+    await studio.openInComfy('outfit', 'side')
+    const loras = [...backend.posts('studio/prompt'), ...backend.posts('studio/open')].map((body) => (body.style as { loras: unknown }).loras)
+    const both = [{ name: 'ink.safetensors', strength: 0.5 }, ...OWN]
+    expect(loras).toEqual([both, both, [], []])
   })
 
   it('removes what nothing shows any more', async () => {
@@ -430,6 +470,28 @@ describe('the store', () => {
     expect(backend.stored.character).toBe(saved?.id)
     expect(stored().sheets[0].saved).toBe('outfit1')
     expect(studio.character.value).toBe(saved?.id)
+    // One name: the design goes by the name its character got.
+    expect([studio.name.value, backend.stored.name]).toEqual(['Mira of the North', 'Mira of the North'])
+  })
+
+  it('saves the LoRAs of the look with the character, and adds only new ones later', async () => {
+    await start({ state: withView(state({ look: { ...LOOK, extra: 'red bag', loras: [...OWN, { name: '', strength: 1 }] } }), 'outfit', 'front', { picture: sha(5) }), pictures: [picture(1), picture(5, 'view')] })
+    const first = await studio.saveCharacter('outfit')
+    expect(first).toMatchObject({ name: 'Mira', body: 'tall, red bag', loras: [{ sha256: '', name: 'people/mira.safetensors', strength: 0.7, clip_strength: 0.7, active: true }] })
+    backend.character = { ...backend.character, loras: [{ ...backend.character.loras[0], strength: 0.3 }] }
+    studio.setLook({ ...studio.state.value.look, loras: [...OWN, { name: 'coat.safetensors', strength: 1 }] })
+    const second = await studio.saveCharacter('outfit')
+    expect(second?.loras.map((entry) => [entry.name, entry.strength])).toEqual([['people/mira.safetensors', 0.3], ['coat.safetensors', 1]])
+  })
+
+  it('keeps the pictures of a save when the LoRAs are refused, and says so', async () => {
+    await start({ state: withView(state({ look: { ...LOOK, loras: OWN } }), 'outfit', 'front', { picture: sha(5) }), pictures: [picture(1), picture(5, 'view')] })
+    useToasts().toasts.value = []
+    backend.intercept = (call) => (call.path.startsWith('characters/') && call.body?.loras ? new Response(JSON.stringify({ success: false, error: 'Too many.' }), { status: 400, headers: { 'Content-Type': 'application/json' } }) : undefined)
+    const saved = await studio.saveCharacter('outfit')
+    expect(saved?.images).toHaveLength(2)
+    expect(studio.character.value).toBe(saved?.id)
+    expect(useToasts().toasts.value.map((toast) => [toast.kind, toast.message])).toEqual([['warning', 'The pictures are saved, but the LoRAs were not added to the character: Too many.']])
   })
 
   it('saves the base without an outfit and a dress sheet as a new outfit of the same character', async () => {

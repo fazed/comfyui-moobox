@@ -11,7 +11,7 @@ import os
 import re
 
 from .characterbuild import BASES, LAYERS, minor_words, proportions_of
-from .charactertext import character_text, joined_tags, sentences, tag_key, tags_of
+from .charactertext import bare, character_text, joined_tags, sentences, tag_key, tags_of
 
 FOLDER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "studio")
 MAX_TEXT = 8000
@@ -56,6 +56,11 @@ LOADERS = {"checkpoints": ("model", "ckpt_name"), "diffusion_models": ("model", 
 NUMBERS = {"steps": ("sampler", "steps", 1, 150, True), "cfg": ("sampler", "cfg", 0, 30, False), "shift": ("shift", "shift", 0, 20, False), "width": ("latent", "width", 256, 4096, True),
            "height": ("latent", "height", 256, 4096, True), "batch": ("latent", "batch_size", 1, 8, True), "seed": ("sampler", "seed", 0, MAX_SEED, True)}
 NAMES = {"sampler": ("sampler", "sampler_name"), "scheduler": ("sampler", "scheduler")}
+
+# What the page offers without ComfyUI, as in the development server; else ComfyUI names its own (`sampling` in `manager/comfy.py`).
+SAMPLERS = ["euler", "euler_ancestral", "heun", "dpm_2", "dpm_2_ancestral", "lms", "dpmpp_2s_ancestral", "dpmpp_sde", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_3m_sde", "ddim", "uni_pc", "lcm",
+            "res_multistep"]
+SCHEDULERS = ["normal", "simple", "karras", "exponential", "sgm_uniform", "ddim_uniform", "beta", "linear_quadratic", "kl_optimal"]
 
 # What a draft always is, because the sheet is made from it.
 DRAFT = "solo, full body, standing, straight-on, looking at viewer, arms at sides, simple background, white background"
@@ -152,9 +157,11 @@ def adult_only(look: dict, dressed: bool) -> None:
 
 
 def about(look: dict, dressed: bool) -> str:
-    """What the character looks like, for an instruction: one view cannot tell what another shows, so the words go along every time."""
+    """What the character looks like, for an instruction: one view cannot tell what another shows, so the words go along every time.
+    The weight of a tag, `(blue eyes:1.2)`, is for the text encoder of a draft and stays out of a sentence."""
     text = drawn(look, dressed)
-    return sentences(f"Details of the character: {text['tags']}." if text["tags"] else "", text["description"])
+    tags = ", ".join(bare(tag) for tag in tags_of(text["tags"]))
+    return sentences(f"Details of the character: {tags}." if tags else "", text["description"])
 
 
 def ended(text: str) -> str:
@@ -249,12 +256,14 @@ def with_references(prompt: dict, value) -> None:
                 other["inputs"] = {key: item for key, item in other["inputs"].items() if item != [node, 0]}
 
 
-def catalog() -> dict:
-    """What the page needs to offer the engines: the families with their model parts and numbers, the views and the sizes."""
+def catalog(sampling: dict | None = None) -> dict:
+    """What the page needs to offer the engines: the families with their model parts and numbers, the views, the sizes, and the samplers and schedulers:
+    those of `sampling`, which ComfyUI named, or the built-in lists."""
     return {"families": [{"id": name, **{key: family[key] for key in ("label", "task", "models", "settings", "positive", "negative", "note", "downloads") if key in family}}
                          for name, family in FAMILIES.items()],
             "views": [{"id": view, "label": label, "size": size} for view, (label, size, _) in VIEWS.items()], "sizes": {name: list(size) for name, size in SIZES.items()},
-            "limits": {"loras": MAX_LORAS, "references": MAX_REFERENCES}}
+            "limits": {"loras": MAX_LORAS, "references": MAX_REFERENCES},
+            **{key: list((sampling or {}).get(key) or names) for key, names in (("samplers", SAMPLERS), ("schedulers", SCHEDULERS))}}
 
 
 def style_of(value) -> dict:

@@ -43,7 +43,8 @@ from .http.routes import Context, register
 ENV_FLAG = "MOOBOX_MANAGER"
 
 
-def make_context(user_dir: str, folders: Callable[[str], list[str]], standalone: bool = False, transport: Callable | None = None, versions: Callable[[], dict] | None = None, bridge_transport=None) -> Context:
+def make_context(user_dir: str, folders: Callable[[str], list[str]], standalone: bool = False, transport: Callable | None = None, versions: Callable[[], dict] | None = None, bridge_transport=None,
+                 sampling: Callable[[], dict] | None = None) -> Context:
     folder = os.path.join(user_dir, "moobox")
     settings = SettingsStore(os.path.join(folder, "settings.json"))
     library = LibraryService(Database(os.path.join(folder, "manager.db")), folders, settings, standalone)
@@ -79,7 +80,7 @@ def make_context(user_dir: str, folders: Callable[[str], list[str]], standalone:
     bridge = Bridge(bridge_transport)
     return Context(settings, themes, os.path.join(PACK_DIR, "ui", "dist"), library, detail, fileops, sync, downloads, recipes, analysis, updates, usage, examples, example_downloads, secondary, bridge=bridge,
                    workflows=WorkflowService(library, fileops, sync, downloads), wildcards=WildcardService(library, fileops, detail.temp_path),
-                   sidecars=sidecars, backups=backups, doctor=doctor, agent=agent, stacks=stacks, tags=tags, characters=characters, studio=studio,
+                   sidecars=sidecars, backups=backups, doctor=doctor, agent=agent, stacks=stacks, tags=tags, characters=characters, studio=studio, sampling=sampling,
                    mcp=McpServer(McpCanvasTools(bridge, stacks, characters, *tool_services)))
 
 
@@ -131,12 +132,13 @@ def attach(app: web.Application, context: Context, legacy_dirs: list[str] | None
     app.on_cleanup.append(stop)
 
 
-def install(prompt_server, get_user_dir: Callable[[], str], folders: Callable[[str], list[str]], versions: Callable[[], dict] | None = None, bridge_transport=None) -> bool:
+def install(prompt_server, get_user_dir: Callable[[], str], folders: Callable[[str], list[str]], versions: Callable[[], dict] | None = None, bridge_transport=None,
+            sampling: Callable[[], dict] | None = None) -> bool:
     """Register the routes on the ComfyUI server unless MOOBOX_MANAGER=0."""
     if os.environ.get(ENV_FLAG) == "0":
         return False
     global _installed
-    context = make_context(get_user_dir(), folders, versions=versions, bridge_transport=bridge_transport)
+    context = make_context(get_user_dir(), folders, versions=versions, bridge_transport=bridge_transport, sampling=sampling)
     register(prompt_server.routes, context)
     attach(prompt_server.app, context, legacy.default_dirs())
     _installed = context

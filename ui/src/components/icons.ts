@@ -59,6 +59,7 @@ export const ICON_PATHS = {
   pause: ['M7 4h3v16H7z', 'M14 4h3v16h-3z'],
   play: ['m7 4 13 8-13 8V4Z'],
   plus: ['M12 5v14', 'M5 12h14'],
+  minus: ['M5 12h14'],
   alert: ['M12 9v4', 'M12 17h.01', 'M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z'],
   image: ['M3 5h18v14H3z', 'm3 16 5-5 4 4 3-3 6 6', 'M15.5 9.5h.01'],
   grid: ['M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M3 14h7v7H3z', 'M14 14h7v7h-7z'],

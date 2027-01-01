@@ -189,9 +189,9 @@ def commands(plan: Plan) -> list:
     if plan.js:
         steps.append(("JavaScript tests", PACK, [bun, "test", "./tests/"]))
     if plan.vitest == ["*"]:
-        steps.append(("ui tests", UI, [bun, "run", "vitest", "run"]))
+        steps.append(("ui tests", UI, [bun, "--bun", "vitest", "run"]))
     elif plan.vitest:
-        steps.append(("ui tests (related)", UI, [bun, "run", "vitest", "related", "--run", "--passWithNoTests", *plan.vitest]))
+        steps.append(("ui tests (related)", UI, [bun, "--bun", "vitest", "related", "--run", "--passWithNoTests", *plan.vitest]))
     if plan.typecheck:
         steps.append(("ui typecheck", UI, [bun, "run", "typecheck"]))
     if plan.dist_check:

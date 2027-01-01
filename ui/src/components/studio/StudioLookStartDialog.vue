@@ -3,6 +3,7 @@
  * Start the look from something that exists: a character of the library in one of its outfits, or a prompt, an image
  * or a recipe, which the manager divides over face, body and outfit (`characters/draft`) as it does for a new
  * character. The dialog only answers the look (`use`); the Look step asks before it replaces what is there.
+ * `loras` are the files ComfyUI lists, to name the LoRAs of a character by.
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useTimeoutFn } from '@vueuse/core'
@@ -16,6 +17,7 @@ import { checkImages } from '@/utils/characters'
 import { blankLook, lookOfCharacter, type StudioLook } from '@/utils/studio'
 import { t } from '@/i18n'
 
+const props = withDefaults(defineProps<{ loras?: string[] }>(), { loras: () => [] })
 const emit = defineEmits<{ close: []; use: [look: StudioLook, catalog: boolean] }>()
 
 const SOURCES = ['character', 'prompt', 'image', 'recipe'] as const
@@ -86,7 +88,7 @@ watch(source, (value) => {
 /** The look a divided prompt gives: its sections, and an outfit only when it names clothes. */
 function lookOfDraft({ draft }: CharacterDraftResult): StudioLook {
   const blank = blankLook()
-  return { ...blank, name: draft.name, face: draft.face, body: draft.body, description: draft.description, negative: draft.negative, outfit: { ...blank.outfit!, tags: draft.outfit } }
+  return { ...blank, face: draft.face, body: draft.body, description: draft.description, negative: draft.negative, outfit: { ...blank.outfit!, tags: draft.outfit } }
 }
 
 async function divide(from: Parameters<typeof charactersApi.draft>[0] | File): Promise<void> {
@@ -113,7 +115,7 @@ function onImage(file: File): void {
 const ready = computed(() => (source.value === 'character' ? !!character.value : source.value === 'prompt' ? !!prompt.value.trim() : false))
 
 function onSubmit(): void {
-  if (source.value === 'character' && character.value) emit('use', lookOfCharacter(character.value, outfit.value), true)
+  if (source.value === 'character' && character.value) emit('use', lookOfCharacter(character.value, outfit.value, props.loras), true)
   else if (source.value === 'prompt' && prompt.value.trim()) void divide({ text: prompt.value })
 }
 

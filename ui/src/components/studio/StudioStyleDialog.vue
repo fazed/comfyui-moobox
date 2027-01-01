@@ -11,10 +11,13 @@ import { useTimeoutFn } from '@vueuse/core'
 import AppIcon from '../AppIcon.vue'
 import ModalShell from '../ModalShell.vue'
 import StateBlock from '../StateBlock.vue'
+import StudioCombobox from './StudioCombobox.vue'
+import StudioFilePicker from './StudioFilePicker.vue'
 import { recipesApi } from '@/api/recipes'
 import type { StudioFamily, StudioStyle, StyleFields } from '@/api/studio'
 import type { ModelPrefix, RecipeItem } from '@/api/types'
 import { useConfirm } from '@/composables/useFeedback'
+import { useModelThumbs } from '@/composables/useModelThumbs'
 import { recipeTitle } from '@/composables/useRecipeActions'
 import type { StudioStore } from '@/composables/useStudio'
 import { toGenerationView } from '@/utils/generation'
@@ -31,9 +34,6 @@ const { confirm } = useConfirm()
 
 /** The folder of ComfyUI the LoRAs of a style come from. */
 const LORAS = 'loras'
-/** The samplers and schedulers ComfyUI ships with, as suggestions: the fields take any name. */
-const SAMPLERS = ['euler', 'euler_ancestral', 'heun', 'dpm_2', 'dpm_2_ancestral', 'lms', 'dpmpp_2s_ancestral', 'dpmpp_sde', 'dpmpp_2m', 'dpmpp_2m_sde', 'dpmpp_3m_sde', 'ddim', 'uni_pc', 'lcm', 'res_multistep']
-const SCHEDULERS = ['normal', 'simple', 'karras', 'exponential', 'sgm_uniform', 'ddim_uniform', 'beta', 'linear_quadratic', 'kl_optimal']
 /** The names other programs write in a recipe for the same samplers. */
 const SAMPLER_NAMES: Record<string, string> = {
   'euler a': 'euler_ancestral', 'dpm++ 2m': 'dpmpp_2m', 'dpm++ 2m sde': 'dpmpp_2m_sde', 'dpm++ sde': 'dpmpp_sde', 'dpm++ 2s a': 'dpmpp_2s_ancestral', 'dpm++ 3m sde': 'dpmpp_3m_sde', 'dpm2': 'dpm_2', 'dpm2 a': 'dpm_2_ancestral', unipc: 'uni_pc',
@@ -48,12 +48,18 @@ const families = computed(() => props.studio.engines.value?.families.filter((fam
 const styles = computed(() => props.studio.stylesFor(props.task))
 const chosen = computed(() => (props.task === 'draft' ? props.studio.style.value : props.studio.engine.value)?.id ?? '')
 const maxLoras = computed(() => props.studio.engines.value?.limits.loras ?? 0)
+/** The samplers and schedulers of this ComfyUI. */
+const samplers = computed(() => (props.studio.engines.value?.samplers ?? []).map((value) => ({ value })))
+const schedulers = computed(() => (props.studio.engines.value?.schedulers ?? []).map((value) => ({ value })))
+const lists = (options: { value: string }[], name: string) => options.some((option) => option.value === name)
 const familyOf = (id: string): StudioFamily | undefined => families.value.find((family) => family.id === id)
 
 // --- The model files of ComfyUI ----------------------------------------------
 
 /** The lists were asked for: only then a file can be called missing. */
 const loaded = ref(false)
+/** The previews for the file pickers of the form, asked for when one opens. */
+const thumbs = useModelThumbs()
 const filesOf = (folder: string): string[] => props.studio.models.value[folder] ?? []
 
 async function loadModels(): Promise<void> {
@@ -246,7 +252,8 @@ function fromRecipe(recipe: RecipeItem): void {
   const part = 'model' in of.models ? 'model' : Object.keys(of.models)[0]
   const checkpoint = recipe.checkpoint?.file_name || recipe.checkpoint?.name || ''
   const params = Object.fromEntries((toGenerationView(recipe.gen_params)?.params ?? []).map((param) => [param.key, param.value]))
-  const sampler = (params.sampler ?? '').trim().toLowerCase()
+  const named = (params.sampler ?? '').trim().toLowerCase()
+  const sampler = SAMPLER_NAMES[named] ?? named.replace(/ /g, '_')
   const scheduler = (params.scheduler ?? '').trim().toLowerCase().replace(/ /g, '_')
   const [width, height] = (params.size ?? '').split('×').map(Number)
   const number = (value: string | undefined, fallback: number) => (value && Number.isFinite(Number(value)) ? Number(value) : fallback)
@@ -261,8 +268,8 @@ function fromRecipe(recipe: RecipeItem): void {
         .map((lora) => ({ name: fileIn(LORAS, lora.file_name!), strength: numberOf(lora.strength, 1) })),
       steps: number(params.steps, base.steps),
       cfg: number(params.cfg, base.cfg),
-      sampler: SAMPLERS.includes(SAMPLER_NAMES[sampler] ?? sampler.replace(/ /g, '_')) ? (SAMPLER_NAMES[sampler] ?? sampler.replace(/ /g, '_')) : base.sampler,
-      scheduler: SCHEDULERS.includes(scheduler) ? scheduler : base.scheduler,
+      sampler: lists(samplers.value, sampler) ? sampler : base.sampler,
+      scheduler: lists(schedulers.value, scheduler) ? scheduler : base.scheduler,
       width: width > 0 && height > 0 ? width : base.width,
       height: width > 0 && height > 0 ? height : base.height,
     },
@@ -330,11 +337,7 @@ onMounted(loadModels)
           <legend class="lm-overline mb-2">{{ t('studio.style.form.models') }}</legend>
           <div v-for="{ part, folder } in parts" :key="part" class="flex flex-col">
             <label class="lm-label" :for="`studio-style-model-${part}`">{{ partLabel(part) }} <span class="font-normal text-muted">({{ folder }})</span></label>
-            <select :id="`studio-style-model-${part}`" v-model="form.models[part]" class="lm-select phone:min-h-touch" :data-testid="`studio-style-model-${part}`">
-              <option value="">{{ t('studio.style.form.chooseFile') }}</option>
-              <option v-if="form.models[part] && !filesOf(folder).includes(form.models[part])" :value="form.models[part]">{{ t('studio.style.form.missingOption', { file: form.models[part] }) }}</option>
-              <option v-for="file in filesOf(folder)" :key="file" :value="file">{{ file }}</option>
-            </select>
+            <StudioFilePicker :id="`studio-style-model-${part}`" v-model="form.models[part]" :files="filesOf(folder)" :folder="folder" :thumbs="thumbs" :ready="loaded" :data-testid="`studio-style-model-${part}`" />
           </div>
         </fieldset>
 
@@ -355,14 +358,10 @@ onMounted(loadModels)
 
         <fieldset class="flex flex-col gap-2">
           <legend class="lm-overline mb-2">{{ t('studio.style.form.loras') }}</legend>
-          <div v-for="(lora, index) in form.loras" :key="index" class="grid grid-cols-[minmax(0,1fr)_6rem_auto] items-end gap-2 phone:grid-cols-[minmax(0,1fr)_5rem_auto]" data-testid="studio-style-lora">
-            <div class="flex min-w-0 flex-col">
+          <div v-for="(lora, index) in form.loras" :key="index" class="grid grid-cols-[minmax(0,1fr)_6rem_auto] items-end gap-2 phone:grid-cols-[minmax(0,1fr)_auto]" data-testid="studio-style-lora">
+            <div class="flex min-w-0 flex-col phone:col-span-full">
               <label class="lm-label" :for="`studio-style-lora-${index}`">{{ t('studio.style.form.lora', { index: index + 1 }) }}</label>
-              <select :id="`studio-style-lora-${index}`" v-model="lora.name" class="lm-select phone:min-h-touch" :data-testid="`studio-style-lora-${index}`">
-                <option value="">{{ t('studio.style.form.chooseFile') }}</option>
-                <option v-if="lora.name && !filesOf(LORAS).includes(lora.name)" :value="lora.name">{{ t('studio.style.form.missingOption', { file: lora.name }) }}</option>
-                <option v-for="file in filesOf(LORAS)" :key="file" :value="file">{{ file }}</option>
-              </select>
+              <StudioFilePicker :id="`studio-style-lora-${index}`" v-model="lora.name" :files="filesOf(LORAS)" :folder="LORAS" :thumbs="thumbs" :ready="loaded" :data-testid="`studio-style-lora-${index}`" />
             </div>
             <div class="flex flex-col">
               <label class="lm-label" :for="`studio-style-lora-${index}-strength`">{{ t('studio.style.form.strength') }}</label>
@@ -397,13 +396,11 @@ onMounted(loadModels)
             </div>
             <div class="flex flex-col">
               <label class="lm-label" for="studio-style-sampler">{{ t('studio.style.form.sampler') }}</label>
-              <input id="studio-style-sampler" v-model.trim="form.sampler" class="lm-input phone:min-h-touch" autocomplete="off" spellcheck="false" maxlength="60" list="studio-style-samplers" data-testid="studio-style-sampler" />
-              <datalist id="studio-style-samplers"><option v-for="name in SAMPLERS" :key="name" :value="name" /></datalist>
+              <StudioCombobox id="studio-style-sampler" v-model="form.sampler" :options="samplers" :placeholder="t('studio.style.form.chooseSampler')" :empty-text="t('studio.picker.noName')" data-testid="studio-style-sampler" />
             </div>
             <div class="flex flex-col">
               <label class="lm-label" for="studio-style-scheduler">{{ t('studio.style.form.scheduler') }}</label>
-              <input id="studio-style-scheduler" v-model.trim="form.scheduler" class="lm-input phone:min-h-touch" autocomplete="off" spellcheck="false" maxlength="60" list="studio-style-schedulers" data-testid="studio-style-scheduler" />
-              <datalist id="studio-style-schedulers"><option v-for="name in SCHEDULERS" :key="name" :value="name" /></datalist>
+              <StudioCombobox id="studio-style-scheduler" v-model="form.scheduler" :options="schedulers" :placeholder="t('studio.style.form.chooseScheduler')" :empty-text="t('studio.picker.noName')" data-testid="studio-style-scheduler" />
             </div>
           </div>
           <p v-if="family.note" class="lm-hint" data-testid="studio-style-note">{{ family.note }}</p>

@@ -77,6 +77,9 @@ export interface StudioEngines {
   views: { id: string; label: string; size: string }[]
   sizes: Record<string, [number, number]>
   limits: { loras: number; references: number }
+  /** What the sampler of the ComfyUI the manager runs in takes, with the schedulers other packs added. */
+  samplers: string[]
+  schedulers: string[]
 }
 
 /** The settings pictures are drawn with; the numbers a family does not know are absent. */
