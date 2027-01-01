@@ -81,6 +81,8 @@ export const characterMessages = {
   'characters.field.face.hint': 'Tags for hair, eyes and face. Also the name tag of a known character.',
   'characters.field.body': 'Body',
   'characters.field.body.hint': 'Tags for build, skin and other features of the body.',
+  'characters.field.figure_words': 'Figure',
+  'characters.field.figure_words.hint': 'The words that name the figure in the prompt, for example a girl, a boy, a woman or a man. Empty takes the words of the chosen figure.',
   'characters.field.description': 'Description',
   'characters.field.description.hint': 'The character in sentences, for models that read natural language.',
   'characters.field.negative': 'Negative',

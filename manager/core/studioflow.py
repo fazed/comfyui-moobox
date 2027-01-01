@@ -10,7 +10,7 @@ import math
 import os
 import re
 
-from .characterbuild import BASES, LAYERS, minor_words, proportions_of
+from .characterbuild import BASES, LAYERS, proportions_of
 from .charactertext import bare, character_text, joined_tags, sentences, tag_key, tags_of
 
 FOLDER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "studio")
@@ -25,8 +25,8 @@ COUNT = re.compile(r"\d\+?(?:girl|boy|other)s?")
 SIZES = {"body": (832, 1216), "face": (1024, 1024), "scene": (1216, 832)}
 
 # A family is one built-in workflow: the task it does, the folder of each model it loads, the node that applies a LoRA, its numbers, and its words for quality.
-# `prose` says that the model reads sentences beside tags, `figure` what it is told in place of the tag 1girl or 1boy, and `note` what the page
-# tells about its numbers.
+# `prose` says that the model reads sentences beside tags, `figure` what it is told in place of the tag 1girl or 1boy — a tag for the tag families and a
+# sentence for the prose ones — and `note` what the page tells about its numbers.
 FAMILIES = {
     "sdxl": {"label": "Illustrious and other SDXL models", "task": "draft", "file": "draft_sdxl", "models": {"model": "checkpoints"}, "lora": "LoraLoader", "prose": False,
              "settings": {"steps": 26, "cfg": 5.0, "sampler": "euler_ancestral", "scheduler": "normal", "width": 832, "height": 1216},
@@ -34,9 +34,9 @@ FAMILIES = {
     "anima": {"label": "Anima", "task": "draft", "file": "draft_anima", "models": {"model": "diffusion_models", "text_encoder": "text_encoders", "vae": "vae"}, "lora": "LoraLoaderModelOnly",
               "prose": True, "settings": {"steps": 30, "cfg": 4.0, "sampler": "euler", "scheduler": "simple", "width": 832, "height": 1216},
               "positive": "masterpiece, best quality, score_9, score_8", "negative": "worst quality, low quality, score_1, score_2, score_3, blurry, jpeg artifacts, sepia"},
-    # Without guidance a model does not read the negative text, so the prompt itself says that the person is an adult.
+    # Without guidance a model does not read the negative text, so the prompt itself names the figure.
     "krea2": {"label": "Krea 2", "task": "draft", "file": "draft_krea2", "models": {"model": "diffusion_models", "text_encoder": "text_encoders", "vae": "vae"}, "lora": "LoraLoaderModelOnly",
-              "prose": True, "figure": {"female": "an adult woman", "male": "an adult man"},
+              "prose": True, "figure": {"female": "a woman", "male": "a man"},
               "settings": {"steps": 8, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1536}, "positive": "", "negative": "blurry, low quality",
               "note": "These numbers fit a Turbo model: 8 steps, cfg 1 and sides of 1024 to 2048. A RAW model takes about 52 steps, cfg 3.5 and sides of at most 1024.",
               "downloads": {"model": {"file": "krea2_turbo_fp8_scaled.safetensors", "url": "https://huggingface.co/Comfy-Org/Krea-2"},
@@ -72,8 +72,6 @@ QUICK = "solo, character sheet, reference sheet, turnaround, multiple views, fro
 QUICK_TEXT = ("A character reference sheet of one person on a plain white background: the same character drawn several times side by side, full body from head to feet, "
               "seen from the front, from the side and from behind.")
 QUICK_NEGATIVE = "multiple girls, multiple boys, cropped, feet out of frame, text, watermark, signature"
-# No young body is drawn: the words go into the negative text of every draft.
-ADULT_NEGATIVE = "loli, shota, child, teenage, aged down"
 
 # A view is (label, size, what the instruction asks for). The order is the order of the tiles.
 VIEWS = {
@@ -94,22 +92,14 @@ KEEP_REST = "Keep everything else exactly the same, in the same art style."
 BACKGROUND = "Use a plain flat pure white background, no floor, no cast shadow, no text."
 # A close-up cuts the hair or a hat off without this.
 FACE = "The whole head with all of the hair and any headwear is inside the picture, with some empty space above it."
-NUDE_VIEW = "The character is an adult and completely nude, with the whole naked adult body visible, nothing covered."
-UNDRESS = ("Show the same character completely nude: the whole naked adult body is visible from head to feet, with bare chest, nipples, navel, genitals, bare legs and bare feet. "
-           "Nothing is covered, no clothing, no underwear, no accessories, and the hands are empty. The character is an adult.")
+NUDE_VIEW = "The character is completely nude, with the whole naked body visible, nothing covered."
+UNDRESS = ("Show the same character completely nude: the whole naked body is visible from head to feet, with bare chest, nipples, navel, genitals, bare legs and bare feet. "
+           "Nothing is covered, no clothing, no underwear, no accessories, and the hands are empty.")
 LAYER = "Replace all clothing, armour, headwear, gloves, shoes and accessories of the character with {layer}. Nothing of the old outfit remains and the hands are empty."
 TRY = ("Use the character shown in the reference sheet and draw one single new picture: the character {scene} "
        "Keep the character's face, hair, skin tone, body build and clothes as in the sheet.")
 TRY_END = "One person only, one view, a full background; do not copy the layout of the sheet."
 TASKS = ("draft", "view", "base", "dress", "recolour", "change", "try")
-
-
-class Refused(ValueError):
-    """A picture that is not drawn; `code` names why."""
-
-    def __init__(self, message: str, code: str):
-        super().__init__(message)
-        self.code = code
 
 
 def text_of(value, key: str, limit: int = MAX_TEXT, required: bool = False) -> str:
@@ -134,7 +124,8 @@ def look_of(value) -> dict:
     base = value.get("base", "")
     if base not in ("", *BASES):
         raise ValueError(f"The base of the look must be one of {', '.join(BASES)}, or empty.")
-    return {**{key: text_of(value.get(key, ""), key) for key in ("name", "face", "body", "description", "negative")}, "proportions": proportions_of(value.get("proportions"), strict=False),
+    return {**{key: text_of(value.get(key, ""), key) for key in ("name", "face", "body", "description", "negative")}, "figure_words": text_of(value.get("figure_words", ""), "figure_words", 200),
+            "proportions": proportions_of(value.get("proportions"), strict=False),
             "base": base, "outfit": outfit and {key: text_of(outfit.get(key, ""), f"outfit {key}") for key in ("tags", "description")}}
 
 
@@ -146,14 +137,6 @@ def drawn(look: dict, dressed: bool = True) -> dict[str, str]:
     layer = None if outfit else LAYERS.get(look["base"])
     return {"tags": joined_tags(text["tags"], layer[0]) if layer else text["tags"], "negative": text["negative"],
             "description": sentences(text["description"], f"The character wears {layer[1]}." if layer else "")}
-
-
-def adult_only(look: dict, dressed: bool) -> None:
-    """Refuse a nude picture of a character whose texts name someone who is no adult."""
-    outfit = look["outfit"] or {}
-    words = minor_words(*(look[key] for key in ("name", "face", "body", "description")), *outfit.values())
-    if look["base"] == "nude" and not (dressed and look["outfit"]) and words:
-        raise Refused(f"A character whose texts name someone who is no adult ({', '.join(words[:3])}) is not drawn nude. Choose a grey base layer, or change the texts.", "nude_base_refused")
 
 
 def about(look: dict, dressed: bool) -> str:
@@ -177,10 +160,11 @@ def draft_text(family: dict, look: dict, positive: str, negative: str, sheet: bo
     """(prompt, negative prompt) of a draft, or of a quick sheet."""
     text = drawn(look)
     shown, said, never = (QUICK, QUICK_TEXT, QUICK_NEGATIVE) if sheet else (DRAFT, DRAFT_TEXT, DRAFT_NEGATIVE)
-    count = family.get("figure", {"female": "1girl", "male": "1boy"}).get(look["proportions"]["figure"], "")
+    proportions = look["proportions"]
+    count = look.get("figure_words", "") or family.get("figure", {"female": "1girl", "male": "1boy"}).get(proportions["figure"], "")
     count = "" if any(COUNT.fullmatch(tag_key(tag)) for tag in tags_of(text["tags"])) else count
     tags = joined_tags(positive, count, text["tags"], shown)
-    return (sentences(tags + ".", text["description"], said) if family["prose"] else tags), joined_tags(negative, text["negative"], never, ADULT_NEGATIVE)
+    return (sentences(tags + ".", text["description"], said) if family["prose"] else tags), joined_tags(negative, text["negative"], never)
 
 
 def instruction(task: dict, look: dict) -> tuple[str, str, bool]:
@@ -292,7 +276,6 @@ def prompt_of(body: dict) -> dict:
         raise ValueError("Send a task that the model family of the style does.")
     look = look_of(body.get("look"))
     if family["task"] == "draft":
-        adult_only(look, True)
         sheet = task.get("sheet") is True
         text, negative = draft_text(family, look, style["positive"], style["negative"], sheet)
         # A sheet lies on its side: the long side of the style becomes the width.
@@ -300,7 +283,6 @@ def prompt_of(body: dict) -> dict:
         numbers = {**style, **sides, "batch": body.get("batch", 1)}
     else:
         text, size, dressed = instruction(task, look)
-        adult_only(look, dressed)
         negative = style["negative"]
         numbers = {**style, "batch": 1, "width": SIZES[size][0], "height": SIZES[size][1]}
     prompt = copy.deepcopy(template(family["file"]))

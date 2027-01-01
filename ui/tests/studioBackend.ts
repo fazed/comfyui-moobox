@@ -151,7 +151,6 @@ export function installStudio(overrides: Partial<StudioDesign<unknown>> = {}): S
     if (path === 'studio/engines') return json({ success: true, ...ENGINES })
     if (path === 'studio/styles' && call.method === 'GET') return json({ success: true, styles: backend.styles })
     if (path === 'studio/prompt' || path === 'studio/open') {
-      if (body.look.base === 'nude' && /child/.test(body.look.face)) return fail('nude_base_refused', 400, 'A character whose texts name someone who is no adult is not drawn nude.')
       return json({ success: true, sent: true, prompt: { task: { class_type: 'Task', inputs: body } }, text: `text of ${body.task.kind}${body.task.view ? ` ${body.task.view}` : ''}`, negative: '', width: 832, height: 1216 })
     }
     if (path === 'studio/designs' && call.method === 'POST') {

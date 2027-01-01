@@ -1,11 +1,10 @@
-"""The build and the base of a character: the measures and the words they give, the colours, what raises the revision, and the nude base that is refused for a
-character whose texts name someone who is no adult."""
+"""The build and the base of a character: the measures and the words they give, the colours, and what raises the revision."""
 import json
 import unittest
 
 from test_manager_characters import CharacterCase
 from manager.core import characterbuild
-from manager.core.characterbuild import build_words, catalog, minor_words, palette_of, proportions_of
+from manager.core.characterbuild import build_words, catalog, palette_of, proportions_of
 from manager.core.charactertext import character_text, chosen_text, saved_character
 
 FEMALE = {"figure": "female", "measures": {"waist": "narrow", "chest": "d", "height": "8"}}
@@ -34,6 +33,7 @@ class Measures(unittest.TestCase):
     def test_the_stored_form(self):
         self.assertEqual(proportions_of({"figure": "female", "measures": {"waist": "narrow", "hips": "average", "chest": "c", "height": "7.5", "fat": "lean"}}),
                          {"figure": "female", "measures": {"waist": "narrow", "fat": "lean"}})
+        self.assertEqual(proportions_of({"figure": "female", "measures": {"chest": "c"}}), {"figure": "female", "measures": {}})
         self.assertEqual(proportions_of({"figure": "", "measures": {"waist": "narrow"}}), {"figure": "", "measures": {}})
         self.assertEqual(proportions_of({}), {"figure": "", "measures": {}})
         for value in (None, [], {"figure": "other"}, {"figure": "male", "measures": []}, {"figure": "male", "measures": {"chest": "d"}}, {"figure": "male", "measures": {"nose": "wide"}},
@@ -42,6 +42,7 @@ class Measures(unittest.TestCase):
                 proportions_of(value)
         # The copy in a workflow can come from anyone and from a later version.
         self.assertEqual(proportions_of({"figure": "male", "measures": {"chest": "d", "waist": "wide", "nose": 3}}, strict=False), {"figure": "male", "measures": {"waist": "wide"}})
+        self.assertEqual(proportions_of({"figure": "male", "age": "old", "measures": {}}, strict=False), {"figure": "male", "measures": {}})
         self.assertEqual(proportions_of("x", strict=False), {"figure": "", "measures": {}})
 
     def test_the_words_of_the_measures(self):
@@ -67,12 +68,6 @@ class Measures(unittest.TestCase):
         for value in ([], {"hair": "silver"}, {"hair": "#fff"}, {"": "#ffffff"}, {"x" * 61: "#ffffff"}, {"hair": 3}, {str(number): "#ffffff" for number in range(41)}):
             with self.assertRaises(ValueError, msg=value):
                 palette_of(value)
-
-    def test_words_that_name_no_adult(self):
-        self.assertEqual(minor_words("1girl, LOLI, flat chest", "a 14 year old", "female_child", "age: 9", "Teenage witch, 16yo"), ["loli", "14 year old", "child", "age: 9", "teenage", "16yo"])
-        for text in ("childhood friend, kidney, minor scar, mature female", "a 25 year old woman, aged 40", "young woman, petite, flat chest, school uniform", "18 years old", "300 years old elf"):
-            self.assertEqual(minor_words(text), [], text)
-
 
 class Text(unittest.TestCase):
     def test_the_build_goes_after_the_body_and_the_nude_base_only_without_an_outfit(self):
@@ -138,27 +133,25 @@ class Stored(CharacterCase):
             await self.update(character, 400, **fields)
         self.assertEqual(await self.show(character["id"]), character)
 
-    async def test_a_nude_base_needs_an_adult(self):
-        for fields in ({"face": "loli, silver hair"}, {"description": "A 15 year old mage."}, {"tags": ["child"]}, {"notes": "teenager"}, {"outfits": [{"name": "Uniform", "tags": "kindergarten_uniform"}]}):
-            answer = await self.post("characters", {"name": "Ayla", "base": "nude", **fields}, 400)
-            self.assertEqual(answer["code"], "nude_base_refused", fields)
-            self.assertIn("grey base layer", answer["error"])
-        self.assertEqual(self.names(), [])
-        # Neither order gets past it: the base after the text, or the text after the base.
-        young = await self.create(face="loli")
-        self.assertEqual((await self.update(young, 400, base="nude"))["code"], "nude_base_refused")
-        self.assertEqual((await self.update(young, base="bodysuit"))["base"], "bodysuit")
-        adult = await self.create(name="Bram", face="mature male, beard", description="A 40 year old smith.", base="nude")
-        self.assertEqual((await self.update(adult, 400, body="shota"))["code"], "nude_base_refused")
-        self.assertEqual((await self.show(adult["id"]))["base"], "nude")
+    async def test_a_nude_base_is_taken_from_any_text(self):
+        for index, fields in enumerate(({"face": "loli, silver hair"}, {"description": "A 15 year old mage."}, {"tags": ["child"]}, {"notes": "teenager"}, {"outfits": [{"name": "Uniform", "tags": "kindergarten_uniform"}]})):
+            character = await self.create(name=f"Ayla {index}", base="nude", **fields)
+            self.assertEqual((character["base"], character["words"]["base_tags"]), ("nude", "nude"), fields)
+        # Neither order is refused: the base after the text, or the text after the base.
+        young = await self.create(name="Yola", face="loli")
+        self.assertEqual((await self.update(young, base="nude"))["base"], "nude")
+        adult = await self.create(name="Bram", face="mature male, beard", description="A 40 year old smith.")
+        self.assertEqual(adult["base"], "")
+        adult = await self.update(adult, body="shota", base="nude")
+        self.assertEqual(adult["base"], "nude")
         self.assertEqual((await self.update(adult, body="shota", base=""))["words"]["base_tags"], "")
 
-    async def test_a_file_from_elsewhere_does_not_bring_it_in(self):
+    async def test_a_file_from_elsewhere_keeps_its_texts_and_its_base(self):
         character = await self.create(face="mature female", base="nude")
         path = self.file(character["id"])
         path.write_text(json.dumps({**self.stored(character["id"]), "body": "female child"}), encoding="utf-8")
         shown = await self.show(character["id"])
-        self.assertEqual((shown["body"], shown["base"], shown["text"][""]["tags"]), ("female child", "", "mature female, female child"))
+        self.assertEqual((shown["body"], shown["base"], shown["text"][""]["tags"]), ("female child", "nude", "mature female, female child, nude"))
         path.write_text(json.dumps({**self.stored(character["id"]), "body": "tail", "base": "naked"}), encoding="utf-8")
         self.assertEqual(await self.show(character["id"]), (409, "character_unreadable"))
 

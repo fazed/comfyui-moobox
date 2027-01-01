@@ -120,11 +120,10 @@ describe('the editor', () => {
   let wrapper: VueWrapper | null = null
   let backend: CharacterBackend
 
-  async function open(overrides: Parameters<typeof installCharacters>[0] = {}, refuse = false) {
+  async function open(overrides: Parameters<typeof installCharacters>[0] = {}) {
     backend = installCharacters(overrides)
     backend.intercept = (call) => {
       if (call.path === 'characters/build') return json({ success: true, ...BUILD })
-      if (refuse && call.body?.base === 'nude') return json({ success: false, error: 'A character whose texts name someone who is no adult (child) cannot have a nude base.', code: 'nude_base_refused' }, 400)
     }
     const router = createRouter({ history: createMemoryHistory(), routes })
     await router.push(`/characters?open=${ID}`)
@@ -221,17 +220,18 @@ describe('the editor', () => {
     expect(updates().at(-1)!.palette).toEqual({ skin: '#c6916a' })
   })
 
-  it('saves the base, and goes back to the stored one with the reason when a nude base is refused', async () => {
-    await open({ face: 'child' }, true)
+  it('saves the base and shows the hint of the choice', async () => {
+    await open({ face: 'child' })
     await get('character-base-bodysuit').setValue(true)
     await flushPromises()
     expect(updates().at(-1)).toMatchObject({ base: 'bodysuit' })
     expect(body().get('[data-testid="character-base"] .lm-hint').text()).toContain('plain grey layer')
     await get('character-base-nude').setValue(true)
     await flushPromises()
-    expect(useToasts().toasts.value.at(-1)!.message).toBe('Could not set the base: A character whose texts name someone who is no adult (child) cannot have a nude base.')
-    expect([(get('character-base-nude').element as HTMLInputElement).checked, (get('character-base-bodysuit').element as HTMLInputElement).checked]).toEqual([false, true])
-    expect(backend.stored.base).toBe('bodysuit')
+    expect(updates().at(-1)).toMatchObject({ base: 'nude' })
+    expect(body().get('[data-testid="character-base"] .lm-hint').text()).toContain('adds the tag nude')
+    expect((get('character-base-nude').element as HTMLInputElement).checked).toBe(true)
+    expect(backend.stored.base).toBe('nude')
   })
 
   it('shows no proportions or base while the manager gave no measures', async () => {

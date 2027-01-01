@@ -98,6 +98,7 @@ Slice 0 in section 8 covers these before anything is built on them.
 - **Base**: how the body shows without an outfit, **nude** or in a grey base layer. A choice per character: see below.
 - A **lock** and a **dice** per field. The dice fills the fields that are not locked with a random choice, for ideas.
 - **Description** in sentences, for models that read those.
+- **Figure words**, the words that name the figure in the prompt, for example "a girl" or "a tall muscular man"; empty, the words of the chosen figure apply.
 - **Style**: the model, its LoRAs, the quality words and the sampler settings, under a name. Made once, **From recipe** or by hand, and used again for every
   character, so all characters of one project look alike. The Studio fills in sensible values for the model family.
 - **Start from**: empty, a prompt, an image, a recipe, a LoRA or an existing character. These exist already, apart from the last one.
@@ -115,7 +116,7 @@ Two base figures, **female** and **male**. All measures exist for both; the ones
 - Each measure is a slider with named steps, such as "narrow, average, wide" or a cup size. **Presets** set all of them: slim, athletic, curvy, heavy, broad.
 - The figure is a drawing mannequin in grey: a smooth body with joints, without clothes and without anatomical detail. It shows front, side and back, with a line
   per head length. Bust and glutes show best from the side, shoulders, waist and arms from the front.
-- The figures are of adults. The height in heads starts at 6, and smaller stylised bodies are not part of this plan.
+- The height in heads starts at 6, and smaller stylised bodies are not part of this plan.
 - Every step has words per model family: tags such as `narrow waist`, `wide hips` or `broad shoulders` for models that read tags, a phrase for the others. An average
   measure adds nothing. Where a model knows fewer steps than the slider, as it will with cup sizes, the figure and the sheet still show the exact value, and the page
   says that the drafts only follow it roughly.
@@ -305,9 +306,9 @@ The Studio follows the sections above, with these differences.
 - **A click on a tag opens its weight**, in every tag field of the Look step. Ctrl+Up and Ctrl+Down change it from the keyboard. The weight is kept in the text as `(blue eyes:1.2)`, so the character gets it too.
 - **Other tags** holds what is not face, hair or body, such as an accessory or the trigger words of a LoRA. They follow the body tags in a prompt and join the Body of the character.
 - **A character has LoRAs of its own**, next to those of the style, 16 together at most. Drafts and the quick sheet load them; the edit model does not. Starting from a character takes its LoRAs, and saving adds the new ones to the character.
-- **A nude picture needs an adult.** The manager refuses to fill in the workflow of a nude base or a nude view when the texts of the character name someone who is no adult.
 - **Without ComfyUI the page says so.** Opened from the development server alone, the Studio shows that it needs the ComfyUI it is served from, and draws nothing.
-- **Krea 2 draws drafts too**, next to the SDXL models and Anima. Its prompt is written in sentences and says that the person is an adult, because a Turbo model does not read the negative text. The style form names the numbers of a Turbo and of a RAW model. The views still come from the edit model.
+- **Krea 2 draws drafts too**, next to the SDXL models and Anima. Its prompt is written in sentences, because a Turbo model does not read the negative text. The style form names the numbers of a Turbo and of a RAW model. The views still come from the edit model.
+- **`figure_words`**, a free text field of the character, names the figure in the draft prompt, for example "a girl", "a young woman" or "a tall muscular man". Set, it takes the place of the words of the family, Krea 2's "a woman" and "a man" and the tag families' 1girl and 1boy; empty, the family's words apply. Where the tags of the character already name a count, the slot stays empty.
 - **The guide by the figure is not built.** The depth guide of slice 4 added a second model and a workflow of its own for a small gain over the proportion tags; the figure is drawn on the design sheet only.
 - **Quick sheet** draws the whole sheet as one picture with the draft style, for a look without an edit model. It is saved as the sheet when no views are drawn.
 

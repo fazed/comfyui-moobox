@@ -8,7 +8,6 @@ from aiohttp import web
 
 from ..core import studioflow
 from ..core.examples import EXTENSIONS
-from ..core.sidecar import DetailError
 from .common import success
 from .detail_routes import invalid, json_body, posts, remove
 from .example_routes import read_upload
@@ -26,8 +25,6 @@ def register_studio(routes: web.RouteTableDef, context) -> None:
     def filled(body: dict) -> dict:
         try:
             return studioflow.prompt_of(body)
-        except studioflow.Refused as error:
-            raise DetailError(error.code, str(error), 400) from None
         except ValueError as error:
             raise invalid(str(error)) from None
 

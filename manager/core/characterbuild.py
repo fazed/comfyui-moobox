@@ -59,10 +59,6 @@ PRESETS = {
 # Words about the same measure that are no step of it.
 ALSO = {"chest": ("medium breasts",), "muscle": ("muscular", "toned female", "toned male", "abs"), "fat": ("chubby", "slim", "slender", "obese"),
         "height": ("tall", "short", "petite")}
-# Words that say a character is no adult. A nude base is refused for a character whose texts hold one.
-MINOR = re.compile(r"(?<![a-z])(?:loli(?:con)?|shota(?:con)?|child(?:ren)?|kids?|toddler|infant|preteen|underage|teen(?:s|age|aged|ager)?|schoolgirl|schoolboy|aged down|"
-                   r"(?:little|young) (?:girl|boy)|kindergarten|elementary school|randoseru)(?![a-z])")
-AGE = re.compile(r"(?<![\d.])(\d{1,2})[\s-]*(?:years?[\s-]*old|yo\b|y/o)|\bage[ds]?:?\s*(\d{1,2})(?![\d.])")
 
 
 def steps_of(measure: str, figure: str) -> list[tuple]:
@@ -105,8 +101,8 @@ def catalog() -> dict:
 
 
 def proportions_of(value, strict: bool = True) -> dict:
-    """The stored form of sent proportions: the figure and the step of each measure that is not average. With `strict` off, as for the copy in a workflow, what is
-    not known counts as not set; otherwise it raises ValueError."""
+    """The stored form of sent proportions: the figure and the step of each measure that is not average. With `strict` off, as for the copy in a
+    workflow, what is not known counts as not set; otherwise it raises ValueError."""
     blank = {"figure": "", "measures": {}}
     if not isinstance(value, dict) or not isinstance(value.get("measures", {}), dict) or value.get("figure", "") not in ("", *FIGURES):
         if strict:
@@ -156,13 +152,3 @@ def palette_of(value) -> dict[str, str]:
             raise ValueError("A colour of the palette needs a part name and a colour such as #a1b2c3.")
         result[part.strip()] = colour
     return result
-
-
-def minor_words(*texts: str) -> list[str]:
-    """The words in the texts that say the character is no adult, and ages under 18."""
-    found = []
-    for text in texts:
-        plain = re.sub(r"[_\s]+", " ", text.casefold())
-        found += [match[0] for match in MINOR.finditer(plain)]
-        found += [match[0].strip() for match in AGE.finditer(plain) if int(match[1] or match[2]) < 18]
-    return list(dict.fromkeys(found))

@@ -389,13 +389,13 @@ describe('the Look step', () => {
     expect(last(studio).palette).toEqual({})
   })
 
-  it('offers nude and the grey layers as base, with the rule for a nude one', async () => {
+  it('offers nude and the grey layers as base, with the hint for a nude one', async () => {
     const { studio } = await open()
     expect(get('character-base').findAll('input[type="radio"]').map((input) => input.attributes('data-testid'))).toEqual(['character-base-nude', 'character-base-tshirt_leggings', 'character-base-tshirt_shorts', 'character-base-bodysuit'])
     expect((get('character-base-bodysuit').element as HTMLInputElement).checked).toBe(true)
     await get('character-base-nude').setValue(true)
     expect(last(studio).base).toBe('nude')
-    expect(get('character-base').get('.lm-hint').text()).toContain('no adult')
+    expect(get('character-base').get('.lm-hint').text()).toContain('drawn nude')
   })
 
   it('starts from a character in one of its outfits, after asking when the look is not empty', async () => {

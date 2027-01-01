@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * The base of a character: how the body shows without an outfit, nude or in a plain grey base layer. It is what "No
- * outfit" gives in a workflow. The manager refuses a nude base for a character whose texts name someone who is no adult.
+ * outfit" gives in a workflow.
  *
  * With `character` and `state` it saves the choice of that character of the library. With `base` alone it reports the
  * choice as `update`, as the Look step of the Studio uses it; `options` then names the bases that can be chosen.

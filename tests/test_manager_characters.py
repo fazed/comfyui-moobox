@@ -94,7 +94,7 @@ class Records(CharacterCase):
         self.assertRegex(outfit["id"], r"^[0-9a-f]{8}$")
         self.assertEqual(character["text"][outfit["id"]], {"tags": "silver hair, red_eyes, tail, robe", "face_tags": "silver hair, red_eyes", "description": "A long robe.", "negative": ""})
         self.assertEqual(await self.show(character["id"]), character)
-        self.assertEqual(set(self.stored(character["id"])), {"format", "id", "revision", "name", "created", "modified", "pinned", "tags", "notes", "face", "body", "description", "negative",
+        self.assertEqual(set(self.stored(character["id"])), {"format", "id", "revision", "name", "created", "modified", "pinned", "tags", "notes", "face", "body", "description", "negative", "figure_words",
                                                             "proportions", "palette", "base", "design", "outfits", "default_outfit", "loras", "images", "cover"})
         await self.create(name="abel")
         _, body = await self.get("characters")

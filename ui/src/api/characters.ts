@@ -114,6 +114,8 @@ export interface Character {
   body: string
   description: string
   negative: string
+  /** The words that name the figure in a prompt, for example 'a girl' or 'a man'; '' takes the words of the figure. */
+  figure_words: string
   proportions: CharacterProportions
   palette: CharacterPalette
   base: CharacterBase
@@ -143,6 +145,7 @@ export interface CharacterFields {
   body?: string
   description?: string
   negative?: string
+  figure_words?: string
   proportions?: CharacterProportions
   palette?: CharacterPalette
   base?: CharacterBase

@@ -45,6 +45,8 @@ export interface StudioLook {
   loras: StudioLora[]
   description: string
   negative: string
+  /** The words that name the figure in a prompt; '' takes the words of the figure. */
+  figure_words: string
   proportions: CharacterProportions
   palette: CharacterPalette
   base: CharacterBase
@@ -109,7 +111,7 @@ export interface StudioState {
   jobs: StudioJob[]
 }
 
-export const blankLook = (): StudioLook => ({ face: '', body: '', extra: '', loras: [], description: '', negative: '', proportions: { figure: '', measures: {} }, palette: {}, base: 'tshirt_leggings', outfit: { name: '', tags: '', description: '', palette: {} } })
+export const blankLook = (): StudioLook => ({ face: '', body: '', extra: '', loras: [], description: '', negative: '', figure_words: '', proportions: { figure: '', measures: {} }, palette: {}, base: 'tshirt_leggings', outfit: { name: '', tags: '', description: '', palette: {} } })
 
 const sheet = (id: string, kind: SheetKind, layout: SheetLayout = 'turnaround', name = '', wear = '', saved = ''): StudioSheet => ({ id, kind, name, wear, layout, saved, views: {} })
 
@@ -134,7 +136,7 @@ export function studioState(stored: unknown): StudioState {
   // An older design has a name in its look too; the name of the design is the only one that counts.
   const { name: _name, ...rawLook } = record(raw.look)
   const outfit = rawLook.outfit === null ? null : { ...blank.look.outfit!, ...record(rawLook.outfit) }
-  const look: StudioLook = { ...blank.look, ...rawLook, extra: text(rawLook.extra), loras: lorasOf(rawLook.loras), proportions: { ...blank.look.proportions, ...record(rawLook.proportions) } as CharacterProportions, palette: record(rawLook.palette) as CharacterPalette, outfit: outfit as StudioOutfit | null }
+  const look: StudioLook = { ...blank.look, ...rawLook, extra: text(rawLook.extra), loras: lorasOf(rawLook.loras), figure_words: text(rawLook.figure_words), proportions: { ...blank.look.proportions, ...record(rawLook.proportions) } as CharacterProportions, palette: record(rawLook.palette) as CharacterPalette, outfit: outfit as StudioOutfit | null }
   const sheets = (Array.isArray(raw.sheets) ? raw.sheets : [])
     .map(record)
     .filter((entry) => typeof entry.id === 'string' && ['outfit', 'base', 'dress'].includes(text(entry.kind)))
@@ -185,7 +187,7 @@ export function newEntries(own: readonly StudioLora[], present: readonly (StackE
 export function lookOfCharacter(character: Character, outfitId: string, files: readonly string[] = []): StudioLook {
   const outfit = character.outfits.find((entry) => entry.id === outfitId)
   return {
-    ...{ face: character.face, body: character.body, extra: '', description: character.description, negative: character.negative },
+    ...{ face: character.face, body: character.body, extra: '', description: character.description, negative: character.negative, figure_words: character.figure_words },
     loras: character.loras.filter((entry) => entry.active).map((entry) => ({ name: fileIn(files, entry.current_name || entry.name), strength: entry.strength })),
     proportions: character.proportions,
     palette: character.palette,
@@ -198,7 +200,7 @@ export function lookOfCharacter(character: Character, outfitId: string, files: r
 export function characterFields(look: StudioLook, name: string): CharacterFields & { name: string } {
   return {
     name,
-    ...{ face: look.face, body: bodyTags(look), description: look.description, negative: look.negative, proportions: look.proportions, palette: look.palette, base: look.base },
+    ...{ face: look.face, body: bodyTags(look), description: look.description, negative: look.negative, figure_words: look.figure_words, proportions: look.proportions, palette: look.palette, base: look.base },
     outfits: look.outfit ? [{ name: look.outfit.name.trim() || 'Outfit', tags: look.outfit.tags, description: look.outfit.description, palette: look.outfit.palette }] : [],
   }
 }
@@ -209,7 +211,7 @@ export type StudioLookWords = Omit<StudioLookText, 'name'>
 /** The words of a look; `wear` replaces the outfit, as a dress sheet does. */
 export function lookText(look: StudioLook, wear?: string): StudioLookWords {
   const outfit = wear !== undefined ? { tags: wear, description: '' } : look.outfit && { tags: look.outfit.tags, description: look.outfit.description }
-  return { face: look.face, body: bodyTags(look), description: look.description, negative: look.negative, proportions: look.proportions, base: look.base, outfit }
+  return { face: look.face, body: bodyTags(look), description: look.description, negative: look.negative, figure_words: look.figure_words, proportions: look.proportions, base: look.base, outfit }
 }
 
 // ------------------------------------------------------------------ sheets

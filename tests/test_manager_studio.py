@@ -1,5 +1,5 @@
 """The Studio: the designs with their pictures, what the page may keep in them, and the built-in workflows filled in for a draft and for the tasks of an edit
-model, with the nude picture that is refused for a character whose texts name someone who is no adult."""
+model."""
 import json
 import re
 import sys
@@ -71,8 +71,7 @@ class Workflows(unittest.TestCase):
         self.assertEqual(answer["text"], "masterpiece, best quality, amazing quality, very aesthetic, absurdres, 1girl, silver hair, green eyes, tan, narrow waist, red coat, boots, solo, "
                                          "full body, standing, straight-on, looking at viewer, arms at sides, simple background, white background")
         self.assertEqual(answer["negative"], "worst quality, low quality, bad anatomy, bad hands, extra digits, hat, multiple views, multiple girls, multiple boys, from behind, "
-                                             "cropped, out of frame, cropped legs, feet out of frame, head out of frame, text, watermark, signature, logo, loli, shota, child, teenage, "
-                                             "aged down")
+                                             "cropped, out of frame, cropped legs, feet out of frame, head out of frame, text, watermark, signature, logo")
         self.assertEqual((prompt["positive"]["inputs"]["text"], prompt["negative"]["inputs"]["text"]), (answer["text"], answer["negative"]))
         self.assertEqual(prompt["model"]["inputs"], {"ckpt_name": "style.safetensors"})
         self.assertEqual(prompt["latent"]["inputs"], {"width": 832, "height": 1216, "batch_size": 4})
@@ -94,6 +93,7 @@ class Workflows(unittest.TestCase):
         # A tag that counts the people is not added twice, and a look without a figure adds none.
         self.assertEqual(studioflow.prompt_of({**DRAFT, "look": {**LOOK, "face": "1boy, silver hair"}})["text"].count("1girl"), 0)
         self.assertNotIn("1girl", studioflow.prompt_of({**DRAFT, "look": {**LOOK, "proportions": {}}})["text"])
+        self.assertIn("a mage woman", studioflow.prompt_of({**DRAFT, "look": {**LOOK, "figure_words": "a mage woman"}})["text"])
         anima = studioflow.prompt_of({**DRAFT, "style": {"family": "anima", "models": MODELS, "positive": "best quality", "negative": ""}, "look": LOOK})
         self.assertEqual(anima["text"], "best quality, 1girl, silver hair, green eyes, tan, narrow waist, red coat, boots, solo, full body, standing, straight-on, looking at viewer, arms at sides, "
                                         "simple background, white background. A mage of thirty. The body has a narrow waist. She wears a red coat. One person alone, full body from head to feet, "
@@ -104,8 +104,8 @@ class Workflows(unittest.TestCase):
 
     def test_a_draft_of_a_model_that_reads_sentences_only(self):
         krea = studioflow.prompt_of({**DRAFT, "style": {"family": "krea2", "models": MODELS, "positive": "anime illustration"}, "look": LOOK})
-        # It is told in words that the person is an adult: at cfg 1 the negative text is not read.
-        self.assertTrue(krea["text"].startswith("anime illustration, an adult woman, silver hair, green eyes, tan, narrow waist, red coat, boots, solo, full body"), krea["text"])
+        # The figure is told in words: at cfg 1 the negative text is not read.
+        self.assertTrue(krea["text"].startswith("anime illustration, a woman, silver hair, green eyes, tan, narrow waist, red coat, boots, solo, full body"), krea["text"])
         self.assertNotIn("1girl", krea["text"])
         self.assertTrue(krea["text"].endswith("A mage of thirty. The body has a narrow waist. She wears a red coat. One person alone, full body from head to feet, standing straight and seen "
                                               "from the front, arms at the sides, on a plain white background."), krea["text"])
@@ -113,8 +113,13 @@ class Workflows(unittest.TestCase):
         self.assertEqual(prompt["clip"]["inputs"], {"clip_name": "encoder.safetensors", "type": "krea2", "device": "default"})
         self.assertEqual({key: prompt["sampler"]["inputs"][key] for key in ("steps", "cfg", "sampler_name", "scheduler")}, {"steps": 8, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple"})
         self.assertEqual((krea["width"], krea["height"], prompt["latent"]["inputs"]), (1024, 1536, {"width": 1024, "height": 1536, "batch_size": 1}))
-        self.assertIn("loli, shota, child, teenage, aged down", krea["negative"])
-        self.assertIn("an adult man", studioflow.prompt_of({**DRAFT, "style": {"family": "krea2", "models": MODELS}, "look": {**LOOK, "proportions": {"figure": "male", "measures": {}}}})["text"])
+        self.assertIn("hat", krea["negative"])
+        self.assertIn("a man", studioflow.prompt_of({**DRAFT, "style": {"family": "krea2", "models": MODELS}, "look": {**LOOK, "proportions": {"figure": "male", "measures": {}}}})["text"])
+        # The figure words of the character take the place of the words of the family.
+        named = studioflow.prompt_of({**DRAFT, "style": {"family": "krea2", "models": MODELS},
+                                      "look": {**LOOK, "figure_words": "a tall woman", "proportions": {"figure": "male", "measures": {}}}})["text"]
+        self.assertTrue(named.startswith("a tall woman, silver hair"), named)
+        self.assertNotIn("a man", named, named)
         # The numbers of the other model of the family are the user's to set, and a LoRA goes after the model alone.
         raw = studioflow.prompt_of({**DRAFT, "style": {"family": "krea2", "models": MODELS, "steps": 52, "cfg": 3.5, "width": 704, "height": 1024, "loras": [{"name": "ink.safetensors"}]}, "look": LOOK})["prompt"]
         self.assertEqual((raw["sampler"]["inputs"]["steps"], raw["sampler"]["inputs"]["cfg"], raw["latent"]["inputs"]["width"]), (52, 3.5, 704))
@@ -159,7 +164,7 @@ class Workflows(unittest.TestCase):
                                                 "simple background, white background"), answer["text"])
         # It shows the character several times and lies on its side.
         self.assertNotIn("multiple views", answer["negative"])
-        self.assertIn("loli, shota, child, teenage, aged down", answer["negative"])
+        self.assertIn("hat", answer["negative"])
         self.assertEqual((answer["width"], answer["height"], answer["prompt"]["latent"]["inputs"]["batch_size"]), (1216, 832, 1))
         prose = studioflow.prompt_of({**styled(DRAFT, family="anima", models=MODELS), "task": {"kind": "draft", "sheet": True}, "look": LOOK})["text"]
         self.assertIn("A character reference sheet of one person on a plain white background", prose)
@@ -170,11 +175,11 @@ class Workflows(unittest.TestCase):
                       "Nothing of the old outfit remains and the hands are empty. Keep the face, hair, "
                       "skin tone, body build and pose exactly the same, in the same art style. Details of the character: silver hair, green eyes, tan, narrow waist, grey t-shirt, grey leggings, "
                       "barefoot. A mage of thirty. The body has a narrow waist. The character wears a plain grey t-shirt", edit("base")["text"])
-        self.assertIn("Show the same character completely nude: the whole naked adult body is visible from head to feet", edit("base", nude)["text"])
-        self.assertIn("The character is an adult. Keep the face, hair, skin tone, body build and pose exactly the same", edit("base", nude)["text"])
+        self.assertIn("Show the same character completely nude: the whole naked body is visible from head to feet", edit("base", nude)["text"])
+        self.assertIn("the hands are empty. Keep the face, hair, skin tone, body build and pose exactly the same", edit("base", nude)["text"])
         self.assertNotIn("red coat", edit("base", nude)["text"])
         # A view without the outfit shows the base; with it, the words of the base stay out.
-        self.assertIn("narrow waist, nude. A mage of thirty. The body has a narrow waist. The character is nude. The character is an adult and completely nude, with the whole naked adult body visible", edit("view", nude, view="side", dressed=False)["text"])
+        self.assertIn("narrow waist, nude. A mage of thirty. The body has a narrow waist. The character is nude. The character is completely nude, with the whole naked body visible", edit("view", nude, view="side", dressed=False)["text"])
         self.assertNotIn("nude", edit("view", nude, view="side")["text"])
         self.assertNotIn("grey", edit("view", view="side")["text"])
         dress = edit("dress", nude, wear="a blue summer dress")["text"]
@@ -213,14 +218,11 @@ class Workflows(unittest.TestCase):
                           "negative": studioflow.FAMILIES["sdxl"]["negative"], "steps": 26, "cfg": 6, "sampler": "euler_ancestral", "scheduler": "normal", "width": 832, "height": 1216})
         self.assertEqual(studioflow.style_of({"family": "qwen_edit", "models": MODELS})["shift"], 3.1)
 
-    def test_no_nude_picture_of_someone_who_is_no_adult(self):
+    def test_a_nude_picture_of_anyone_is_drawn(self):
         young = {**LOOK, "base": "nude", "description": "A schoolgirl of 15 years old."}
         for body in ({**EDIT, "look": young, "task": {"kind": "base"}}, {**EDIT, "look": young, "task": {"kind": "view", "view": "front", "dressed": False}},
                      {**DRAFT, "look": {**young, "outfit": None}}, {**EDIT, "look": {**young, "outfit": None}, "task": {"kind": "try", "scene": "a beach"}}):
-            with self.assertRaises(studioflow.Refused) as caught:
-                studioflow.prompt_of(body)
-            self.assertEqual(caught.exception.code, "nude_base_refused")
-            self.assertIn("schoolgirl", str(caught.exception))
+            self.assertTrue(studioflow.prompt_of(body)["text"])
         # Dressed, or with a grey base layer, the same character is drawn.
         self.assertTrue(studioflow.prompt_of({**EDIT, "look": young, "task": {"kind": "view", "view": "front"}})["text"])
         self.assertTrue(studioflow.prompt_of({**EDIT, "look": {**young, "base": "bodysuit"}, "task": {"kind": "base"}})["text"])
@@ -394,8 +396,8 @@ class Designs(CharacterCase):
         answer = await self.post("studio/prompt", {**EDIT, "look": LOOK, "task": {"kind": "view", "view": "back"}})
         self.assertEqual((answer["width"], answer["prompt"]["output"]["class_type"], answer["prompt"]["image1"]["class_type"]), (832, "PreviewImage", "MooBoxStudioImage"))
         self.assertEqual((await self.post("studio/prompt", {**EDIT, "look": LOOK, "task": {"kind": "view"}}, 400))["code"], "invalid_parameter")
-        refused = await self.post("studio/prompt", {**EDIT, "look": {**LOOK, "base": "nude", "face": "loli"}, "task": {"kind": "base"}}, 400)
-        self.assertEqual(refused["code"], "nude_base_refused")
+        nude = await self.post("studio/prompt", {**EDIT, "look": {**LOOK, "base": "nude", "face": "loli"}, "task": {"kind": "base"}})
+        self.assertIn("completely nude", nude["text"])
         # Without ComfyUI there is no editor to open a workflow in.
         self.assertEqual((await self.post("studio/open", {**EDIT, "look": LOOK, "task": {"kind": "view", "view": "back"}, "name": "Mage - back"}, 400))["code"], "standalone")
         response, body = await self.get("studio/engines")

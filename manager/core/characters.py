@@ -18,7 +18,7 @@ from PIL import Image
 
 from . import previews
 from .characterdraft import divide, from_image, read
-from .characterbuild import base_of, minor_words, palette_of, proportions_of
+from .characterbuild import base_of, palette_of, proportions_of
 from .characterfiles import ID, ROLES, TYPES, characters_folder
 from .charactertext import build_fields, character_text, tag_key
 from .entries import (MAX_ENTRIES, MAX_NAME, SHA256, append_models, check_revision, copy_name, details_of, entries_of, invalid, moment, name_of, paths_of, pinned_of,
@@ -35,7 +35,7 @@ SUFFIX = ".character.json"
 OUTFIT_ID = re.compile(r"[0-9a-f]{8}")
 RECORD_FILE = re.compile(r"([0-9a-f]{32})\.character\.json")
 IMAGE_FILE = re.compile(r"([0-9a-f]{32})_([0-9a-f]{16})\.(?:png|jpg|webp)")
-TEXTS = ("face", "body", "description", "negative")
+TEXTS = ("face", "body", "description", "negative", "figure_words")
 MAX_TEXT = 8000
 MAX_NOTES = 4000
 MAX_OUTFITS = 50
@@ -147,13 +147,8 @@ def images_of(value, old: list[dict], outfits: set[str], before: set[str]) -> li
 
 def blank(character_id: str, now: float) -> dict:
     return {"format": FORMAT, "id": character_id, "revision": 1, "name": "", "created": now, "modified": now, "pinned": False, "tags": [], "notes": "", "face": "", "body": "",
-            "description": "", "negative": "", "proportions": {"figure": "", "measures": {}}, "palette": {}, "base": "", "design": "", "outfits": [], "default_outfit": "", "loras": [],
+            "description": "", "negative": "", "figure_words": "", "proportions": {"figure": "", "measures": {}}, "palette": {}, "base": "", "design": "", "outfits": [], "default_outfit": "", "loras": [],
             "images": [], "cover": ""}
-
-
-def minors_of(record: dict) -> list[str]:
-    """The words in the texts of a character that say it is no adult."""
-    return minor_words(record["name"], *record["tags"], *(record[key] for key in (*TEXTS, "notes")), *(outfit[key] for outfit in record["outfits"] for key in ("name", "tags", "description")))
 
 
 def apply(record: dict, body: dict) -> bool:
@@ -170,8 +165,6 @@ def apply(record: dict, body: dict) -> bool:
     record["default_outfit"] = reference(body.get("default_outfit", record["default_outfit"]), "default_outfit", outfits, old)
     record["images"] = images_of(body.get("images", before["images"]), before["images"], outfits, old)
     record["cover"] = reference(body.get("cover", record["cover"]), "cover", ids_of(record["images"]))
-    if record["base"] == "nude" and (words := minors_of(record)):
-        raise invalid(f"A character whose texts name someone who is no adult ({', '.join(words[:3])}) cannot have a nude base. Choose a grey base layer, or change the texts.", "nude_base_refused")
     return compared(record) != compared(before)
 
 
@@ -214,10 +207,8 @@ def parse_record(content: bytes, character_id: str) -> dict | None:
         record["cover"] = record["cover"] if record["cover"] in ids_of(images) else ""
         # entries_of fills in what an entry lacks and leaves its unknown keys out, which the file keeps.
         record["loras"] = [{**kept, **entry} for kept, entry in zip(record["loras"], entries_of(record["loras"], "character"))]
-        # A file another system wrote keeps its texts; a nude base they rule out is not taken over.
-        base = built(base_of, record["base"])
-        apply(record, {**{key: record[key] for key in EDITABLE if key != "loras"}, "base": ""})
-        record["base"] = "" if base == "nude" and minors_of(record) else base
+        # A file another system wrote keeps its texts; apply() checks the base among them, and a base it does not know makes the file unreadable.
+        apply(record, {key: record[key] for key in EDITABLE if key != "loras"})
         return record
     except (ValueError, KeyError, TypeError, RecursionError, DetailError):
         return None

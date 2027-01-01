@@ -174,15 +174,15 @@ async function startExport(): Promise<void> {
 
     <div class="grid grid-cols-2 gap-4 phone:grid-cols-1">
       <CharacterTextField
-        v-for="field in (['face', 'body'] as const)"
+        v-for="field in (['face', 'body', 'figure_words'] as const)"
         :id="`character-${field}`"
         :key="field"
         :label="t(`characters.field.${field}`)"
         :hint="t(`characters.field.${field}.hint`)"
         :value="character[field]"
         :max="CHARACTER_MAX_TEXT"
-        tags
-        :slot-filter="TAG_START[field]"
+        :tags="field !== 'figure_words'"
+        :slot-filter="TAG_START[field as 'face' | 'body']"
         @input="state.edit({ [field]: $event }, true)"
         @commit="commit"
       />

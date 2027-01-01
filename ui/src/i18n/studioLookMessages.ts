@@ -28,7 +28,7 @@ export const studioLookMessages = {
   'studio.look.outfit.none': 'No outfit, dress later',
   'studio.look.outfit.noneHint': 'The character is drawn in its base and holds only what belongs to the person. The prompt of each workflow dresses it.',
   'studio.look.outfit.name': 'Outfit name',
-  'studio.look.base.nudeHint': 'Without an outfit the character is drawn nude. The manager refuses a nude picture of a character whose texts name someone who is no adult.',
+  'studio.look.base.nudeHint': 'Without an outfit the character is drawn nude.',
   'studio.look.base.layerHint': 'Without an outfit the character is drawn in this plain grey layer. It shows the build, and an outfit replaces it easily.',
   'studio.look.style': 'Style',
   'studio.look.style.none': 'No style of the drafts yet: it names the model, its LoRAs, the quality words and the sampler settings.',

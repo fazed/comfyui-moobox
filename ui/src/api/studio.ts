@@ -112,6 +112,7 @@ export interface StudioLookText {
   body: string
   description: string
   negative: string
+  figure_words: string
   proportions: CharacterProportions
   base: CharacterBase
   outfit: { tags: string; description: string } | null
