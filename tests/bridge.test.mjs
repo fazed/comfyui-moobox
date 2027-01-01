@@ -397,6 +397,109 @@ for (const item of fixture.open_workflow) {
   });
 }
 
+// A workflow store as ComfyUI has it: a load with a name makes that tab active, and a name that is in use takes the tab or file of that name.
+function withStore(app, names, active) {
+  const entry = (name) => ({ path: `workflows/${name}.json`, filename: name.split('/').pop() });
+  const workflows = names.map(entry);
+  const store = { workflows, openWorkflows: workflows.slice(), activeWorkflow: workflows.find((item) => item.path === entry(active).path) };
+  app.extensionManager = { workflow: store };
+  app.activate = (name) => { store.activeWorkflow = entry(name); };
+  return store;
+}
+
+test('a free name: cleaned, unused among open and saved workflows, and never empty', () => {
+  const known = [{ filename: 'Lighthouse' }, { filename: 'lighthouse (2)' }, {}];
+  for (const [name, expected] of [['lighthouse', 'lighthouse (3)'], ['Harbour.json', 'Harbour'], ['../../etc/pass:wd', 'etc pass wd'], ['a\\b', 'a b'], ['.JSON', 'Workflow'], ['  ', 'Workflow'], [null, 'Workflow'],
+    ['v1.5 test', 'v1.5 test'], ['tab\u0007\nname', 'tab name'], ['x'.repeat(300), 'x'.repeat(80)]]) assert.equal(bridgestate.freeName(name, known), expected);
+});
+
+test('missing types: names and objects, each once and at most 100', () => {
+  assert.deepEqual(bridgestate.missingTypes(['Gone', { type: 'Gone' }, { type: 'Lost', nodeId: '5:3' }]), ['Gone', 'Lost']);
+  assert.deepEqual(bridgestate.missingTypes(undefined), []);
+  assert.equal(bridgestate.missingTypes(Array.from({ length: 300 }, (_, index) => `n${index}`)).length, 100);
+});
+
+for (const format of ['ui', 'api']) {
+  test(`a workflow without a library file opens under a free name and reports missing nodes (${format})`, async () => {
+    const { api, app, extension, loads, sent } = await harness();
+    withStore(app, ['Lighthouse', 'sub/Lighthouse (2)'], 'Lighthouse');
+    const load = (name) => { extension.afterConfigureGraph(['Gone', { type: 'Gone' }]); app.activate(name); };
+    app.loadApiJson = async (...args) => { loads.push(['loadApiJson', args]); load(args[1]); };
+    app.loadGraphData = async (...args) => { loads.push(['loadGraphData', args]); load(args[3]); return {}; };
+    const workflow = format === 'api' ? { 1: { class_type: 'Gone', inputs: {} } } : { nodes: [], links: [], extra: { ds: 1, moobox_lm: { file_path: 'D:/wf/other.json' } } };
+    api.dispatch('moobox_lm.open_workflow', { request_id: 'n1', workflow, format, name: 'lighthouse.json', file_path: null, sha256: null });
+    await settle();
+    const [[name, args]] = loads;
+    if (format === 'api') assert.deepEqual([name, plain(args)], ['loadApiJson', [workflow, 'lighthouse (3)', { newWorkflow: true }]]);
+    else assert.deepEqual([name, plain(args)], ['loadGraphData', [{ nodes: [], links: [], extra: { ds: 1 } }, true, true, 'lighthouse (3)', { newWorkflow: true }]]);
+    assert.deepEqual(sent('/lm/bridge/reply')[0].body, { request_id: 'n1', client_id: 'tab-a', opened: true, name: 'lighthouse (3)', missing_nodes: ['Gone'] });
+    assert.equal(app.rootGraph.extra.moobox_lm, undefined);
+  });
+}
+
+test('a load that ComfyUI gives up on is an error, which says when a tab was left behind', async () => {
+  for (const [load, expected] of [
+    [async () => false, /^ComfyUI could not load this workflow\.$/],
+    [async () => undefined, /^ComfyUI could not load this workflow\.$/],
+    [async (app, name) => { app.activate(name); throw new Error('Broken link.'); }, /^Broken link\. A new tab was opened, but .* incomplete\.$/],
+  ]) {
+    const { api, app, sent } = await harness();
+    withStore(app, ['Lighthouse'], 'Lighthouse');
+    app.loadGraphData = (workflow, clean, view, name) => load(app, name);
+    api.dispatch('moobox_lm.open_workflow', { request_id: 'n2', workflow: { nodes: [], links: [] }, format: 'ui', name: 'Harbour', file_path: null, sha256: null });
+    await settle();
+    assert.match(sent('/lm/bridge/reply')[0].body.error, expected);
+  }
+});
+
+test('switching to another workflow tab, which configures no graph, reports that workflow', async () => {
+  const { app, extension, reports, timers } = await harness();
+  const store = withStore(app, ['Lighthouse', 'Harbour'], 'Lighthouse');
+  await timers.advance(300);
+  app.rootGraph = buildGraph({ moobox_lm: { file_path: 'D:/wf/harbour.json', sha256: '', dirty: false } });
+  app.rootGraph.nodes = app.rootGraph.nodes.slice(0, 1);
+  store.activeWorkflow = store.workflows[1];
+  extension.afterLoadGraph();
+  await timers.advance(300);
+  const { body } = reports().at(-1);
+  assert.deepEqual([body.workflow_name, body.nodes.length, body.workflow.file_path], ['Harbour', 1, 'D:/wf/harbour.json']);
+});
+
+test('a library file that does not load leaves the workflow of the tab untracked', async () => {
+  const { api, app, sent } = await harness();
+  app.loadGraphData = async () => false;
+  api.dispatch('moobox_lm.open_workflow', fixture.open_workflow[0].event);
+  await settle();
+  assert.equal(app.rootGraph.extra.moobox_lm, undefined);
+  assert.match(sent('/lm/bridge/reply')[0].body.error, /could not load/);
+});
+
+test('reading the canvas answers with the prompt and changes nothing', async () => {
+  const { api, app, sent, undo, timers } = await harness();
+  await timers.advance(300);
+  const output = { '5:3': { class_type: 'MooBoxSeeds', inputs: { seeds: '[-1]' } } };
+  app.graphToPrompt = async () => ({ workflow: {}, output });
+  const before = JSON.stringify(app.rootGraph.serialize().nodes);
+  api.dispatch('moobox_lm.read_canvas', { request_id: 'c1' });
+  await settle();
+  assert.deepEqual(sent('/lm/bridge/reply').map((item) => item.body), [{ request_id: 'c1', client_id: 'tab-a', prompt: output }]);
+  assert.equal(JSON.stringify(app.rootGraph.serialize().nodes), before);
+  assert.deepEqual([undo.length, timers.pending.size], [0, 0]);
+});
+
+test('a canvas without a valid prompt, or one the manager refuses, gives an error instead of silence', async () => {
+  const { api, app, sent } = await harness();
+  app.graphToPrompt = async () => { throw new Error('No webcam image captured'); };
+  api.dispatch('moobox_lm.read_canvas', { request_id: 'c2' });
+  await settle();
+  assert.deepEqual(sent('/lm/bridge/reply').at(-1).body, { request_id: 'c2', client_id: 'tab-a', error: 'No webcam image captured' });
+  app.graphToPrompt = async () => ({ output: {} });
+  api.respond = () => ({ ok: false, status: 413 });
+  api.dispatch('moobox_lm.read_canvas', { request_id: 'c3' });
+  await settle();
+  assert.match(sent('/lm/bridge/reply').at(-1).body.error, /too large/);
+});
+
 test('dirty tracking and W4 write-back follow the fixture steps 1-8', async () => {
   const { api, app, sent, reports, timers } = await harness();
   const open = fixture.open_workflow[0].event;

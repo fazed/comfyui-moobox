@@ -501,7 +501,7 @@ sent strength). One send is one undo step, also when it goes to several nodes. R
 and use **Mark as → Send Prompt Target** to let it receive prompt text, or **Not a Send Target** to
 hide it; the mark is saved in the node's properties. A workflow opened from the Workflows library
 remembers its file in the workflow's `extra.moobox_lm`, so **Update from ComfyUI** can write the
-edited graph back. After a run the editor reports the models it used (from ComfyUI's history) for
+edited graph back. A workflow that is not from that library (of a recipe, or sent by an agent) always opens in a new tab, with a number behind its name when the name is in use. After a run the editor reports the models it used (from ComfyUI's history) for
 the usage statistics.
 With MooBox LM running, each row has an info button that shows MooBox LM's local
 details read-only in tabs (Overview with preview, base model, copyable trigger words and usage

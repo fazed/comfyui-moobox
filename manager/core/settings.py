@@ -219,6 +219,7 @@ SCHEMA: dict[str, tuple[Any, Any]] = {
     "sidecar_storage_mode": ("alongside", _choice("alongside", "centralized")),
     "sidecar_storage_path": ("", _text),
     "mcp_enabled": (False, _bool),
+    "mcp_canvas": (False, _bool),
     "mcp_token_hash": ("", _sha256),
 }
 

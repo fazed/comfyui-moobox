@@ -2,9 +2,11 @@
 
 export const mcpMessages = {
   'set.section.mcp': 'MCP server',
-  'set.section.mcp.desc': 'Lets agents such as Claude Code and Codex look things up in your library. An agent with the token can read model names, tags, trigger words, notes, prompts, recipes, stacks and library reports. It cannot change, download or delete anything.',
+  'set.section.mcp.desc': 'Lets agents such as Claude Code and Codex look things up in your library. An agent with the token can read model names, tags, trigger words, notes, prompts, recipes, stacks and library reports. It cannot change, download or delete anything in the library.',
   'set.mcp_enabled': 'Let agents read the library',
   'set.mcp_enabled.hint': 'Off by default. Agents also need a token, even on this computer.',
+  'set.mcp_canvas': 'Let agents use the open ComfyUI tab',
+  'set.mcp_canvas.hint': 'Off by default. Agents can then read the workflow you have open, send LoRAs and prompt text to its nodes, and open a workflow in a new tab. They never save or run anything. An agent that is already connected may have to reconnect.',
   'mcp.address': 'Address',
   'mcp.tokenSet': 'A token exists',
   'mcp.tokenNone': 'No token yet',

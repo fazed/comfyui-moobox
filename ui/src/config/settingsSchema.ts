@@ -126,7 +126,10 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
     id: 'mcp',
     title: 'set.section.mcp',
     description: 'set.section.mcp.desc',
-    fields: [toggle('mcp_enabled', 'set.mcp_enabled', { default: false, hint: 'set.mcp_enabled.hint' })],
+    fields: [
+      toggle('mcp_enabled', 'set.mcp_enabled', { default: false, hint: 'set.mcp_enabled.hint' }),
+      toggle('mcp_canvas', 'set.mcp_canvas', { default: false, hint: 'set.mcp_canvas.hint', ...on('mcp_enabled') }),
+    ],
     panels: ['mcpServer'],
   },
   {

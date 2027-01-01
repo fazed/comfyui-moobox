@@ -74,7 +74,7 @@ afterEach(() => {
 describe('MCP server card', () => {
   it('lives in the Integrations tab and says agents cannot change anything', () => {
     const card = SETTINGS_TABS.find((tab) => tab.id === 'integrations')!.cards.find((c) => c.id === 'mcp')!
-    expect([card.fields, card.panels]).toEqual([['mcp_enabled'], ['mcpServer']])
+    expect([card.fields, card.panels]).toEqual([['mcp_enabled', 'mcp_canvas'], ['mcpServer']])
     expect(t(card.description!)).toContain('cannot change')
   })
 
@@ -124,6 +124,23 @@ describe('MCP server card', () => {
     expect(wrapper!.emitted('changed')).toBeUndefined()
     await click('mcp-create')
     expect(wrapper!.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('in the Settings page: the switch for the open tab comes with the server, starts off and is saved', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/settings/:tab?', component: SettingsPage }, { path: '/:rest(.*)', component: { template: '<i />' } }] })
+    await router.push('/settings/integrations')
+    wrapper = mount(SettingsPage, { global: { plugins: [router] }, attachTo: document.body })
+    await flushPromises()
+    const canvas = '[data-key="mcp_canvas"] [role="switch"]'
+    expect(wrapper.find(canvas).exists()).toBe(false)
+    await wrapper.get('[data-key="mcp_enabled"] [role="switch"]').setValue(true)
+    expect((wrapper.get(canvas).element as HTMLInputElement).checked).toBe(false)
+    expect(wrapper.get('[data-key="mcp_canvas"]').text()).toContain('never save or run')
+    await wrapper.get(canvas).setValue(true)
+    await wrapper.findAll('button').find((button) => button.text() === t('settings.saveAll'))!.trigger('click')
+    await flushPromises()
+    const save = fetchMock.mock.calls.find(([url, init]) => init?.method === 'POST' && String(url).endsWith('/lm/settings'))!
+    expect(JSON.parse(String(save[1].body))).toMatchObject({ mcp_enabled: true, mcp_canvas: true })
   })
 
   it('in the Settings page: a new token keeps the unsaved switch and stays on screen', async () => {

@@ -1,8 +1,8 @@
 # Plan: an MCP server in MooBox
 
 Goal: an agent (Claude Code, Codex, Hermes and others) can search the model library, read what a LoRA needs, use the MooBox nodes
-correctly and put the result on the canvas. Status: phases 1 and 2 are built (the live run of phase 2 through comfy-mcp is still to be
-done), phase 3 is approved; phase 4 is decided after using them.
+correctly and put the result on the canvas. Status: phases 1, 2 and 3 are built (the live run of phase 2 through comfy-mcp and the live test of
+phase 3 are still to be done); phase 4 is decided after using them.
 
 ## What is already there
 
@@ -31,7 +31,8 @@ searches nodes and templates. MooBox does not repeat that; the two servers are u
 - **No new dependency.** The official `mcp` package needs Python 3.11 and brings a second web stack; the pack supports 3.10 and installs nothing. Only
   tools over stateless Streamable HTTP with JSON answers are needed: `server/discover`, `initialize`, `ping`, `tools/list`, `tools/call`. It serves
   protocol 2026-07-28 and the older versions that start with `initialize`. The tests use the official client.
-- **Files:** `manager/core/mcp.py` (protocol), `manager/core/mcp_tools.py` (tools, on top of `agent_tools.Tools`), `manager/http/mcp_routes.py`.
+- **Files:** `manager/core/mcp.py` (protocol), `manager/core/mcp_tools.py` (tools, on top of `agent_tools.Tools`), `manager/core/mcp_canvas.py` (the open tab),
+  `manager/http/mcp_routes.py`.
   Node information is in `agent_nodes.py` of the pack, which is handed to the manager when the pack loads (`manager.offer_nodes`); without it, as in the
   devserver, those tools are not listed.
 - **Off by default, always with a token.** Settings gets a switch, a generated token and a command to copy. The token is also required on loopback,
@@ -51,9 +52,9 @@ searches nodes and templates. MooBox does not repeat that; the two servers are u
 | `get_nodes` | MooBox nodes: purpose, inputs, outputs, edge cases, and the format of the JSON values. Without names: a short list | Read |
 | `make_lora_value` | From LoRA names, strengths and words: the exact `loras` value, and whether each LoRA exists and fits the model | Read |
 | `check_moobox_nodes` | Checks the MooBox nodes in an API workflow: missing files, invalid values, a stack applied twice | Read |
-| `get_canvas` | The nodes of the open tab that can receive something | Canvas |
+| `get_canvas` | The nodes of the open tab that can receive something, and on request the workflow in API format | Canvas |
 | `send_to_canvas` | LoRAs or prompt text to chosen nodes | Canvas |
-| `open_workflow` | Opens a workflow in the tab; never saves or queues it | Canvas |
+| `open_workflow` | Opens a workflow in a new workflow tab; never saves or queues it | Canvas |
 
 One tool per question, and one `library_report` instead of six tools, keeps the list short in the agent's context.
 
@@ -100,7 +101,8 @@ What it costs:
    Done when Claude Code finds a LoRA by description and names its trigger words and strength; a request without a token gets 401; off means 404.
 2. **Nodes** (built). `get_nodes`, `make_lora_value`, `check_moobox_nodes`. The texts for agents are in `agent_nodes.py`; a test fails when a node or an input with JSON has none.
    Done when an agent that only has these tools writes an API workflow with LoRA Loader + Triggers and Prompt Encode that ComfyUI accepts, and runs it through comfy-mcp.
-3. **Canvas.** `get_canvas`, `send_to_canvas`, `open_workflow`.
+3. **Canvas** (built). `get_canvas`, `send_to_canvas`, `open_workflow`, behind the setting `mcp_canvas`. The tab id of `get_canvas` names the browser tab and the workflow in it, so a
+   send after the user switched is refused. Folders and values that look like a secret are hidden in the workflow. A LoRA goes by its exact file name; its trigger words are chosen in the node.
    Done when it works in Nodes 2.0 and the classic view, is one undo step, and an unsaved workflow in the tab is not lost.
 4. **Changing the library** (optional). Tags, notes, favourites, moving and queueing downloads. Deleting stays in the web app. The first call returns
    what would change and a one-time code; the second call carries it out. This is a safeguard, not proof of a person's consent, hence the separate switch.

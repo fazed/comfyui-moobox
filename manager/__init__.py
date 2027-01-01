@@ -21,7 +21,7 @@ from .core.examples import ExampleService
 from .core.download import DownloadService
 from .core.fileops import FileOps
 from .core.mcp import McpServer
-from .core.mcp_tools import McpTools
+from .core.mcp_canvas import McpCanvasTools
 from .core.recipe_analysis import RecipeAnalysis
 from .core.recipes_secondary import RecipeSecondary
 from .core.recipes import RecipeService
@@ -71,10 +71,11 @@ def make_context(user_dir: str, folders: Callable[[str], list[str]], standalone:
     tool_services = (library, detail, fileops, sync, downloads, recipes, updates, doctor)
     agent = AgentService(library, detail, sync, Tools(*tool_services))
     stacks = StackService(library, lambda: fileops.clock())
-    return Context(settings, themes, os.path.join(PACK_DIR, "ui", "dist"), library, detail, fileops, sync, downloads, recipes, analysis, updates, usage, examples, example_downloads, secondary, bridge=Bridge(bridge_transport),
+    bridge = Bridge(bridge_transport)
+    return Context(settings, themes, os.path.join(PACK_DIR, "ui", "dist"), library, detail, fileops, sync, downloads, recipes, analysis, updates, usage, examples, example_downloads, secondary, bridge=bridge,
                    workflows=WorkflowService(library, fileops, sync, downloads), wildcards=WildcardService(library, fileops, detail.temp_path),
                    sidecars=sidecars, backups=backups, doctor=doctor, agent=agent, stacks=stacks, tags=TagCatalog(folder, library, downloads),
-                   mcp=McpServer(McpTools(stacks, *tool_services)))
+                   mcp=McpServer(McpCanvasTools(bridge, stacks, *tool_services)))
 
 
 def clear_folder(folder: str) -> None:

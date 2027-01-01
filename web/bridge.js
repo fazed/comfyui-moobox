@@ -1,11 +1,13 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { classFacts, contentKey, findNode, injectText, matchOption, nextMarker, promptWidget, reportNodes, socketLinked, trackedWorkflow, usageBody, withoutMarker } from "./bridgestate.js";
+import { classFacts, contentKey, findNode, freeName, injectText, matchOption, missingTypes, nextMarker, promptWidget, reportNodes, socketLinked, trackedWorkflow, usageBody, withoutMarker } from "./bridgestate.js";
 import { managerFound, managerProbe } from "./modernui.js";
 
 const HEADERS = { "X-LM-Client": "moobox-canvas" };
 const DEBOUNCE_MS = 300;
 const REMEMBERED_RUNS = 50;
+// Raised when the manager may send this page something an older one cannot do: 1 reads the canvas and opens a workflow in a tab of its own.
+const VERSION = 1;
 const MARKERS = [["prompt", "Send Prompt Target"], ["exclude", "Not a Send Target"]];
 const factsByClass = new Map();
 const loraHandlers = new Map();
@@ -19,6 +21,8 @@ export const managerAvailable = () => managerProbe((path) => api.fetchApi(path, 
 export function registerLoraHandler(comfyClass, handler) {
   loraHandlers.set(comfyClass, handler);
 }
+
+const messageOf = (error) => String(error?.message || error).slice(0, 2000);
 
 function write(node, apply) {
   node.graph?.beforeChange?.();
@@ -61,7 +65,7 @@ function applyLoraCode(node, code, mode) {
 // nothing is posted unless it answered true.
 export function createBridge(available) {
   let manager = false, disposed = false, timer = null, inFlight = false, again = false, force = false;
-  let accepted = null, baseline = null, waitingForId = false;
+  let accepted = null, baseline = null, waitingForId = false, missing = [];
   const runs = [];
 
   const post = (path, body) => api.fetchApi(path, { method: "POST", headers: { ...HEADERS, "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -82,6 +86,7 @@ export function createBridge(available) {
       nodes: reportNodes(app.rootGraph, (comfyClass) => factsByClass.get(comfyClass), (comfyClass) => loraHandlers.has(comfyClass)),
       workflow: marker && { file_path: marker.file_path, sha256: typeof marker.sha256 === "string" ? marker.sha256 : "", dirty: marker.dirty === true },
       workflow_name: typeof name === "string" ? name : "",
+      version: VERSION,
     };
   }
 
@@ -124,6 +129,34 @@ export function createBridge(available) {
     return answers;
   };
 
+  // Opens a workflow that belongs to no file of the library, always in a new tab; it is not saved.
+  async function openInNewTab({ workflow, format, name }) {
+    const store = app.extensionManager?.workflow;
+    const before = store?.activeWorkflow?.path;
+    const free = freeName(name, [...(store?.workflows ?? []), ...(store?.openWorkflows ?? [])]);
+    missing = [];
+    // newWorkflow makes a frontend that knows it refuse to reuse a tab, whatever the name.
+    const options = { newWorkflow: true };
+    try {
+      const loaded = format === "api" ? await app.loadApiJson(workflow, free, options) : await app.loadGraphData(withoutMarker(workflow), true, true, free, options);
+      if (loaded === false || (before !== undefined && store.activeWorkflow?.path === before)) throw new Error("ComfyUI could not load this workflow.");
+    } catch (error) {
+      const half = store?.activeWorkflow?.path !== before;
+      throw new Error(half ? `${messageOf(error)} A new tab was opened, but the workflow in it may be incomplete.` : messageOf(error));
+    }
+    return { opened: true, name: store?.activeWorkflow?.filename ?? free, missing_nodes: missing };
+  }
+
+  // Opens a workflow of the library; its marker lets the library page follow and update the file.
+  async function openTracked({ workflow, format, name, file_path, sha256 }) {
+    const loaded = format === "api" ? await app.loadApiJson(workflow, name) : await app.loadGraphData(workflow, true, true, name);
+    if (loaded === false) throw new Error("ComfyUI could not load this workflow.");
+    app.rootGraph.extra ??= {};
+    app.rootGraph.extra.moobox_lm = { file_path, sha256, dirty: false };
+    takeBaseline();
+    return { opened: true };
+  }
+
   const handlers = {
     graphChanged(event) {
       const marker = trackedWorkflow(app.rootGraph);
@@ -161,20 +194,24 @@ export function createBridge(available) {
       schedule("widget");
     },
     async "moobox_lm.open_workflow"({ detail }) {
-      let answer = { opened: true };
+      let answer;
       try {
-        if (detail.format === "api") await app.loadApiJson(detail.workflow, detail.name);
-        else await app.loadGraphData(detail.workflow, true, true, detail.name);
-        if (detail.file_path) {
-          app.rootGraph.extra ??= {};
-          app.rootGraph.extra.moobox_lm = { file_path: detail.file_path, sha256: detail.sha256, dirty: false };
-          takeBaseline();
-        }
+        answer = await (detail.file_path ? openTracked(detail) : openInNewTab(detail));
       } catch (error) {
-        answer = { error: error?.message || String(error) };
+        answer = { error: messageOf(error) };
       }
       await reply(detail.request_id, answer).catch(() => {});
       schedule("open_workflow");
+    },
+    // The prompt ComfyUI would queue now. Only queueing draws and advances seeds, so reading leaves them as they are.
+    async "moobox_lm.read_canvas"({ detail }) {
+      try {
+        const { output } = await app.graphToPrompt();
+        const response = await reply(detail.request_id, { prompt: output });
+        if (!response.ok) throw new Error("The workflow could not be sent to MooBox LM; it may be too large.");
+      } catch (error) {
+        await reply(detail.request_id, { error: messageOf(error) }).catch(() => {});
+      }
     },
     async "moobox_lm.capture_workflow"({ detail }) {
       const marker = trackedWorkflow(app.rootGraph);
@@ -209,9 +246,15 @@ export function createBridge(available) {
 
   const instance = {
     schedule,
-    afterConfigure() {
+    afterConfigure(missingNodes) {
+      missing = missingTypes(missingNodes);
       takeBaseline();
       schedule("configure");
+    },
+    // Another workflow tab is on screen: a frontend that keeps the graph of every tab shows it again without configuring it.
+    afterLoad() {
+      takeBaseline();
+      schedule("load");
     },
     dispose() {
       disposed = true;
@@ -257,8 +300,11 @@ app.registerExtension({
   beforeRegisterNodeDef(nodeType, nodeData) {
     factsByClass.set(nodeData.name, classFacts(nodeData));
   },
-  afterConfigureGraph() {
-    bridge?.afterConfigure();
+  afterConfigureGraph(missingNodes) {
+    bridge?.afterConfigure(missingNodes);
+  },
+  afterLoadGraph() {
+    bridge?.afterLoad();
   },
   getNodeMenuItems(node) {
     return [null, markerMenu(node)];

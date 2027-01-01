@@ -69,7 +69,7 @@ links to MooBox LM on nodes follow that setting. [Open it](https://github.com/fa
 
 Agents such as Claude Code and Codex can look up your models, trigger words, notes, recipes and Preset Stacks through an MCP server
 in MooBox LM. It also explains the MooBox nodes to the agent, writes the value of the LoRA loaders and checks the MooBox nodes in a
-workflow. It only reads: an agent cannot change, download or delete anything with it. It is off until you switch it on.
+workflow. An agent cannot change, download or delete anything in your library with it. It is off until you switch it on.
 
 1. Open **Settings > Integrations > MCP server** in MooBox LM, switch it on and save.
 2. Press **Create token** and copy the command that appears. For Claude Code it looks like this:
@@ -78,10 +78,14 @@ workflow. It only reads: an agent cannot change, download or delete anything wit
    claude mcp add --transport http moobox http://127.0.0.1:8188/api/lm/mcp --header "Authorization: Bearer <token>"
    ```
 
-3. To let the agent also run workflows, add Comfy-Org's own `comfy-mcp` next to it.
+3. To let the agent work in the ComfyUI tab you have open, also switch on **Let agents use the open ComfyUI tab**. It can then read
+   that workflow, send LoRAs and prompt text to its nodes (one Ctrl+Z takes that back) and open a workflow in a new tab. It never
+   saves or runs anything: you do that yourself. Reading the whole workflow uses ComfyUI's own conversion, which for a few of ComfyUI's
+   nodes (webcam, audio recording, Load3D, Painter) uploads a temporary file or stops a running recording.
+4. To let the agent also run workflows, add Comfy-Org's own `comfy-mcp` next to it.
 
 [skills/moobox/SKILL.md](skills/moobox/SKILL.md) teaches an agent how to use both; for Claude Code, copy the folder `skills/moobox` to
-`~/.claude/skills/`. Anyone with the token can read your library, so treat it like a password: **Replace token** or **Revoke token**
+`~/.claude/skills/`. Anyone with the token can read your library, and your open workflow when you allowed that, so treat it like a password: **Replace token** or **Revoke token**
 stops the old one right away.
 
 ## The nodes

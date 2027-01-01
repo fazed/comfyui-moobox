@@ -66,6 +66,7 @@
       "client_id": "tab-a",
       "workflow": null,
       "workflow_name": "",
+      "version": 1,
       "nodes": [
         { "id": 1, "graph_id": null, "graph_name": null, "title": "Load Checkpoint", "comfy_class": "CheckpointLoaderSimple", "mode": 0, "exclude_send": false, "marker_role": null, "capabilities": { "supports_lora": false, "widget_names": ["ckpt_name"], "has_text_widget": false, "text_widget_connected": false } },
         { "id": 2, "graph_id": null, "graph_name": null, "title": "Positive", "comfy_class": "CLIPTextEncode", "mode": 0, "exclude_send": false, "marker_role": null, "capabilities": { "supports_lora": false, "widget_names": [], "has_text_widget": true, "text_widget_connected": false } },
@@ -173,7 +174,7 @@
       "event": { "request_id": "o3", "workflow": { "nodes": [], "links": [] }, "format": "ui", "name": "Recipe", "file_path": null, "sha256": null },
       "expect_call": { "function": "loadGraphData" },
       "marker_after": null,
-      "reply": { "request_id": "o3", "client_id": "tab-a", "opened": true } },
+      "reply": { "request_id": "o3", "client_id": "tab-a", "opened": true, "name": "Recipe", "missing_nodes": [] } },
     { "name": "the load throws",
       "load_throws": "Unknown node type",
       "event": { "request_id": "o4", "workflow": { "nodes": [], "links": [] }, "format": "ui", "name": "Broken", "file_path": "D:/wf/broken.json", "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" },

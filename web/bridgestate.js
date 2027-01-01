@@ -4,6 +4,8 @@ const MODEL_FILE = /\.(safetensors|sft|ckpt|pt|pt2|pth|bin|pkl|gguf)$/i;
 const MARKER_ROLES = { prompt: "send_prompt_target" };
 const EMBEDDING = /(?<=^|[\s,(])embedding:([^\s,):]+)/g;
 const NAME_LIMIT = 256;
+const NAME_CHARS = 80;
+const MISSING_LIMIT = 100;
 
 // Model combos, every combo and the text inputs (multiline or a tag field) of a node class, in definition order.
 export function classFacts(nodeData) {
@@ -121,6 +123,23 @@ export function trackedWorkflow(graph) {
 export function withoutMarker(serialised) {
   const { moobox_lm, ...extra } = serialised.extra ?? {};
   return { ...serialised, extra };
+}
+
+// The name for a workflow that has to open in a tab of its own: ComfyUI puts a workflow with the name of an open tab in that tab, over what
+// was there, and one with the name of a saved workflow in the tab of that file. `workflows` are the ones ComfyUI knows, open or saved.
+export function freeName(name, workflows) {
+  const clean = String(name ?? "").replace(/[\\/:*?"<>|\x00-\x1f]+/g, " ").replace(/\s+/g, " ").replace(/(\.json)? *$/i, "").replace(/^[. ]+/, "").slice(0, NAME_CHARS).trim() || "Workflow";
+  const taken = new Set(workflows.map((workflow) => String(workflow?.filename).toLowerCase()));
+  for (let number = 1; ; number++) {
+    const free = number === 1 ? clean : `${clean} (${number})`;
+    if (!taken.has(free.toLowerCase())) return free;
+  }
+}
+
+// The distinct types of the nodes ComfyUI could not find, from the list it gives afterConfigureGraph: names or {type}.
+export function missingTypes(missing) {
+  const types = (Array.isArray(missing) ? missing : []).map((item) => String(item?.type ?? item).slice(0, 200));
+  return [...new Set(types)].slice(0, MISSING_LIMIT);
 }
 
 // The body of usage/record for one finished run, from its API graph {<node id>: {class_type, inputs}}.

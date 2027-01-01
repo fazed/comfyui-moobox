@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { activeLoraNames, activeWords, addLora, allWords, blockGroups, blurred, filterCount, filterLabel, folderRows, hidden, indexItems, infoTabs, levelOf, nsfwLevels, nsfwPolicy, sfwIndex, libraryRows, loraBlurred, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, parentFolder, pickerRows, pickLora, plainText, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, splitWords, triggerGroups, triggerOutput } from '../web/state.js';
+import { activeLoraNames, activeWords, addLora, allWords, blockGroups, blurred, filterCount, filterLabel, folderRows, hidden, indexItems, infoTabs, isLoraFile, levelOf, nsfwLevels, nsfwPolicy, sfwIndex, libraryRows, loraBlurred, loraDetails, loraIndex, loraLabel, loraSelection, markdownBlocks, mergeLoraCode, parentFolder, pickerRows, pickLora, plainText, recipeEntries, recipeMeta, recipeRows, reconcileWords, rememberRecent, removeWords, sameLora, splitWords, triggerGroups, triggerOutput } from '../web/state.js';
 
 test('labels split a LoRA name into its title and folder', () => {
   assert.deepEqual(loraLabel('chars\\style/ink.safetensors'), { title: 'ink', folder: 'chars / style' });
@@ -328,6 +328,16 @@ test('a LoRA saved with the folder of another system is recognised by the file t
   const [merged, ...rest] = mergeLoraCode(entries, '<lora:styles/ink:0.7>', 'replace', fileOf);
   assert.deepEqual([merged.name, merged.strength, rest.length], [entries[0].name, 0.7, 0]);
   assert.equal(mergeLoraCode(entries, '<lora:other/ink:0.7>', 'append', fileOf).length, 2);
+});
+
+test('a sent name with its extension is one file, also next to a LoRA of the same name in another folder', () => {
+  const entries = [{ name: 'twins\\one.safetensors', strength: 1, words: [] }];
+  assert.deepEqual(mergeLoraCode(entries, '<lora:one.safetensors:0.5:0.5>', 'append').map((entry) => [entry.name, entry.strength]), [['twins\\one.safetensors', 1], ['one.safetensors', 0.5]]);
+  assert.deepEqual(mergeLoraCode(entries, '<lora:twins/one.safetensors:0.5:0.5>', 'append').map((entry) => entry.strength), [0.5]);
+  assert.deepEqual(mergeLoraCode(entries, '<lora:one:0.5:0.5>', 'append').map((entry) => entry.strength), [0.5]);
+  // Both strengths are always given, so a colon and a number in the name stay part of it.
+  assert.deepEqual(mergeLoraCode([], '<lora:a:1:2.safetensors:0.5:-0.25>', 'append').map((entry) => [entry.name, entry.strength, entry.clipStrength]), [['a:1:2.safetensors', 0.5, -0.25]]);
+  assert.deepEqual(['a/b.safetensors', 'a\\b.PT', 'a\\b', 'v1.5'].map(isLoraFile), [true, true, false, false]);
 });
 
 test('the blur of a saved LoRA follows its file name when the library does not have its folder', () => {

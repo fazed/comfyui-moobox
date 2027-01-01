@@ -1,4 +1,5 @@
-"""The tools of the MCP server: read only, on top of the read tools of the chat assistant, whose definitions and results stay as they are.
+"""The read tools of the MCP server, on top of the read tools of the chat assistant, whose definitions and results stay as they are; mcp_canvas.py adds the
+tools for the open ComfyUI tab.
 
 Every answer is an object of at most RESULT_CHARS characters of JSON without an absolute path; no tool makes a network request. No aiohttp or
 ComfyUI imports: what the tools about the MooBox nodes know comes from `McpTools.guide`, which the pack sets when it loads inside ComfyUI.
@@ -12,7 +13,7 @@ import math
 import os
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .agent_tools import (DESCRIPTION_CHARS, LIBRARY_NAMES, LIST_ITEMS, READ, SORTS, UPDATE_LIBRARIES, Params, Tool, ToolError, Tools, check_arguments, plural,
                           size_words, split_path, text)
@@ -117,7 +118,7 @@ NODE_TOOLS = (
 
 def definitions(tools) -> list[dict]:
     return [{"name": tool.name, "description": tool.description, "inputSchema": tool.definition()["function"]["parameters"],
-             "annotations": {"readOnlyHint": True, "openWorldHint": False}} for tool in tools]
+             "annotations": {"readOnlyHint": tool.kind == READ, **({} if tool.kind == READ else {"destructiveHint": tool.danger}), "openWorldHint": False}} for tool in tools]
 
 
 def lean(item: dict) -> dict:
@@ -153,17 +154,17 @@ def renamed(value, rename: Callable[[str], str]):
 
 @dataclass
 class Answer:
-    """The result of a tool; `entries` names its list that may lose the last entries, `offset` where that list starts when it is paged. `exact` is a text
-    that is useless when it is changed or cut: it goes into the answer as `value`, whole or not at all."""
+    """The result of a tool; `entries` names its list that may lose the last entries, `offset` where that list starts when it is paged. `exact` holds
+    fields that are useless when they are changed or cut: they go into the answer whole or not at all."""
     result: dict
     entries: str = ""
     offset: int | None = None
-    exact: str | None = None
+    exact: dict = field(default_factory=dict)
 
 
 def fit(answer: Answer) -> dict:
     """The result within RESULT_CHARS: the last entries go first, then long texts and lists are cut. What is left is always whole JSON."""
-    exact = {} if answer.exact is None else {"value": answer.exact}
+    exact = answer.exact
     most = RESULT_CHARS - (len(serialised(exact)) if exact else 0)
     result = limited(answer.result, TEXT_CHARS)
     entries = result.get(answer.entries) or []
@@ -239,14 +240,14 @@ class McpTools(Tools):
         # The pack's NodeGuide (agent_nodes.py); None outside ComfyUI, where the tools about nodes are not offered.
         self.guide = None
 
-    def offered(self) -> dict[str, Tool]:
+    async def offered(self) -> dict[str, Tool]:
         return {tool.name: tool for tool in (TOOLS if self.guide is None else TOOLS + NODE_TOOLS)}
 
     async def call(self, name: str, raw) -> dict:
         """The result of a tool as an object; wrong arguments and refusals of a service are a ToolError with a text for the agent."""
         private = await self.path_filter()
         try:
-            answer = await getattr(self, f"tool_{name}")(check_arguments(self.offered()[name], raw))
+            answer = await getattr(self, f"tool_{name}")(check_arguments((await self.offered())[name], raw))
             return fit(Answer(renamed(answer.result, private), answer.entries, answer.offset, answer.exact))
         except (ToolError, DetailError, ParamError, LibraryError) as problem:
             raise ToolError(private(str(problem))) from None
@@ -470,7 +471,7 @@ class McpTools(Tools):
         result = await self.ask(self.guide.lora_value, args["node"], loras, model, stack and {key: stack[key] for key in ("id", "name", "revision")})
         value = result.pop("value", None)
         result["loras"] = [lean({**report, "strength_from": source, "base_model": data.get("base_model")}) for report, source, data in zip(result["loras"], sources, known)]
-        return Answer(lean({**result, "model": model and lean({key: model[key] for key in ("file", "family", "size", "base_model")})}), exact=value)
+        return Answer(lean({**result, "model": model and lean({key: model[key] for key in ("file", "family", "size", "base_model")})}), exact={} if value is None else {"value": value})
 
     async def tool_check_moobox_nodes(self, args: dict) -> Answer:
         return Answer(await self.ask(self.guide.check, args["workflow"]), "problems")

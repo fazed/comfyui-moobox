@@ -19,7 +19,8 @@ LORA_CODE = "moobox_lm.lora_code"
 WIDGET = "moobox_lm.widget"
 OPEN_WORKFLOW = "moobox_lm.open_workflow"
 CAPTURE_WORKFLOW = "moobox_lm.capture_workflow"
-WAITS = {LORA_CODE: 5.0, WIDGET: 5.0, OPEN_WORKFLOW: 10.0, CAPTURE_WORKFLOW: 15.0}
+READ_CANVAS = "moobox_lm.read_canvas"
+WAITS = {LORA_CODE: 5.0, WIDGET: 5.0, OPEN_WORKFLOW: 10.0, CAPTURE_WORKFLOW: 15.0, READ_CANVAS: 10.0}
 
 REPORT_LIMIT = 1024 * 1024
 REPLY_LIMIT = 32 * 1024 * 1024
@@ -161,9 +162,20 @@ def results_reply(body: dict) -> dict | None:
 
 
 def open_reply(body: dict) -> dict | None:
+    """`name` and `missing_nodes` come with a workflow that got a tab of its own."""
     if text(body.get("error"), 1, 2000):
         return {"error": body["error"]}
-    return {"opened": True} if body.get("opened") is True else None
+    missing = body.get("missing_nodes", [])
+    if body.get("opened") is not True or not text(body.get("name", ""), 0, 200) or not isinstance(missing, list) or len(missing) > 100 or not all(text(name, 0, 200) for name in missing):
+        return None
+    return {"opened": True, "name": body.get("name", ""), "missing_nodes": missing}
+
+
+def canvas_reply(body: dict) -> dict | None:
+    if text(body.get("error"), 1, 2000):
+        return {"error": body["error"]}
+    prompt = body.get("prompt")
+    return {"prompt": prompt} if isinstance(prompt, dict) and all(isinstance(node, dict) and isinstance(node.get("inputs"), dict) for node in prompt.values()) else None
 
 
 def capture_reply(body: dict) -> dict | None:
@@ -172,7 +184,7 @@ def capture_reply(body: dict) -> dict | None:
     return {"workflow": body["workflow"]} if isinstance(body.get("workflow"), dict) else None
 
 
-REPLIES = {LORA_CODE: results_reply, WIDGET: results_reply, OPEN_WORKFLOW: open_reply, CAPTURE_WORKFLOW: capture_reply}
+REPLIES = {LORA_CODE: results_reply, WIDGET: results_reply, OPEN_WORKFLOW: open_reply, CAPTURE_WORKFLOW: capture_reply, READ_CANVAS: canvas_reply}
 
 
 @dataclass
@@ -181,6 +193,8 @@ class Report:
     nodes: dict[str, dict]
     workflow: dict | None
     workflow_name: str
+    # VERSION of web/bridge.js in the page; 0 for a page from before it was reported.
+    version: int
     seen: float
     serial: int
 
@@ -251,7 +265,7 @@ class Bridge:
             keyed.setdefault(node_key(node["id"], node["graph_id"]), node)
         self.serial += 1
         self.reports.pop(client_id, None)
-        self.reports[client_id] = Report(client_id, keyed, workflow, name, self.clock(), self.serial)
+        self.reports[client_id] = Report(client_id, keyed, workflow, name, body["version"] if integer(body.get("version")) else 0, self.clock(), self.serial)
         while len(self.reports) > MAX_TABS:
             oldest = min(self.reports.values(), key=lambda report: (report.seen, report.serial))
             del self.reports[oldest.client_id]
@@ -279,7 +293,7 @@ class Bridge:
         try:
             self.transport.send(event, {"request_id": request_id, **data}, sid)
             return await asyncio.wait_for(waiter.future, self.waits[event])
-        except TimeoutError:
+        except asyncio.TimeoutError:  # a class of its own before Python 3.11
             raise late from None
         finally:
             del self.waiters[request_id]
@@ -385,8 +399,9 @@ class Bridge:
         planned = self.plan(targets_of(body.get("node_ids"), required=True), accepts)
         return await self.deliver(WIDGET, planned, data)
 
-    async def open_workflow(self, workflow: dict, format: str, name: str, file_path: str | None, sha256: str | None) -> None:
-        """B6 and K1 (4.8 steps 2 to 4): open a document in the target tab, which may have no send target."""
+    async def open_workflow(self, workflow: dict, format: str, name: str, file_path: str | None, sha256: str | None) -> dict:
+        """B6 and K1 (4.8 steps 2 to 4): open a document in the target tab, which may have no send target. Without `file_path` it gets a new
+        workflow tab under a name that is free; the answer holds that name and the node types ComfyUI does not have."""
         self.require()
         tab = self.target()
         if tab is None:
@@ -395,6 +410,14 @@ class Bridge:
         answer = await self.ask(tab.client_id, OPEN_WORKFLOW, data, DetailError("timeout", LATE, 504))
         if "error" in answer:
             raise send_failed(answer["error"])
+        return answer
+
+    async def read_canvas(self, client_id: str) -> dict:
+        """The workflow of a tab in API format, as ComfyUI would queue it now."""
+        answer = await self.ask(client_id, READ_CANVAS, {}, DetailError("timeout", LATE, 504))
+        if "error" in answer:
+            raise send_failed(answer["error"])
+        return answer["prompt"]
 
     @asynccontextmanager
     async def capture(self, file_path: str):

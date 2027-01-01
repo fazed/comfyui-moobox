@@ -17,6 +17,52 @@ export function splitWords(text, groups = false) {
   return result;
 }
 
+// The value a widget is given as JSON text; undefined when it is no JSON.
+export function readJson(value) {
+  try {
+    return typeof value === "string" ? JSON.parse(value) : value;
+  } catch {
+    return undefined;
+  }
+}
+
+const numberOr = (value, fallback) => (value === null || value === "" || !Number.isFinite(Number(value)) ? fallback : Number(value));
+const isOn = (value) => value === undefined || Boolean(value);
+
+// Saved word choices with what may be left out filled in as filter_groups in logic.py reads it: a group is on, and so is a word that is not named.
+function readGroups(selection) {
+  if (!Array.isArray(selection?.groups)) return [];
+  return selection.groups.filter((group) => typeof group?.text === "string").map((group) => {
+    const saved = Array.isArray(group.items) ? [...group.items] : [];
+    const items = splitWords(group.text).map((text) => {
+      const index = saved.findIndex((item) => item?.text === text);
+      const item = index < 0 ? {} : saved.splice(index, 1)[0];
+      return { ...item, text, active: isOn(item.active), ...(item.strength === undefined ? {} : { strength: numberOr(item.strength, 1) }) };
+    });
+    return { ...group, active: isOn(group.active), strength: numberOr(group.strength, 1), items };
+  });
+}
+
+// The LoRA list of a widget. A workflow in API format can leave out everything but the name; the defaults are those of load_loras in nodes.py.
+export function readEntries(value) {
+  const entries = readJson(value);
+  if (!Array.isArray(entries)) return [];
+  return entries.filter((entry) => typeof entry?.name === "string").map((entry) => {
+    const strength = numberOr(entry.strength, 1);
+    return {
+      ...entry, strength, clipStrength: numberOr(entry.clipStrength, strength), active: isOn(entry.active),
+      ...(entry.words === undefined ? {} : { words: Array.isArray(entry.words) ? entry.words.filter((word) => typeof word === "string") : [] }),
+      ...(entry.selection === undefined ? {} : { selection: { groups: readGroups(entry.selection) } }),
+    };
+  });
+}
+
+// The value of Trigger Words, completed in the same way.
+export function readSelection(value) {
+  const state = readJson(value);
+  return { ...(typeof state === "object" && !Array.isArray(state) ? state : {}), source: typeof state?.source === "string" ? state.source : "", groups: readGroups(state) };
+}
+
 export function addLora(entries, entry) {
   return entries.some((saved) => saved.name === entry.name) ? entries : [...entries, entry];
 }
@@ -31,6 +77,9 @@ export function sameLora(name, sent) {
   return path === wanted || path.endsWith(`/${wanted}`);
 }
 
+// A sent name with its extension is the exact name of one file in ComfyUI's list (an agent sends it); it never stands for a file in another folder.
+export const isLoraFile = (name) => loraPath(name) !== name.replaceAll("\\", "/");
+
 const asSaved = (name) => name;
 
 // `fileOf` gives ComfyUI's file for a saved name (`file` in animafit.js), so a LoRA saved with the folder of another system is recognised.
@@ -42,7 +91,8 @@ export function mergeLoraCode(entries, code, mode, fileOf = asSaved) {
     const strength = model === undefined ? 1 : Number(model);
     const clipStrength = clip === undefined ? strength : Number(clip);
     const patch = { strength, clipStrength, linked: strength === clipStrength, active: true };
-    const isSent = (entry) => sameLora(entry.name, sent) || sameLora(fileOf(entry.name), sent);
+    const same = isLoraFile(sent) ? (name) => loraPath(name) === loraPath(sent) : (name) => sameLora(name, sent);
+    const isSent = (entry) => same(entry.name) || same(fileOf(entry.name));
     const index = result.findIndex(isSent);
     if (index >= 0) result[index] = { ...result[index], ...patch };
     else result.push({ name: sent, words: [], ...entries.find(isSent), ...patch });

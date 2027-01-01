@@ -58,7 +58,7 @@ class McpCase(RecipeCase):
         body = {"jsonrpc": "2.0", "id": "a", "method": method, "params": {**(params or {}), "_meta": {key: value for key, value in meta.items() if value is not None}}}
         return await self.post(body, sent)
 
-    async def tool(self, name, **arguments):
+    async def tool(self, name, /, **arguments):
         """The structured result of a tool; checks what holds for every answer."""
         response, body = await self.modern("tools/call", {"name": name, "arguments": arguments})
         self.assertEqual(response.status, 200, body)
@@ -70,7 +70,7 @@ class McpCase(RecipeCase):
         self.assertEqual(self.fake.requests, [])
         return result["structuredContent"]
 
-    async def refusal(self, name, **arguments):
+    async def refusal(self, name, /, **arguments):
         response, body = await self.modern("tools/call", {"name": name, "arguments": arguments})
         self.assertEqual((response.status, body["result"]["isError"]), (200, True), body)
         self.assertNotIn(self.T, json.dumps(body))
@@ -170,7 +170,7 @@ class Legacy(McpCase):
             self.assertNotIn("Mcp-Session-Id", response.headers)
         self.assertEqual((body["result"]["serverInfo"]["name"], body["result"]["capabilities"]), ("moobox", {"tools": {}}))
         self.assertIn("comfy-mcp", body["result"]["instructions"])
-        self.assertLess(len(mcp.INSTRUCTIONS + mcp.WITHOUT_NODES), 2000)
+        self.assertLess(len(mcp.INSTRUCTIONS + mcp.WITH_CANVAS_SCOPE + max(mcp.WITHOUT_NODES, mcp.WITH_NODES, key=len) + mcp.WITH_CANVAS), 2000)
         response, body = await self.post({"jsonrpc": "2.0", "method": "notifications/initialized"}, {"MCP-Protocol-Version": "2025-11-25"})
         self.assertEqual((response.status, body, await response.read()), (202, None, b""))
 
@@ -207,7 +207,7 @@ class Modern(McpCase):
         self.assertEqual((response.status, body["id"], result["resultType"]), (200, "a", "complete"))
         self.assertEqual(result["supportedVersions"], ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"])
         self.assertEqual((result["capabilities"], result["_meta"][f"{META}serverInfo"]["name"]), ({"tools": {}}, "moobox"))
-        self.assertEqual((result["ttlMs"] > 0, result["cacheScope"], result["instructions"]), (True, "private", mcp.INSTRUCTIONS + mcp.WITHOUT_NODES))
+        self.assertEqual((result["ttlMs"] > 0, result["cacheScope"], result["instructions"]), (True, "private", mcp.INSTRUCTIONS.replace("{scope}", mcp.ONLY_READS) + mcp.WITHOUT_NODES))
 
     async def test_tool_list(self):
         _, body = await self.modern("tools/list")
