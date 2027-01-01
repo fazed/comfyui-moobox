@@ -3,7 +3,7 @@
 Save a character once (appearance, outfits, LoRAs and reference images) and use it in every workflow. MooBox LM holds the library and the editor;
 a node on the canvas puts a saved character into a workflow.
 
-Status: approved on 2027-01-01 with the recommendations of section 9; the owner added that characters and recipes are part of the backups. Slice 1 is being built.
+Status: approved on 2027-01-01 with the recommendations of section 9; the owner added that characters and recipes are part of the backups. Slices 1 and 2 are built; slice 3 is not.
 
 ## 1. In short
 
@@ -99,7 +99,7 @@ catalog every tag lands in one unsorted list.
 ### Character (MooBox), `MooBoxCharacter`
 
 Shows the cover, the name, an outfit choice (with **No outfit**) and **Choose**, **Refresh** and **Edit**, with the same **changed in library**, **not in library**
-and **missing** marks as Load LoRA Stack. The saved value holds the whole character without image data, so the outfit can change without the manager.
+and **missing** marks as Load LoRA Stack. The saved value holds the whole character without image data, so the outfit can change without the manager. It is the widget `character_data`.
 
 | Output | Contents |
 | --- | --- |
@@ -127,7 +127,7 @@ Optional, added last. It is a socket and not a widget, so saved `widgets_values`
 - One rule: the nodes that build a prompt add the positive part, the encoder adds the negative part. Nothing is added twice when both are connected.
 - The `tags` output of Anima Prompt includes the character, so Anima to Illustrious carries it into the refine stage without a second wire.
 - The character comes before the node's own tags. A tag that is already in it is dropped further on, also when it is written with another weight or with
-  underscores, so a trigger word such as `long_hair` does not repeat `(long hair:1.2)`. `format_tags` compares the exact text today, so this needs `tag_key`.
+  underscores, so a trigger word such as `long_hair` does not repeat `(long hair:1.2)`. `format_tags` compares the exact text today, so `core/charactertext.py` compares with `tag_key`.
 
 ### Character Image (MooBox), `MooBoxCharacterImage`
 
@@ -179,8 +179,8 @@ the workflow and prompt inside the images unless the user keeps them.
 
 **Slice 2**
 
-- `nodes.py`, `logic.py`, `image_metadata.py`, `__init__.py`; `web/character.js`, `web/characterstate.js`, `web/css/character.css`. The copy, Refresh and status
-  logic of `web/stack.js` is shared, not copied.
+- `nodes.py`, `manager/core/charactertext.py`, `image_metadata.py`, `__init__.py`; `web/character.js`, `web/characterstate.js`, `web/css/character.css`. The copy,
+  Refresh and status logic of `web/stack.js` is shared through `web/librarywidget.js`, not copied.
 - Tests in Nodes 2.0 and the classic view: undo, copy and paste, a removed node, subgraphs, API prompts, the manager off.
 
 **Slice 3**

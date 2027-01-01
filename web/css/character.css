@@ -1,0 +1,12 @@
+/* The cover is a portrait; its top holds the face. */
+.mb-character-cover { flex: 0 0 54px; width: 54px; height: 72px; object-position: top; }
+.mb-character-outfit > .mb-input { flex: 1; }
+/* The tags scroll with the LoRAs, so a long character never makes the node taller. */
+.mb-character-tags { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.mb-character-line { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
+.mb-character-line > .mb-label { margin-right: 6px; }
+.mb-character-tags + .mb-empty { min-height: 0; padding: 8px; }
+.mb-stack-choice:has(> .mb-thumb) { grid-template-columns: 40px minmax(0, 1fr) auto; }
+.mb-stack-choice > .mb-thumb { object-position: top; }
+.mb-stack-choice > .mb-thumb ~ :is(.mb-result-name, .mb-result-folder) { grid-column: 2; }
+.mb-stack-choice > .mb-thumb ~ .mb-badge { grid-column: 3; }

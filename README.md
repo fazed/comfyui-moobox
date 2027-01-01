@@ -98,6 +98,7 @@ See [Anima sizes](docs/nodes.md#anima-sizes).
 
 | Node | Node ID | What it does |
 | --- | --- | --- |
+| **Character (MooBox)** | `MooBoxCharacter` | Puts a character from MooBox LM in your prompt, in the outfit you choose, and passes on its LoRAs. The node keeps its own copy in the workflow, so it also runs without the manager. |
 | [**Tag Prompt (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Tag-Prompt) | `MooBoxTagPrompt` | Tags with suggestions; the output is tidy and has no duplicates. |
 | [**Tag + Text Prompt (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Tag-Text-Prompt) | `MooBoxTagTextPrompt` | Tags plus a normal sentence, in the order you choose. |
 | [**Illustrious Tags (MooBox)**](https://github.com/fazed/comfyui-moobox/wiki/Illustrious-Tags) | `MooBoxIllustriousTags` | Puts tags in the order Illustrious models expect. |

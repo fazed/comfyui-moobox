@@ -1,11 +1,13 @@
 """The prompt text of a character, with each of its outfits. Pure text work, also for use without the manager: standard library imports only."""
 from __future__ import annotations
 
+import json
 import re
 
 PAIRS = {")": "(", "]": "[", "}": "{"}
 WEIGHT = re.compile(r"(?<=[^\s:])\s*:\s*[\d.]+\s*$")
 SPACES = re.compile(r"[\s_]+")
+SEPARATOR = re.compile(r"[,\n\r]")
 
 
 def brackets(text: str) -> dict[int, int]:
@@ -78,6 +80,40 @@ def unique(tags: list[str]) -> list[str]:
     return list(found.values())
 
 
+def fresh(parts: list[str], seen: set[str]) -> list[str]:
+    """The parts of a prompt without the tags whose key is in `seen`, which takes up the others. A group keeps its form, minus the members that go."""
+    kept = []
+    for part in parts:
+        held = inner(part)
+        if held and SEPARATOR.search(held):
+            weight = WEIGHT.search(held)
+            members = split(held[:weight.start()] if weight else held)
+            left = fresh(members, seen)
+            if left != members:
+                part = f"({', '.join(left)}{weight[0] if weight else ''})" if left else ""
+        elif (key := tag_key(part)) in seen:
+            part = ""
+        else:
+            seen.add(key)
+        if part:
+            kept.append(part)
+    return kept
+
+
+def joined_tags(*texts: str) -> str:
+    """The texts as one list of tags, in which the first spelling of a tag wins; what is not repeated stays as written."""
+    seen: set[str] = set()
+    return ", ".join(part for text in texts for part in fresh(split(text), seen))
+
+
+def added_negative(text: str, negative: str) -> str:
+    """The negative text, kept as written, with the tags of a character's negative that it does not hold yet."""
+    seen: set[str] = set()
+    fresh(split(text), seen)
+    added = ", ".join(fresh(split(negative), seen))
+    return sentences(text, added) if added else text
+
+
 def sentences(*parts: str) -> str:
     """The parts joined into one text, with a comma after one that does not end a sentence."""
     result = ""
@@ -93,3 +129,28 @@ def character_text(record: dict) -> dict[str, dict]:
     return {outfit["id"]: {"tags": ", ".join(unique([*face, *body, *tags_of(outfit["tags"])])), "face_tags": face_tags,
                            "description": sentences(record["description"], outfit["description"]), "negative": negative}
             for outfit in [{"id": "", "tags": "", "description": ""}, *record["outfits"]]}
+
+
+def saved_character(value) -> dict:
+    """The character that the Character node saved in a workflow. A workflow can come from anyone, so whatever is missing or of another type counts as empty."""
+    try:
+        state = json.loads(value) if isinstance(value, str) else value
+    except (ValueError, RecursionError):
+        state = None
+    state = state if isinstance(state, dict) else {}
+
+    def texts(source: dict, *keys: str) -> dict[str, str]:
+        return {key: source[key] if isinstance(source.get(key), str) else "" for key in keys}
+
+    def rows(key: str) -> list[dict]:
+        return [row for row in state[key] if isinstance(row, dict)] if isinstance(state.get(key), list) else []
+
+    return {**texts(state, "name", "outfit", "face", "body", "description", "negative"),
+            "outfits": [outfit for row in rows("outfits") if (outfit := texts(row, "id", "tags", "description"))["id"]],
+            "loras": [row for row in rows("loras") if isinstance(row.get("name"), str)]}
+
+
+def chosen_text(character: dict) -> dict[str, str]:
+    """The name and the prompt text of a saved character in its chosen outfit; an outfit it does not have counts as none."""
+    texts = character_text(character)
+    return {"name": character["name"], **texts.get(character["outfit"], texts[""])}

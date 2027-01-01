@@ -42,12 +42,12 @@ function detailsUrl(kind, filePath) {
 // Chrome keeps drawing its broken-image icon after a failed picture, also without a src; only a picture that loads clears it.
 const BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
-function showBlank(thumb) {
+export function showBlank(thumb) {
   thumb.dataset.empty = "true";
   thumb.src = BLANK;
 }
 
-function thumbnail(src, mature = false) {
+export function thumbnail(src, mature = false) {
   const thumb = element("img", "mb-thumb");
   thumb.alt = "";
   thumb.classList.toggle("mb-mature", mature);

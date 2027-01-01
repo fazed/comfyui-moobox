@@ -257,6 +257,95 @@ class GraphTests(unittest.TestCase):
         self.assertEqual((extract(prompt)["seed"], extract(prompt)["prompt"], extract(prompt)["checkpoint"]), (1, "1girl, smile", ("sdxl/base.safetensors", "checkpoints")))
 
 
+class CharacterTests(unittest.TestCase):
+    """What the metadata says about a Character node is what the nodes output."""
+    categories = {"wlop": 1, "long_hair": 0, "blue_eyes": 0, "robe": 0}
+    loras = [{"name": "mage.safetensors", "strength": 0.7, "clipStrength": 0.5, "active": True}, {"name": "off.safetensors", "active": False}]
+    saved = json.dumps({"name": "Mira Vale", "outfit": "0a", "face": "long hair, (blue eyes:1.2)", "body": "tail", "description": "A tall mage.", "negative": "hat, blurry",
+                        "outfits": [{"id": "0a", "tags": "robe", "description": "She wears a robe."}], "loras": loras})
+
+    @classmethod
+    def setUpClass(cls):
+        # Skips without torch. The stand-ins of that module let the nodes run without ComfyUI.
+        cls.support = importlib.import_module("test_nodes")
+
+    def nodes(self, **extra):
+        # Character -> LoRA Loader -> Anima Prompt -> Prompt Encode -> KSampler.
+        return graph(**{
+            "20": {"class_type": "MooBoxCharacter", "inputs": {"character_data": self.saved}},
+            "2": {"class_type": "MooBoxLoraLoader", "inputs": {"model": ["1", 0], "clip": ["1", 1], "lora_stack": ["20", 1],
+                                                               "loras": json.dumps([{"name": "style.safetensors", "strength": 0.8, "words": ["trig", "Long_Hair", "wlop"]}])}},
+            "11": {"class_type": "MooBoxAnimaPrompt", "inputs": {"natural_text": "She waits, smiling.", "tags": "1girl, (tail, smile:1.1), blue_eyes", "trigger_words": ["2", 2], "character": ["20", 0]}},
+            "5": {"class_type": "MooBoxPromptEncode", "inputs": {"clip": ["4", 0], "text": ["11", 0], "negative_mode": "text", "negative_text": "lowres, (blurry:1.3)", "character": ["20", 0]}},
+            **extra})
+
+    def run_node(self, prompt, node_id, done):
+        """The outputs of a node of the prompt, run with those of the nodes it links to."""
+        if node_id not in done:
+            node = prompt[node_id]
+            inputs = {name: self.run_node(prompt, value[0], done)[value[1]] if meta.is_link(value) else value for name, value in node["inputs"].items()}
+            done[node_id] = getattr(self.support.pack, node["class_type"]).execute(**inputs).result
+        return done[node_id]
+
+    def outputs(self, prompt, node_id):
+        support = self.support
+        support.native.CLIPTextEncode = support.Mock()
+        support.native.CLIPTextEncode.return_value.encode = lambda clip, text: (text,)
+        support.native.ConditioningZeroOut = support.Mock()
+        support.native.ConditioningZeroOut.return_value.zero_out = lambda conditioning: ("",)
+        support.native.LoraLoader.return_value.load_lora = support.Mock(return_value=(support.PATCHED, "clip"))
+        with patch.object(support.pack, "tag_categories", return_value=self.categories), patch.object(support.pack, "file_words", return_value=[]), \
+                patch.object(support.paths, "get_filename_list", return_value=["mage.safetensors", "style.safetensors"]):
+            return self.run_node(prompt, node_id, {"1": (support.MODEL, "clip"), "4": ("clip",)})
+
+    def test_the_chain_gives_what_the_nodes_output(self):
+        prompt = self.nodes()
+        prompt["7"]["inputs"]["negative"] = ["5", 1]
+        result = extract(prompt, self.categories)
+        self.assertEqual((result["prompt"], result["negative_prompt"]), self.outputs(prompt, "5")[:2])
+        self.assertEqual(result["prompt"], "1girl, @wlop, long hair, (blue eyes:1.2), robe, tail, (smile:1.1), trig, A tall mage. She wears a robe. She waits, smiling.")
+        self.assertEqual(result["negative_prompt"], "lowres, (blurry:1.3), hat")
+        self.assertEqual(result["loras"], [("mage.safetensors", 0.7), ("style.safetensors", 0.8), ("detail/eyes.safetensors", 0.5)])
+        prompt["5"]["inputs"]["negative_mode"] = "zero out"
+        self.assertEqual(extract(prompt, self.categories)["negative_prompt"], "")
+
+    def test_every_text_output_and_prompt_node(self):
+        sources = {"11": {"class_type": "MooBoxTagTextPrompt", "inputs": {"tags": "1girl, tail", "natural_text": "She waits.", "order": "text first", "character": ["20", 0]}},
+                   "12": {"class_type": "MooBoxIllustriousTags", "inputs": {"tags": "1girl, tail", "quality_tags": "front", "trigger_words": "trig, robe", "character": ["20", 0]}},
+                   "13": {"class_type": "MooBoxIllustriousTags", "inputs": {"tags": "1girl, tail", "quality_tags": "front", "sort": False, "character": ["20", 0]}},
+                   "14": {"class_type": "MooBoxAnimaPrompt", "inputs": {"tags": "1girl, tail", "sort": False, "character": ["20", 0]}},
+                   "15": {"class_type": "MooBoxAnimaToIllustrious", "inputs": {"tags": ["14", 1], "quality_tags": "front", "unknown_tags": "end", "artist_tags": "after general"}}}
+        for link in (["20", 2], ["20", 3], ["20", 4], ["20", 5], ["11", 0], ["11", 1], ["11", 2], ["12", 0], ["13", 0], ["14", 0], ["14", 1], ["15", 0]):
+            with self.subTest(link=link):
+                prompt = self.nodes(**{**sources, "5": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["4", 0], "text": link}}})
+                expected = self.outputs(prompt, link[0])[link[1]]
+                self.assertTrue(expected)
+                self.assertEqual(extract(prompt, self.categories)["prompt"], expected)
+
+    def test_loras_count_only_through_a_loader(self):
+        prompt = self.nodes()
+        del prompt["2"]["inputs"]["lora_stack"]
+        self.assertEqual(extract(prompt)["loras"], [("style.safetensors", 0.8), ("detail/eyes.safetensors", 0.5)])
+        # A stack node passes them on without applying them; an earlier stack goes through the Character node.
+        stack = lambda name: json.dumps({"loras": [{"name": name}]})
+        prompt["3"] = {"class_type": "MooBoxLoraStackLoader", "inputs": {"model": ["2", 0], "stack": stack("own.safetensors"), "lora_stack": ["20", 1]}}
+        self.assertEqual(extract(prompt)["loras"], [("style.safetensors", 0.8), ("own.safetensors", 1)])
+        prompt["21"] = {"class_type": "MooBoxLoraStackLoader", "inputs": {"stack": stack("first.safetensors")}}
+        prompt["20"]["inputs"]["lora_stack"] = ["21", 2]
+        prompt["2"]["inputs"]["lora_stack"] = ["20", 1]
+        self.assertEqual(extract(prompt)["loras"], [("first.safetensors", 1), ("mage.safetensors", 0.7), ("style.safetensors", 0.8), ("own.safetensors", 1)])
+
+    def test_a_malformed_or_unknown_character(self):
+        for value in ("", "{", "[]", '{"face":3,"outfits":"x","loras":[1,{"name":null}]}'):
+            prompt = self.nodes(**{"20": {"class_type": "MooBoxCharacter", "inputs": {"character_data": value}}})
+            self.assertEqual(extract(prompt)["loras"], [("style.safetensors", 0.8), ("detail/eyes.safetensors", 0.5)], value)
+            self.assertIn("She waits", extract(prompt)["prompt"])
+        # The text behind a node that cannot be read is left out, not guessed.
+        prompt = self.nodes(**{"20": {"class_type": "SomeOtherNode", "inputs": {}}})
+        prompt["7"]["inputs"]["negative"] = ["5", 1]
+        self.assertFalse({"prompt", "negative_prompt"} & set(extract(prompt)))
+
+
 class TextTests(unittest.TestCase):
     def test_lora_tags_and_embeddings(self):
         text = "1girl, <lora:style:0.8>, embedding:neg/EasyNegative.pt, (embedding:good:1.2), <lora:x:bad>"
