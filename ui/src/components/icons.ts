@@ -39,6 +39,8 @@ export const ICON_PATHS = {
   copy: ['M9 9h11v11H9z', 'M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1'],
   /** Preset stacks: cards on top of each other. */
   stack: ['M7 4h10', 'M5 8h14', 'M3 12h18v8H3z'],
+  /** Characters. */
+  user: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z', 'M4 21a8 8 0 0 1 16 0'],
   /** Drag handle of a reorderable row. */
   grip: ['M9 6h.01', 'M15 6h.01', 'M9 12h.01', 'M15 12h.01', 'M9 18h.01', 'M15 18h.01'],
   arrowUp: ['M12 19V5', 'm5 12 7-7 7 7'],

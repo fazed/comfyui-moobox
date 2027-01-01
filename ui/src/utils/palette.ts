@@ -1,6 +1,6 @@
 /**
  * Command palette ranking (components/GlobalSearchDialog.vue): the local
- * groups (pages, folders, actions, settings) are matched here; models,
+ * groups (characters, pages, folders, actions, settings) are matched here; models,
  * recipes and tags come from the search suggester (utils/suggest.ts).
  */
 
@@ -9,10 +9,10 @@ import type { FolderTree } from '@/api/types'
 import { flattenFolderTree } from './modelActions'
 import { matchRank } from './suggest'
 
-export type PaletteGroup = 'pages' | 'folders' | 'actions' | 'settings'
+export type PaletteGroup = 'characters' | 'pages' | 'folders' | 'actions' | 'settings'
 
 /** Display order of the local groups (after the model and tag results). */
-export const PALETTE_GROUPS: PaletteGroup[] = ['folders', 'pages', 'actions', 'settings']
+export const PALETTE_GROUPS: PaletteGroup[] = ['characters', 'folders', 'pages', 'actions', 'settings']
 /** Entries per group while typing. */
 export const PALETTE_PER_GROUP = 5
 /** Groups listed before anything is typed. */
@@ -22,7 +22,7 @@ export interface PaletteEntry {
   id: string
   group: PaletteGroup
   label: string
-  /** Second line (folder library, settings tab). */
+  /** Second line (tags of a character, folder library, settings tab). */
   hint?: string
   /** Extra words matched besides the label (settings keywords, descriptions). */
   keywords?: string

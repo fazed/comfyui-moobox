@@ -30,6 +30,9 @@ onMounted(() => {
 onBeforeUnmount(markRead)
 const ITEMS_SHOWN = 20
 
+/** A record about character files only; the log itself names no kind. */
+const isCharacter = (items: { source: string | null }[]) => items.length > 0 && items.every((item) => item.source?.endsWith('.character.json'))
+
 const ICON: Record<ToastKind, IconName> = { info: 'sparkle', success: 'check', warning: 'alert', error: 'ban' }
 </script>
 
@@ -99,7 +102,7 @@ const ICON: Record<ToastKind, IconName> = { info: 'sparkle', success: 'check', w
       <ul v-else class="flex flex-col" data-testid="history-list">
         <li v-for="record in log.entries.value" :key="record.id" class="grid gap-1 hairline-b border-border py-2 text-sm last:border-b-0" :data-op="record.op">
           <div class="flex items-center gap-2">
-            <span class="min-w-0 flex-1 font-medium">{{ t(`oplog.op.${record.op}` as MessageKey) }}</span>
+            <span class="min-w-0 flex-1 font-medium">{{ t(`oplog.op.${record.op}` as MessageKey) }} <span v-if="isCharacter(record.items)" class="lm-badge">{{ t('trash.kind.character') }}</span></span>
             <button
               v-if="record.undo && log.restorable.value.has(record.undo.batch_id)"
               type="button"

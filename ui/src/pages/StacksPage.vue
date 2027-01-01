@@ -10,13 +10,13 @@
  * `?open=<id>` opens a stack and the URL follows the selection; without it a wide screen opens the stack that was
  * open last (remembered in this browser).
  */
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import InputDialog from '@/components/InputDialog.vue'
 import PageShell from '@/components/PageShell.vue'
 import SearchCombobox from '@/components/SearchCombobox.vue'
-import StackEntryRow from '@/components/StackEntryRow.vue'
+import StackEntryList from '@/components/StackEntryList.vue'
 import StackList from '@/components/StackList.vue'
 import StackTagsEditor from '@/components/StackTagsEditor.vue'
 import StackWordsOutput from '@/components/StackWordsOutput.vue'
@@ -26,7 +26,7 @@ import { useSendToWorkflow } from '@/composables/useSendToWorkflow'
 import { useStacks } from '@/composables/useStacks'
 import { queryParam } from '@/config/navigation'
 import { formatDateTime } from '@/utils/format'
-import { entryLabel, moveEntry, nameError, STACK_LAST_KEY, STACK_MAX_ENTRIES, stackTags } from '@/utils/stacks'
+import { nameError, STACK_LAST_KEY, STACK_MAX_ENTRIES, stackTags } from '@/utils/stacks'
 import { readStorage, writeStorage } from '@/utils/storage'
 import type { SuggestOption } from '@/utils/suggest'
 import { t } from '@/i18n'
@@ -39,14 +39,7 @@ const { current } = stacks
 
 const dialog = ref<'create' | 'rename' | null>(null)
 const addQuery = ref('')
-const announcement = ref('')
 const savedOnce = ref(false)
-const dragFrom = ref<number | null>(null)
-const dropAt = ref<number | null>(null)
-/** The row whose handle is pressed: only that row is draggable, so the inputs keep their own pointer behaviour. */
-const armed = ref<number | null>(null)
-/** Names of the entries whose trigger words are shown; all start collapsed. */
-const openWords = ref(new Set<string>())
 
 const openId = computed(() => queryParam(route.query.open))
 const full = computed(() => (current.value?.entries.length ?? 0) >= STACK_MAX_ENTRIES)
@@ -112,52 +105,6 @@ async function send(): Promise<void> {
 function onAdd(option: SuggestOption): void {
   addQuery.value = ''
   if ((option.kind === 'item' || option.kind === 'recent') && !full.value) void stacks.addPaths([option.item.key])
-}
-
-async function move(from: number, to: number, focus?: 'up' | 'down'): Promise<void> {
-  const entries = current.value?.entries ?? []
-  if (to < 0 || to >= entries.length || from === to) return
-  const name = entryLabel(entries[from])
-  void stacks.edit((list) => moveEntry(list, from, to))
-  announcement.value = t('stacks.moved', { name, position: to + 1, total: entries.length })
-  if (!focus) return
-  await nextTick()
-  // At the first or last place the pressed button is disabled: the other one keeps the focus on the row.
-  const edge = (focus === 'up' && to === 0) || (focus === 'down' && to === entries.length - 1)
-  document.getElementById(`stack-row-${to}-${edge ? (focus === 'up' ? 'down' : 'up') : focus}`)?.focus()
-}
-
-function removeEntry(index: number): void {
-  const entry = current.value?.entries[index]
-  if (!entry) return
-  void stacks.edit((list) => list.filter((item) => item.name !== entry.name))
-  void nextTick(() => {
-    const next = document.getElementById(`stack-row-${Math.min(index, (current.value?.entries.length ?? 1) - 1)}-remove`)
-    ;(next ?? document.getElementById('stack-add'))?.focus()
-  })
-}
-
-function toggleWords(name: string): void {
-  const next = new Set(openWords.value)
-  if (!next.delete(name)) next.add(name)
-  openWords.value = next
-}
-
-function onDragStart(index: number, event: DragEvent): void {
-  dragFrom.value = index
-  if (event.dataTransfer) {
-    event.dataTransfer.effectAllowed = 'move'
-    event.dataTransfer.setData('text/plain', String(index))
-  }
-}
-
-function onDrop(index: number): void {
-  if (dragFrom.value !== null) void move(dragFrom.value, index)
-  endDrag()
-}
-
-function endDrag(): void {
-  dragFrom.value = dropAt.value = armed.value = null
 }
 </script>
 
@@ -245,35 +192,7 @@ function endDrag(): void {
         </div>
 
         <p v-if="!current.entries.length" class="lm-hint">{{ t('stacks.noEntries') }}</p>
-        <ol v-else class="@container flex flex-col gap-2" :aria-label="t('stacks.entries', { name: current.name })" data-testid="stack-entries">
-          <StackEntryRow
-            v-for="(entry, index) in current.entries"
-            :key="entry.name"
-            :entry="entry"
-            :index="index"
-            :total="current.entries.length"
-            :unlinked="stacks.unlinked.value.has(entry.name)"
-            :words-open="openWords.has(entry.name)"
-            :drop-target="dropAt === index && dragFrom !== index"
-            :armed="armed === index"
-            :data-testid="`stack-row-${index}`"
-            @dragstart="onDragStart(index, $event)"
-            @dragover="dropAt = index"
-            @drop="onDrop(index)"
-            @dragend="endDrag"
-            @arm="armed = $event ? index : null"
-            @strength="stacks.setStrength(entry.name, $event)"
-            @clip="stacks.setClipStrength(entry.name, $event)"
-            @link="stacks.toggleLink(entry.name)"
-            @active="stacks.updateEntry(entry.name, { active: $event })"
-            @move="move(index, $event === 'up' ? index - 1 : index + 1, $event)"
-            @remove="removeEntry(index)"
-            @toggle-words="toggleWords(entry.name)"
-            @words="stacks.setWords(entry.name, $event)"
-            @forget="stacks.forgetAbsentWords(entry.name)"
-          />
-        </ol>
-        <p class="sr-only" aria-live="polite">{{ announcement }}</p>
+        <StackEntryList v-else :entries="current.entries" :editor="stacks.entryEditor" :label="t('stacks.entries', { name: current.name })" add-id="stack-add" />
 
         <StackWordsOutput class="sticky bottom-0 z-10 -mx-4 mt-auto rounded-b-md px-4 py-3 phone:-mx-3 phone:px-3" :entries="current.entries" />
       </section>

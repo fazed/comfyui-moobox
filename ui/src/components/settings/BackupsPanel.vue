@@ -50,6 +50,12 @@ onMounted(() => void backups.load())
       <summary class="inline-flex min-h-control-sm cursor-pointer items-center text-fg">{{ t('set.section.backups.inside') }}</summary>
       <p class="mt-1">{{ t('set.section.backups.insideList') }}</p>
     </details>
+    <template v-if="status?.contents">
+      <p class="text-sm tabular-nums" data-testid="backups-contents">{{ t('set.section.backups.size', { recipes: status.contents.recipes, characters: status.contents.characters, size: formatBytes(status.contents.bytes) }) }}</p>
+      <p v-if="status.contents.over" class="flex items-start gap-2 text-sm text-warning" role="status" data-testid="backups-over">
+        <AppIcon name="alert" :size="16" class="mt-[2px] flex-none" />{{ t('set.section.backups.over', { limit: formatBytes(status.contents.limit) }) }}
+      </p>
+    </template>
     <div class="flex flex-wrap gap-2">
       <button type="button" class="lm-btn lm-btn--primary" :disabled="!!busy" @click="backups.exportNow()">
         <AppIcon name="download" :size="16" />{{ t('backups.export') }}
@@ -92,6 +98,7 @@ onMounted(() => void backups.load())
               <ul class="list-disc pl-5">
                 <li v-for="item in RESTORED_FILES" :key="item">{{ item }}</li>
               </ul>
+              <p data-testid="restore-added"><span class="font-medium">{{ t('backups.restoreAdded') }}:</span> {{ t('backups.restoreAddedHint') }}</p>
               <p class="font-medium">{{ t('backups.restoreRestart') }}</p>
             </div>
           </div>

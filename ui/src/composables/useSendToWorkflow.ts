@@ -7,7 +7,8 @@
 import { ref } from 'vue'
 import { ApiError } from '@/api/http'
 import { createModelApi, workflowApi } from '@/api/endpoints'
-import { errorCode, stacksApi } from '@/api/stacks'
+import { charactersApi } from '@/api/characters'
+import { errorCode, stacksApi, type StackSyntax } from '@/api/stacks'
 import type { LibraryPrefix, ModelItem, WorkflowRegistry } from '@/api/types'
 import { useAppSettings } from './useAppSettings'
 import { copyText, useToasts } from './useFeedback'
@@ -34,11 +35,29 @@ export interface NodePickerLabels {
   hint: MessageKey
 }
 
-/** A preset stack send: the dialog adds the mode choice (written back into `mode`) and names the ComfyUI tab. */
+/** A send of the LoRAs of a preset stack or character: the dialog adds the mode choice (written back into `mode`) and names the ComfyUI tab. */
 export interface StackPickOptions {
   mode: StackSendMode
   workflowName: string
   tabCount: number
+}
+
+/** The messages of a send of a stored list of LoRAs. */
+interface SyntaxSendTexts {
+  empty: MessageKey
+  pickHint: MessageKey
+  sent: Record<StackSendMode, MessageKey>
+}
+
+const STACK_TEXTS: SyntaxSendTexts = {
+  empty: 'stacks.nothingToSend',
+  pickHint: 'stacks.sendPickHint',
+  sent: { append: 'stacks.sent.append', prepend: 'stacks.sent.prepend', replace: 'stacks.sent.replace' },
+}
+const CHARACTER_TEXTS: SyntaxSendTexts = {
+  empty: 'characters.send.noLoras',
+  pickHint: 'characters.send.pickHint',
+  sent: { append: 'characters.sent.append', prepend: 'characters.sent.prepend', replace: 'characters.sent.replace' },
 }
 
 export interface NodePickerRequest {
@@ -225,28 +244,28 @@ export function useSendToWorkflow() {
   }
 
   /**
-   * A preset stack: its syntax (switched-off and missing LoRAs are left out and named), then the node picker, always,
+   * The LoRAs of a preset stack or a character: the syntax (switched-off and missing LoRAs are left out and named), then the node picker, always,
    * since Overwrite replaces what the node holds. The picker adds Append / Prepend / Overwrite and names the tab; the
    * send carries that tab's client_id, and a 409 `tab_changed` (another tab came to the front) lists the nodes again.
    */
-  async function sendStack(stackId: string, stackName: string): Promise<boolean> {
+  async function sendSyntax(name: string, read: () => Promise<StackSyntax>, texts: SyntaxSendTexts): Promise<boolean> {
     await load()
     let syntax
     try {
-      syntax = await stacksApi.syntax(stackId)
+      syntax = await read()
     } catch (error) {
       toasts.error(t('workflow.sendFailed', { error: (error as Error).message }))
       return false
     }
     const skipped = syntaxSkippedText(syntax.skipped)
     if (!syntax.code) {
-      toasts.warning(t('stacks.nothingToSend'))
+      toasts.warning(t(texts.empty))
       return false
     }
     if (skipped) toasts.warning(skipped)
     const code = syntax.code
     const warnWithCopy = (message: string) =>
-      toasts.warning(message, { action: { label: t('stacks.copySyntax'), run: () => void copyText(code).then((ok) => (ok ? toasts.brief(t('stacks.syntaxCopied')) : toasts.error(t('common.copyFailed')))) } })
+      toasts.warning(message, { action: { label: t('workflow.copySyntax'), run: () => void copyText(code).then((ok) => (ok ? toasts.brief(t('workflow.syntaxCopied')) : toasts.error(t('common.copyFailed')))) } })
     const options: StackPickOptions = { mode: 'append', workflowName: '', tabCount: 1 }
     for (;;) {
       const registry = await readRegistry(warnWithCopy, t('workflow.noNodes'))
@@ -258,13 +277,11 @@ export function useSendToWorkflow() {
       }
       options.workflowName = registry.workflow_name || t('stacks.unnamedWorkflow')
       options.tabCount = registry.tab_count ?? 1
-      const chosen = await pick(targets, 'append', { title: t('stacks.sendPickTitle', { name: stackName }), hint: 'stacks.sendPickHint' }, options)
+      const chosen = await pick(targets, 'append', { title: t('stacks.sendPickTitle', { name }), hint: texts.pickHint }, options)
       if (!chosen?.length) return false
       try {
         await workflowApi.updateLoraCode(buildUpdateLoraCodeBody(code, options.mode, chosen, targets, registry.client_id))
-        toasts.success(t(`stacks.sent.${options.mode}`))
-        // ComfyUI took the stack: only now it counts as used. The send stays a success when this note fails.
-        await stacksApi.used(stackId).catch(() => undefined)
+        toasts.success(t(texts.sent[options.mode]))
         return true
       } catch (error) {
         if (errorCode(error) !== 'tab_changed') {
@@ -276,5 +293,16 @@ export function useSendToWorkflow() {
     }
   }
 
-  return { sendLora, sendLoras, sendModelFile, sendTags, copyLora, syntaxFor, sendCode, sendStack }
+  async function sendStack(stackId: string, stackName: string): Promise<boolean> {
+    if (!(await sendSyntax(stackName, () => stacksApi.syntax(stackId), STACK_TEXTS))) return false
+    // ComfyUI took the stack: only now it counts as used. The send stays a success when this note fails.
+    await stacksApi.used(stackId).catch(() => undefined)
+    return true
+  }
+
+  function sendCharacterLoras(id: string, name: string): Promise<boolean> {
+    return sendSyntax(name, () => charactersApi.syntax(id), CHARACTER_TEXTS)
+  }
+
+  return { sendLora, sendLoras, sendModelFile, sendTags, copyLora, syntaxFor, sendCode, sendStack, sendCharacterLoras }
 }

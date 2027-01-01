@@ -10,6 +10,7 @@ import { aboutMessages } from './aboutMessages'
 import { agentMessages } from './agentMessages'
 import { b2bMessages } from './b2bMessages'
 import { browseMessages } from './browseMessages'
+import { characterMessages } from './characterMessages'
 import { drawerMessages } from './drawerMessages'
 import { extrasMessages } from './extrasMessages'
 import { cleanupMessages } from './cleanupMessages'
@@ -35,6 +36,7 @@ export const messages = {
   ...agentMessages,
   ...b2bMessages,
   ...browseMessages,
+  ...characterMessages,
   ...cleanupMessages,
   ...drawerMessages,
   ...extrasMessages,

@@ -1,7 +1,7 @@
 {
   "_source": "A valid manifest. The digests are placeholders; a test computes the real ones for the archive it builds. All sample data is invented; no value comes from a real library.",
   "manifest": {
-    "manifest_version": 1,
+    "manifest_version": 2,
     "app": "moobox-lm",
     "app_version": "1.0.0-abc1234",
     "created_at": "2026-12-01T10:00:00Z",
@@ -25,8 +25,33 @@
         "kind": "theme",
         "size": 2048,
         "sha256": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"
+      },
+      {
+        "path": "recipes/portraits/evening.recipe.json",
+        "kind": "recipe",
+        "size": 900,
+        "sha256": "1212121212121212121212121212121212121212121212121212121212121212"
+      },
+      {
+        "path": "recipes/portraits/evening.webp",
+        "kind": "recipe",
+        "size": 40000,
+        "sha256": "3434343434343434343434343434343434343434343434343434343434343434"
+      },
+      {
+        "path": "characters/0123456789abcdef0123456789abcdef.character.json",
+        "kind": "character",
+        "size": 700,
+        "sha256": "5656565656565656565656565656565656565656565656565656565656565656"
+      },
+      {
+        "path": "characters/0123456789abcdef0123456789abcdef_7878787878787878.png",
+        "kind": "character",
+        "size": 90000,
+        "sha256": "7878787878787878787878787878787878787878787878787878787878787878"
       }
-    ]
+    ],
+    "omitted": 0
   },
   "state_tables": [
     "hashes",

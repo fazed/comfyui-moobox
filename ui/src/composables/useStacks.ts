@@ -8,9 +8,10 @@
  */
 
 import { onScopeDispose, ref } from 'vue'
-import { errorCode, stacksApi, type DeletedStack, type Stack, type StackEntry, type StackEntryDetail, type StackSummary, type StackWordGroup } from '@/api/stacks'
+import { errorCode, stacksApi, type DeletedStack, type Stack, type StackEntry, type StackEntryDetail, type StackSummary } from '@/api/stacks'
 import { copyText, useConfirm, useToasts } from './useFeedback'
-import { addResultText, changedSelection, storedEntry, syntaxSkippedText, wordGroups } from '@/utils/stacks'
+import { useStackEntries } from './useStackEntries'
+import { addResultText, storedEntry, syntaxSkippedText } from '@/utils/stacks'
 import { t } from '@/i18n'
 
 /** How long Undo stays offered after a delete. */
@@ -19,11 +20,6 @@ export const STACK_UNDO_MS = 30_000
 function summaryOf(stack: Stack): StackSummary {
   const { id, name, revision, modified, pinned, tags, last_used, previews } = stack
   return { id, name, count: stack.entries.length, missing: stack.entries.filter((entry) => entry.missing).length, revision, modified, pinned, tags, last_used, previews }
-}
-
-/** Entries whose CLIP strength differs from the model strength start unlinked. */
-function unlinkedOf(stack: Stack): Set<string> {
-  return new Set(stack.entries.filter((entry) => entry.strength !== entry.clip_strength).map((entry) => entry.name))
 }
 
 export function useStacks() {
@@ -37,8 +33,8 @@ export function useStacks() {
   const detailLoading = ref(false)
   const detailError = ref<string | null>(null)
   const saving = ref(false)
-  /** Names of the entries whose CLIP strength is edited on its own (the link toggle is off). */
-  const unlinked = ref(new Set<string>())
+  /** The edits of its LoRA rows. */
+  const entryEditor = useStackEntries(() => current.value?.entries ?? [], edit)
 
   let inflight: Promise<void> | null = null
   let pending = false
@@ -48,7 +44,7 @@ export function useStacks() {
 
   function setCurrent(stack: Stack | null): void {
     current.value = stack
-    unlinked.value = stack ? unlinkedOf(stack) : new Set()
+    entryEditor.resetLinks()
     if (stack) stacks.value = stacks.value.map((entry) => (entry.id === stack.id ? summaryOf(stack) : entry))
   }
 
@@ -170,44 +166,6 @@ export function useStacks() {
       })
     }
     return inflight ?? Promise.resolve()
-  }
-
-  function updateEntry(name: string, change: Partial<StackEntry>): Promise<void> {
-    return edit((entries) => entries.map((entry) => (entry.name === name ? { ...entry, ...change } : entry)))
-  }
-
-  /** Model strength; a linked entry's CLIP strength follows. */
-  function setStrength(name: string, value: number): Promise<void> {
-    if (!Number.isFinite(value)) return Promise.resolve()
-    return updateEntry(name, unlinked.value.has(name) ? { strength: value } : { strength: value, clip_strength: value })
-  }
-
-  function setClipStrength(name: string, value: number): Promise<void> {
-    if (!Number.isFinite(value)) return Promise.resolve()
-    return updateEntry(name, { clip_strength: value })
-  }
-
-  /** Linking again sets the CLIP strength to the model strength. */
-  function toggleLink(name: string): Promise<void> {
-    const next = new Set(unlinked.value)
-    if (next.delete(name)) {
-      unlinked.value = next
-      const entry = current.value?.entries.find((item) => item.name === name)
-      return entry && entry.clip_strength !== entry.strength ? updateEntry(name, { clip_strength: entry.strength }) : Promise.resolve()
-    }
-    next.add(name)
-    unlinked.value = next
-    return Promise.resolve()
-  }
-
-  /** Switches trigger words of an entry; the change is stored as the entry's `selection`. */
-  function setWords(name: string, change: (groups: StackWordGroup[]) => void): Promise<void> {
-    return edit((entries) => entries.map((entry) => (entry.name === name ? { ...entry, selection: changedSelection(entry, change) } : entry)))
-  }
-
-  /** Drops the saved choices of words the file no longer has. */
-  function forgetAbsentWords(name: string): Promise<void> {
-    return edit((entries) => entries.map((entry) => (entry.name === name ? { ...entry, selection: { groups: wordGroups(entry).groups } } : entry)))
   }
 
   /** A name change answers the message to show at the field (taken, invalid), or null when it was saved. */
@@ -343,20 +301,13 @@ export function useStacks() {
     detailLoading,
     detailError,
     saving,
-    unlinked,
+    entryEditor,
     loadList,
     select,
     reload,
-    edit,
     mark,
     togglePin,
     markUsed,
-    updateEntry,
-    setStrength,
-    setClipStrength,
-    toggleLink,
-    setWords,
-    forgetAbsentWords,
     rename,
     create,
     duplicate,
